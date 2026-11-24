@@ -75,3 +75,38 @@ Deno.test("REQ-766 m17 quoteQuota: a downgrade to Free keeps the paid month unli
 Deno.test("REQ-766 m17 quoteQuota: no plan on record yet is not capped (the wizard picks the plan)", () => {
   assertEquals(quoteQuota(null, fiveThisMonth, NOW), null);
 });
+
+// REQ-1170: Raphael, 2026-11-24 — "change it so email accounts dont have limit." An email account
+// is one with no phone number on record (REQ-050: born from the email sign-in, its `phoneNumber`
+// is ""). The monthly cap never applies to it, whatever its plan says.
+const emailAccount = { phoneNumber: "" };
+const phoneAccount = { phoneNumber: "+15125551170" };
+
+Deno.test("REQ-1170 quoteQuota: an email account (no phone on record) on Monster Free has no cap, however many quotes this month", () => {
+  assertEquals(quoteQuota(free, fiveThisMonth, NOW, emailAccount), null);
+  const twenty = Array.from(
+    { length: 20 },
+    (_, i) => made(`2026-11-${String(i + 1).padStart(2, "0")}T10:00:00Z`),
+  );
+  assertEquals(quoteQuota(free, twenty, NOW, emailAccount), null);
+  assertEquals(
+    quoteQuota(free, fiveThisMonth, NOW, { phoneNumber: "  " }),
+    null,
+    "a blank phone is no phone",
+  );
+});
+
+Deno.test("REQ-1170 quoteQuota: an account with a phone on Monster Free is capped at five as before", () => {
+  assertEquals(quoteQuota(free, fiveThisMonth, NOW, phoneAccount), {
+    limit: 5,
+    used: 5,
+    reached: true,
+  });
+});
+
+Deno.test("REQ-1170 quoteQuota: no account record, or one that does not say its phone, is capped as its plan says", () => {
+  const capped = { limit: 5, used: 5, reached: true };
+  assertEquals(quoteQuota(free, fiveThisMonth, NOW, null), capped);
+  assertEquals(quoteQuota(free, fiveThisMonth, NOW, undefined), capped);
+  assertEquals(quoteQuota(free, fiveThisMonth, NOW, {}), capped);
+});
