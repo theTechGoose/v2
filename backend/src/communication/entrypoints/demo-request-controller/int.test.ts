@@ -262,3 +262,77 @@ Deno.test("REQ-211 demo-request int — the page and the ad are in the team's em
   assertEquals(bare.ok, true);
   assertEquals(leads.calls[1], ["+15125550212", undefined]);
 });
+
+// REQ-1172 — Raphael, 2026-11-25, the November 2026 creative brief: /landing4's demo request asks
+// the three qualifying questions before the contact details and posts mode "assist".
+Deno.test("REQ-1172 demo-request int — a Monster Assist demo request is a booking without a day: the team's email carries the business, the three answers and the form's fit, the person is thanked by text in their language, the phone is a lead carrying the page and the ad, and the reply says mode assist; a missing answer is refused by name and nothing is sent", async () => {
+  class OriginLeads {
+    calls: unknown[][] = [];
+    enqueue(...args: unknown[]): Promise<void> {
+      this.calls.push(args);
+      return Promise.resolve();
+    }
+  }
+  const assist = () => ({
+    mode: "assist",
+    name: "José García",
+    business: "Pinturas García LLC",
+    phone: "(512) 555-0172",
+    email: "jose.garcia@gmail.com",
+    day: "",
+    time: "",
+    lang: "es",
+    consent: true,
+    role: "admin",
+    trade: "remodeling",
+    timing: "month",
+    page: "/landing4",
+    ad: "video1",
+  });
+  const make = () => {
+    const inbox = new CapturingInbox();
+    const phone = new CapturingPhone();
+    const leads = new OriginLeads();
+    const controller = new DemoRequestController(
+      inbox as unknown as EmailService,
+      phone as unknown as SmsService,
+      leads as unknown as CrmLeadCapture,
+      openGate,
+    );
+    return { inbox, phone, leads, controller };
+  };
+  {
+    const { inbox, phone, leads, controller } = make();
+    const res = await controller.submit(context().ctx, assist()) as unknown as Reply;
+    assertEquals([res.ok, res.mode, res.day, res.time, res.emailed, res.texted, res.lead], [true, "assist", "", "", true, true, true]);
+    assertEquals(inbox.sent.length, 1);
+    assertEquals(inbox.sent[0].subject, "[assist] José García · Pinturas García LLC — form fit: yes");
+    const body = inbox.sent[0].htmlBody ?? "";
+    assertMatch(body, /<h2>New Monster Assist demo request from \/landing4\?ad=video1<\/h2>/);
+    assertMatch(body, /Business:<\/strong> Pinturas García LLC/);
+    assertMatch(body, /Email:<\/strong> jose\.garcia@gmail\.com/);
+    assertMatch(body, /Role in the business:<\/strong> Handles the administration/);
+    assertMatch(body, /What the business does:<\/strong> Remodeling/);
+    assertMatch(body, /Next quote or invoice:<\/strong> In the next 30 days/);
+    assertMatch(body, /Form fit:<\/strong> yes/);
+    assertMatch(body, /Consent:<\/strong> yes/);
+    assertEquals(phone.sent.length, 1);
+    assertEquals(phone.sent[0].to, "+15125550172");
+    assertMatch(phone.sent[0].body, /gracias por tu interés en Monster Assist, José García/);
+    assertEquals(leads.calls, [["+15125550172", { page: "/landing4", ad: "video1" }]], "the lead carries its origin");
+  }
+  // an answer missing, an answer that is not an option, no business: refused by name, nothing sent
+  for (
+    const [body, named] of [
+      [{ ...assist(), timing: undefined }, "timing"],
+      [{ ...assist(), trade: "roofing" }, "trade"],
+      [{ ...assist(), role: "" }, "role"],
+      [{ ...assist(), business: "" }, "business"],
+    ] as const
+  ) {
+    const { inbox, phone, leads, controller } = make();
+    const res = await controller.submit(context().ctx, body) as unknown as Reply;
+    assertEquals([res.ok, res.reason, res.field], [false, "invalid", named]);
+    assertEquals(inbox.sent.length + phone.sent.length + leads.calls.length, 0);
+  }
+});

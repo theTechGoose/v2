@@ -1,36 +1,63 @@
 import { asset, Head } from "fresh/runtime";
 import { define } from "../utils.ts";
+import Landing4Lead, {
+  type Landing4LeadLabels,
+  type Landing4LeadQuestion,
+} from "../islands/Landing4Lead.tsx";
 import { tFor, type Vars } from "../lib/i18n.ts";
 import {
   type Lang,
   langFromCookie,
   pickLangFromAcceptLanguage,
 } from "../lib/lang.ts";
-import { adFromUrl } from "../lib/landing-ads.ts";
 import {
   absoluteUrl,
   socialMetaTags,
 } from "../../shared/quote-flow/site-meta.ts";
+import { PUBLIC_PLANS } from "../../shared/quote-flow/pricing-plans.ts";
+import { ASSIST_QUESTIONS } from "../../shared/assist-lead/mod.ts";
+import { leadOriginOf } from "../../shared/lead-origin/mod.ts";
 import {
-  AdHero,
-  Body,
+  SUPPORT_PHONE_DISPLAY,
+  SUPPORT_PHONE_HREF,
+} from "../../shared/legal/contact.ts";
+import {
+  Brand,
   Footer,
-  type L3Ctx,
-  Nav,
-  StickyBar,
+  MONSTER_IMG,
+  pick,
+  SMS_TERMS_PATH,
+  Tick,
+  VANITY,
 } from "../components/Landing3Sections.tsx";
 
 /**
- * REQ-148 — /landing4, the "Landing v4" Meta ads page (landing-variations/v4, Nov 3): /landing3
- * (REQ-147) opening on "Tú haces el trabajo. Nosotros el papeleo." — the audience pill, the
- * free-plan pill, Crear mi cotización gratis → the signup, Ver un ejemplo primero → the documents,
- * the message-to-quote sample — and the three steps, then the ad (`#anuncio`) and the rest of
- * /landing3 unchanged. The sample's message is the mock's Spanish line and its document the
- * English one the customer gets, on both language pages (lang-marked), so neither is a dictionary
- * string.
+ * REQ-1171/1172/1173/1175/1176 — /landing4, the page the November 2026 creative brief's ads land
+ * on (v2/creative-nov-2026; Raphael, 2026-11-25: "There are some changes that we need to make to
+ * landing page … remove all of the emotional content from Landing Four and make it just straight
+ * to the point. Value proposition."), said plainly, in four sections:
+ *
+ *   1. the value proposition — who it is for and what the plan does — WITH the demo request
+ *      beside it, on the first screen (REQ-1175: "the … demo form needs to be above the fold"):
+ *      `#demo`, the three qualifying questions before the contact details
+ *      (islands/Landing4Lead.tsx → POST /demo-request);
+ *   2. how it works — the brief's three steps, beside the sample: a Spanish message and the
+ *      English quote it became (fictional, marked a sample);
+ *   3. the pricing section — the site's own: the three priced plans and the custom one's line,
+ *      read from the one plan list (REQ-1176: "put the pricing section"; the price is said
+ *      nowhere else on the page, and no figure is typed here);
+ *   4. the team — `#llamanos`: the four people with their role, the phone, the email, the hours.
+ *
+ * Nothing sells a feeling and nothing promises a turnaround time; no photo but the four faces. The
+ * `?ad=` on the URL picks nothing: it is kept on the language toggle and rides the form's post as
+ * the lead's origin (REQ-211). Spanish first (REQ-002), English on the one-link toggle, on the l2
+ * design system with landing4.css for this page's own layouts. REQ-148 (the v4 mock) is superseded.
  */
 const PATH = "/landing4" as const;
-/** the sample: the contractor's message, and the quote it became — the mock's, on both pages */
+const EMAIL = "hello@documonster.com";
+const EMAIL_HREF = `mailto:${EMAIL}`;
+
+/** the sample: a contractor's message and the quote it became — fictional, the same on both pages */
 const SAMPLE_MSG = "Pintar 3 habitaciones. Materiales y mano de obra: $1,800.";
 const SAMPLE_DOC = {
   title: "QUOTE",
@@ -40,6 +67,30 @@ const SAMPLE_DOC = {
   amount: "$1,800",
 };
 
+/** Art, Ben, Sergio and Keren — their photos tracked under static (REQ-075) */
+const TEAM = [
+  { n: 1, img: "/team-art.jpg" },
+  { n: 2, img: "/team-ben.jpg" },
+  { n: 3, img: "/team-sergio.jpg" },
+  { n: 4, img: "/team-keren.jpg" },
+];
+
+/** the pricing section's cards and line: the one plan list (REQ-1176) */
+const CARD_PLANS = PUBLIC_PLANS.filter((p) => !p.custom);
+const LINE_PLANS = PUBLIC_PLANS.filter((p) => p.custom);
+/** the card the site marks as its most popular, on every page that prices the plans */
+const POPULAR = "monster";
+/**
+ * Where each card's button goes: the two self-serve plans to the app's own sign-up (the page has
+ * no code card), the assisted plan — the one this page is about — to the demo request above.
+ */
+const PLAN_CTA: Record<string, { href: string; own: boolean }> = {
+  free: { href: "/login", own: false },
+  monster: { href: "/login", own: false },
+  assist: { href: "#demo", own: true },
+};
+const DEFAULT_CTA = { href: "#demo", own: true };
+
 export default define.page(function Landing4(ctx) {
   const url = new URL(ctx.req.url);
   const q = url.searchParams.get("lang");
@@ -47,10 +98,61 @@ export default define.page(function Landing4(ctx) {
     ? q
     : (langFromCookie(ctx.req.headers.get("cookie")) ??
       pickLangFromAcceptLanguage(ctx.req.headers.get("accept-language")));
-  const t = (k: string, vars?: Vars) => tFor(lang, `landing3.${k}`, vars);
   const t4 = (k: string, vars?: Vars) => tFor(lang, `landing4.${k}`, vars);
-  const ad = adFromUrl(url);
-  const l3: L3Ctx = { lang, t, ad, path: PATH };
+  const t3 = (k: string, vars?: Vars) => tFor(lang, `landing3.${k}`, vars);
+
+  // the ad that brought the person: an id the forms post (REQ-211), kept when the language flips
+  const ad = leadOriginOf({ page: PATH, ad: url.searchParams.get("ad") ?? "" })
+    ?.ad;
+  const other = new URLSearchParams({ lang: lang === "es" ? "en" : "es" });
+  if (ad) other.set("ad", ad);
+
+  const questions: Landing4LeadQuestion[] = ASSIST_QUESTIONS.map((qn) => ({
+    id: qn.id,
+    q: t4(`q.${qn.id}`),
+    options: qn.options.map((o) => ({ id: o, label: t4(`q.${qn.id}.${o}`) })),
+  }));
+  /** the questions, then the contact details */
+  const total = questions.length + 1;
+  const labels: Landing4LeadLabels = {
+    ...pick(
+      t4,
+      [
+        "contactH",
+        "next",
+        "back",
+        "business",
+        "businessPh",
+        "submit",
+        "errAnswers",
+        "errBusiness",
+        "errSubmit",
+        "errRate",
+        "doneH",
+        "doneSub",
+      ] as const,
+    ),
+    steps: Array.from(
+      { length: total },
+      (_, i) => t4("stepOf", { n: i + 1, total }),
+    ),
+    // the labels every landing form shares are /landing3's
+    name: t3("name"),
+    namePh: t3("namePh"),
+    phone: t3("phone"),
+    phonePh: t3("phonePh"),
+    email: t3("email"),
+    emailPh: t3("emailPh"),
+    consent: t3("demoConsent"),
+    consentTerms: t3("consentTerms"),
+    submitting: t3("submitting"),
+    errName: t3("errName"),
+    errPhone: t3("errPhoneReq"),
+    errEmailReq: t3("errEmailReq"),
+    errEmailBad: t3("errEmailBad"),
+    errConsent: t3("errConsentDemo"),
+  };
+  const say = (f: { en: string; es: string }) => (lang === "es" ? f.es : f.en);
 
   return (
     <>
@@ -91,79 +193,240 @@ export default define.page(function Landing4(ctx) {
           href={asset("/landing2.css")}
         />
         <link
-          key="css-landing3"
+          key="css-landing4"
           rel="stylesheet"
-          href={asset("/landing3.css")}
+          href={asset("/landing4.css")}
         />
       </Head>
 
-      <div class="l2 l3" id="top">
-        <Nav {...l3} />
+      <div class="l2 l4" id="top">
+        <header class="l2-nav" data-cy="l4-nav">
+          <div class="l2-nav__in">
+            <a href="#top" class="l2-brand">
+              <img src={MONSTER_IMG} alt="" />
+              <Brand cls="l2-brand__name" />
+            </a>
+            <div class="l2-row">
+              <a
+                class="l2-lang"
+                href={`${PATH}?${other.toString()}`}
+                hreflang={lang === "es" ? "en" : "es"}
+                aria-label={t3("langAria")}
+                data-cy="l4-lang"
+              >
+                <span class={lang === "es" ? "on" : ""}>ES</span>
+                <span class={lang === "en" ? "on" : ""}>EN</span>
+              </a>
+              <a class="l2-nav__phone l2-hide-m" href={SUPPORT_PHONE_HREF}>
+                {VANITY}
+              </a>
+              {/* on a phone the bar at the bottom carries this button */}
+              <a
+                class="l2-btn l2-btn--primary l2-btn--sm l2-hide-m"
+                href="#demo"
+              >
+                {t4("navCta")}
+              </a>
+            </div>
+          </div>
+        </header>
         <div class="l2-bunting" aria-hidden="true" />
         <main>
-          {/* ---------- TOP: what we do + message-to-quote ---------- */}
-          <div class="l3-top" data-cy="l3-top">
-            <div class="l3-top__copy">
-              <span class="l3-pill">{t4("tag")}</span>
-              <h1 class="l2-h l2-h1 l3-top__h1">
+          {/* ---------- 1. THE VALUE PROPOSITION, WITH THE DEMO REQUEST ---------- */}
+          <section class="l4-hero" data-cy="l4-hero">
+            <div class="l4-hero__head">
+              <span class="l4-pill">{t4("tag")}</span>
+              <h1 class="l2-h l2-h1 l4-hero__h1">
                 <span>{t4("h1a")}</span>
-                <span class="l2-accent">{t4("h1b")}</span>
+                <span class="l4-accent">{t4("h1b")}</span>
               </h1>
-              <p class="l3-top__sub">{t4("sub")}</p>
-              <span class="l3-pill l3-pill--free">{t4("freePill")}</span>
-              <div class="l3-top__ctas">
-                <a class="l2-btn l2-btn--primary l3-top__cta" href="#empezar">
-                  {t4("cta")}
+            </div>
+            {/* the first screen's form (REQ-1175); every "request a demo" button comes back here */}
+            <div id="demo" class="l2-card l4-lead" data-cy="l4-lead">
+              <h2 class="l2-h l4-lead__h">{t4("leadH")}</h2>
+              <p class="l4-lead__intro">{t4("leadIntro")}</p>
+              <Landing4Lead
+                lang={lang}
+                labels={labels}
+                questions={questions}
+                smsTermsPath={SMS_TERMS_PATH}
+              />
+            </div>
+            <div class="l4-hero__more">
+              <p class="l4-hero__sub">{t4("sub")}</p>
+              <p class="l4-hero__channels">{t4("channels")}</p>
+              <a class="l4-hero__see" href="#como-funciona">
+                {t4("seeHow")}
+              </a>
+            </div>
+          </section>
+
+          {/* ---------- 2. HOW IT WORKS ---------- */}
+          <section id="como-funciona" class="l4-steps" data-cy="l4-steps">
+            <h2 class="l2-h l2-h2 l4-steps__h">{t4("stepsH")}</h2>
+            <div class="l4-steps__in">
+              <ol class="l4-steps__list">
+                {[1, 2, 3].map((n) => (
+                  <li class="l4-step" key={n} data-cy="l4-step">
+                    <span class="l4-step__n" aria-hidden="true">{n}</span>
+                    <div>
+                      <h3 class="l4-step__t">{t4(`step.${n}.t`)}</h3>
+                      <p class="l4-step__d">{t4(`step.${n}.d`)}</p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+              <div class="l2-card l4-sample" data-cy="l4-sample">
+                <span class="l2-eyebrow">{t4("fromMsg")}</span>
+                <div class="l4-sample__msg" lang="es">{SAMPLE_MSG}</div>
+                <div class="l4-sample__arrow" aria-hidden="true">↓</div>
+                <span class="l2-eyebrow">{t4("toQuote")}</span>
+                <div class="l4-sample__doc">
+                  <span class="l4-sample__tag">{t4("sample")}</span>
+                  <div class="l4-sample__biz">{t4("yourBiz")}</div>
+                  <div class="l2-h l4-sample__title" lang="en">
+                    {SAMPLE_DOC.title}
+                  </div>
+                  <div class="l4-sample__lines" lang="en">
+                    <div class="l4-sample__line l4-sample__line--head">
+                      {SAMPLE_DOC.line1}
+                    </div>
+                    <div class="l4-sample__line">{SAMPLE_DOC.line2}</div>
+                    <div class="l4-sample__line l4-sample__line--total">
+                      <span>{SAMPLE_DOC.total}</span>
+                      <span>{SAMPLE_DOC.amount}</span>
+                    </div>
+                  </div>
+                  <div class="l4-sample__ready">{t4("ready")}</div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* ---------- 3. THE PRICING SECTION ---------- */}
+          <section id="planes" class="l2-wrap l2-plans" data-cy="l4-plans">
+            <div class="l2-plans__head">
+              <span class="l2-eyebrow l2-eyebrow--forest">
+                {t3("plansEyebrow")}
+              </span>
+              <h2 class="l2-h l2-h2">{t3("plansH")}</h2>
+            </div>
+            <div class="l2-three l2-three--plans">
+              {CARD_PLANS.map((p) => {
+                const popular = p.id === POPULAR;
+                const cta = PLAN_CTA[p.id] ?? DEFAULT_CTA;
+                return (
+                  <div
+                    class={`l2-card l2-plan ${
+                      popular ? "l2-plan--featured" : ""
+                    }`}
+                    key={p.id}
+                    data-cy="l4-plan"
+                    data-plan={p.id}
+                    data-popular={popular ? "" : undefined}
+                  >
+                    {popular
+                      ? <span class="l2-plan__pop">{t3("popular")}</span>
+                      : null}
+                    <div class="l2-plan__name" data-cy="l4-plan-name">
+                      {p.name}
+                    </div>
+                    <div data-cy="l4-plan-price">
+                      <span class="l2-h l2-plan__price">
+                        {`$${Math.round(p.priceCents / 100)}`}
+                      </span>
+                      <span class="l2-plan__per">{t3("perMonth")}</span>
+                    </div>
+                    <div class="l2-plan__feats">
+                      {p.features.map((f) => (
+                        <div class="l2-check" key={f.id}>
+                          <Tick color={popular ? "#F4A125" : "#3EA448"} />
+                          <span>{say(f)}</span>
+                        </div>
+                      ))}
+                    </div>
+                    <a
+                      class={`l2-btn l2-btn--plan ${
+                        popular ? "l2-btn--primary" : "l2-btn--ghost"
+                      }`}
+                      href={cta.href}
+                      data-cy="l4-plan-cta"
+                    >
+                      {cta.own ? t4("cta") : t3(`plan.${p.id}.cta`)}
+                    </a>
+                  </div>
+                );
+              })}
+            </div>
+            {LINE_PLANS.map((p) => (
+              <p class="l2-plans__note" key={p.id} data-cy="l4-projects">
+                {t3("projectsA")}
+                {p.name}
+                {t3("projectsB")}
+                <a href={SUPPORT_PHONE_HREF}>{VANITY}</a>
+              </p>
+            ))}
+          </section>
+
+          {/* ---------- 4. THE TEAM ---------- */}
+          <section id="llamanos" class="l4-team" data-cy="l4-team">
+            <div class="l4-team__in">
+              <div class="l4-team__copy">
+                <span class="l2-eyebrow l2-eyebrow--forest">
+                  {t4("teamEyebrow")}
+                </span>
+                <h2 class="l2-h l2-h2">{t4("teamH")}</h2>
+                <p class="l4-team__sub">{t4("channels")}</p>
+                <a
+                  class="l2-btn l2-btn--dark l2-btn--lg l2-self-start"
+                  href={SUPPORT_PHONE_HREF}
+                >
+                  {VANITY}
                 </a>
-                <a class="l3-top__see" href="#documentos">{t4("seeExample")}</a>
-                <span class="l3-top__note">{t4("note")}</span>
+                <div class="l4-team__lines">
+                  <span>
+                    <strong>1-{SUPPORT_PHONE_DISPLAY}</strong> · {t3("hours")}
+                  </span>
+                  <span>
+                    <strong>{t3("emailUsLbl")}</strong>{" "}
+                    <a href={EMAIL_HREF}>{EMAIL}</a>
+                  </span>
+                </div>
               </div>
+              <ul class="l4-team__people">
+                {TEAM.map((m) => (
+                  <li class="l2-card l4-member" key={m.n} data-cy="l4-member">
+                    <img
+                      class="l4-member__photo"
+                      src={m.img}
+                      alt=""
+                      width="72"
+                      height="72"
+                      loading="lazy"
+                    />
+                    <div>
+                      <div class="l4-member__name">
+                        {t3(`team.${m.n}.name`)}
+                      </div>
+                      <div class="l4-member__role" lang="en">
+                        {t3(`team.${m.n}.role`)}
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
             </div>
-            <div class="l2-card l3-sample">
-              <span class="l2-eyebrow">{t4("fromMsg")}</span>
-              <div class="l3-sample__msg" lang="es">{SAMPLE_MSG}</div>
-              <div class="l3-sample__arrow" aria-hidden="true">↓</div>
-              <span class="l2-eyebrow">{t4("toQuote")}</span>
-              <div class="l3-sample__doc">
-                <span class="l3-sample__tag">{t4("sample")}</span>
-                <div class="l3-sample__biz">{t4("yourBiz")}</div>
-                <div class="l2-h l3-sample__title" lang="en">
-                  {SAMPLE_DOC.title}
-                </div>
-                <div class="l3-sample__lines" lang="en">
-                  <div class="l3-sample__line l3-sample__line--head">
-                    {SAMPLE_DOC.line1}
-                  </div>
-                  <div class="l3-sample__line">{SAMPLE_DOC.line2}</div>
-                  <div class="l3-sample__line l3-sample__line--total">
-                    <span>{SAMPLE_DOC.total}</span>
-                    <span>{SAMPLE_DOC.amount}</span>
-                  </div>
-                </div>
-                <div class="l3-sample__ready">{t4("ready")}</div>
-              </div>
-            </div>
-          </div>
-
-          {/* ---------- STEPS ---------- */}
-          <div class="l3-steps" data-cy="l3-steps">
-            <h2 class="l2-h l2-h2 l3-steps__h">{t4("stepsH")}</h2>
-            <div class="l3-steps__grid">
-              {[1, 2, 3].map((n) => (
-                <div class="l3-step" key={n} data-cy="l3-step">
-                  <span class="l3-step__n">{n}</span>
-                  <span class="l3-step__t">{t4(`step.${n}`)}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-          <div class="l2-bunting" aria-hidden="true" />
-
-          <AdHero {...l3} id="anuncio" />
-          <Body {...l3} />
+          </section>
         </main>
-        <Footer {...l3} />
-        <StickyBar {...l3} />
+        <Footer t={t3} />
+        <div class="l2-stickybar" data-cy="l4-stickybar">
+          <a class="l2-btn l2-btn--primary l2-btn--bar" href="#demo">
+            {t4("navCta")}
+          </a>
+          <a class="l2-btn l2-btn--dark l2-btn--bar" href="#llamanos">
+            {t3("callUs")}
+          </a>
+        </div>
       </div>
     </>
   );

@@ -108,7 +108,6 @@ function families(): Set<string> {
       keys.add(`landing3.doc.${d}.${part}`);
     }
   }
-  for (const n of [1, 2, 3]) keys.add(`landing4.step.${n}`);
   return keys;
 }
 
@@ -134,6 +133,8 @@ const allRead = () => {
   const keys = families();
   for (const k of keysRead(PAGE3, "landing3")) keys.add(k);
   for (const k of keysRead(SECTIONS, "landing3")) keys.add(k);
+  // REQ-1171: /landing4 reads a few of landing3's labels as t3("…") (its own keys are audited by
+  // jest/unit/landing4-assist.test.ts)
   for (const k of keysRead(PAGE4, "landing4")) keys.add(k);
   for (const k of keysRead(PAGE5, "landing5")) keys.add(k);
   return keys;
@@ -274,37 +275,9 @@ describe("REQ-147 /landing3 is the v3 mock wired to the site's one sources", () 
   });
 });
 
-describe("REQ-148 /landing4 is the v4 mock: /landing3 opening on You do the work with the three steps", () => {
-  test("the route exists, reuses the shared sections and the stylesheets, and adds the top and the steps", () => {
-    expect(exists(PAGE4)).toBe(true);
-    const src = read(PAGE4);
-    expect(src).toMatch(/Landing3Sections\.tsx/);
-    expect(src).toMatch(/asset\("\/landing2\.css"\)/);
-    expect(src).toMatch(/asset\("\/landing3\.css"\)/);
-    expect(src).toMatch(/data-cy="l3-top"/);
-    expect(src).toMatch(/data-cy="l3-steps"/);
-    // the two top links: the signup, the documents (the proof band)
-    const top = /data-cy="l3-top"[\s\S]*?data-cy="l3-steps"/.exec(src)?.[0] ??
-      "";
-    expect(top).toMatch(/href="#empezar"/);
-    expect(top).toMatch(/href="#documentos"/);
-    expect(src).toMatch(/adFromUrl/);
-    expect(src).toMatch(/const PATH = "\/landing4" as const/);
-    expect(src).toMatch(/absoluteUrl\(PATH\)/);
-  });
-
-  test("its landing4 keys exist in both languages and none goes unread", () => {
-    auditNamespace("landing4", allRead());
-  });
-
-  test("the pixel loads on /landing4, the app shell treats it as Spanish-first, and the sitemap lists it", () => {
-    expect(isPixelPage("/landing4")).toBe(true);
-    expect(read("front-end/routes/_app.tsx")).toMatch(/"\/landing4"/);
-    expect(read("front-end/static/sitemap.xml")).toContain(
-      "<loc>https://documonster.com/landing4</loc>",
-    );
-  });
-});
+// REQ-148 (/landing4 as the v4 mock) is SUPERSEDED by REQ-1171/1173: /landing4 is the Monster Assist
+// page of the November 2026 creative brief and shares only the footer with /landing3. Its suite is
+// jest/unit/landing4-assist.test.ts.
 
 describe("REQ-149 /landing5 is the v5 mock: the simple one", () => {
   test("the route, the call-me island and the stylesheet exist; the images are the tracked ones", () => {

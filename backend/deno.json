@@ -30,6 +30,7 @@
     "#identity/": "../shared/identity/",
     "#demo-booking/": "../shared/demo-booking/",
     "#lead-origin/": "../shared/lead-origin/",
+    "#assist-lead/": "../shared/assist-lead/",
     "#demo-mode/": "../shared/demo-mode/",
     "#roof-geometry/": "../shared/roof-geometry/",
     "@core/": "./src/core/",
