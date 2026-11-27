@@ -971,7 +971,8 @@ describe("REQ-117 Call me is back, first on the card, and the two views move bet
     expect(demo).toMatch(/mode: "demo",/);
     for (const k of ["callMe", "pickTimeLink", "quickLink"]) expect(demo).toMatch(new RegExp(`${k}: string;`));
     expect(read(PAGE)).toMatch(/"callMe",\s*"pickTimeLink",\s*"quickLink",/);
-    expect(read("front-end/clients/landing.ts")).toMatch(/mode: "demo" \| "call";/);
+    // REQ-1172 added a third booking beside the two: /landing4's Monster Assist demo request
+    expect(read("front-end/clients/landing.ts")).toMatch(/mode: "demo" \| "call" \| "assist";/);
     expect(en["landing2.callMe"]).toBe("Call me");
     expect(en["landing2.pickTimeLink"]).toBe("I would rather pick a day and time to book my demo →");
     expect(en["landing2.quickLink"]).toBe("← Just call me");

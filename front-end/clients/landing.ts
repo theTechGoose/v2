@@ -7,6 +7,11 @@
 import { api, type ApiOptions } from "../lib/api.ts";
 import type { Lang } from "../lib/lang.ts";
 import { leadOriginHere } from "../../shared/lead-origin/mod.ts";
+import type {
+  AssistRole,
+  AssistTiming,
+  AssistTrade,
+} from "../../shared/assist-lead/mod.ts";
 
 /** REQ-211 — every landing post also says the page it was made on and the ad on its URL (`?ad=`),
  *  read from the browser's location; on the server (no location) the input goes as it is */
@@ -52,17 +57,24 @@ export interface ContactResult {
 
 /** REQ-081/090/108 — a demo booking from /landing2: a specific day and time, who, how to reach them, the consent */
 export interface DemoRequestInput {
-  /** REQ-117 — a demo on a day and a time, or a call as soon as possible with just a cell */
-  mode: "demo" | "call";
+  /** REQ-117 — a demo on a day and a time, or a call as soon as possible with just a cell;
+   *  REQ-1172 — or /landing4's Monster Assist demo request: the qualifying answers and the contact details */
+  mode: "demo" | "call" | "assist";
   /** "" for a call */
   name: string;
   phone: string;
   /** "" for a call */
   email: string;
-  /** YYYY-MM-DD, tomorrow (Eastern) at the earliest; "" for a call */
+  /** YYYY-MM-DD, tomorrow (Eastern) at the earliest; "" for a call and for an assist request */
   day: string;
-  /** HH:MM Eastern, one of DEMO_TIMES (8:00 AM to 7:30 PM); "" for a call */
+  /** HH:MM Eastern, one of DEMO_TIMES (8:00 AM to 7:30 PM); "" for a call and for an assist request */
   time: string;
+  /** REQ-1172 — an assist request only: the business's name and one answer to each of the three
+   *  qualifying questions (shared/assist-lead) */
+  business?: string;
+  role?: AssistRole;
+  trade?: AssistTrade;
+  timing?: AssistTiming;
   lang: Lang;
   /** the TCPA consent box — the page only posts once it is ticked */
   consent: boolean;
@@ -74,7 +86,7 @@ export interface DemoRequestInput {
 export type DemoRequestResult =
   | {
     ok: true;
-    mode: "demo" | "call";
+    mode: "demo" | "call" | "assist";
     day: string;
     time: string;
     emailed: boolean;

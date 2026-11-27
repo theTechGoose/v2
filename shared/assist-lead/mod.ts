@@ -1,0 +1,123 @@
+/**
+ * REQ-1172 — Raphael, 2026-11-25, the November 2026 creative brief (v2/creative-nov-2026, page 5):
+ * "3 QUESTIONS BEFORE CONTACT DETAILS TO QUALIFY LEAD" and "Counting Qualified Leads: A reachable
+ * owner/administrator with a supported active business, a real document need in the next 30 days,
+ * buying influence and an understanding of the price. The form helps identify fit; human follow-up
+ * confirms it."
+ *
+ * The three questions /landing4's demo request asks before the contact details, as ids: the
+ * person's role in the business, what the business does, when the next quote or invoice is needed.
+ * The page words them from its dictionary (`landing4.q.<question>.<option>`, the brief's Spanish);
+ * the team's email words them in English from here. And the form's fit, as the brief counts it.
+ * Shared: the island (front-end/islands/Landing4Lead.tsx) and the parser
+ * (backend demo-request) both read this one file. Pure.
+ */
+export const ASSIST_ROLES = ["owner", "admin", "other"] as const;
+export const ASSIST_TRADES = [
+  "painting",
+  "remodeling",
+  "flooring",
+  "other",
+] as const;
+export const ASSIST_TIMINGS = ["week", "month", "later", "info"] as const;
+
+export type AssistRole = typeof ASSIST_ROLES[number];
+export type AssistTrade = typeof ASSIST_TRADES[number];
+export type AssistTiming = typeof ASSIST_TIMINGS[number];
+export type AssistQuestionId = "role" | "trade" | "timing";
+
+/** one answer to each of the three questions */
+export interface AssistAnswers {
+  role: AssistRole;
+  trade: AssistTrade;
+  timing: AssistTiming;
+}
+
+/** the three questions in the brief's order, each with its options in the brief's order */
+export const ASSIST_QUESTIONS: readonly {
+  id: AssistQuestionId;
+  options: readonly string[];
+}[] = [
+  { id: "role", options: ASSIST_ROLES },
+  { id: "trade", options: ASSIST_TRADES },
+  { id: "timing", options: ASSIST_TIMINGS },
+];
+
+/** the team's wording: each question as a row label, each option as its value */
+export const ASSIST_LABELS_EN: Record<
+  AssistQuestionId,
+  { q: string; options: Record<string, string> }
+> = {
+  role: {
+    q: "Role in the business",
+    options: {
+      owner: "Owner or co-owner",
+      admin: "Handles the administration",
+      other: "Another role",
+    },
+  },
+  trade: {
+    q: "What the business does",
+    options: {
+      painting: "Painting or drywall",
+      remodeling: "Remodeling",
+      flooring: "Flooring or tile installation",
+      other: "Another service",
+    },
+  },
+  timing: {
+    q: "Next quote or invoice",
+    options: {
+      week: "This week",
+      month: "In the next 30 days",
+      later: "Later on",
+      info: "Only looking for information",
+    },
+  },
+};
+
+/** an answer read strictly: one of the question's options, or undefined */
+export function assistOption(
+  id: AssistQuestionId,
+  value: unknown,
+): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const v = value.trim();
+  const q = ASSIST_QUESTIONS.find((x) => x.id === id);
+  return q && q.options.includes(v) ? v : undefined;
+}
+
+/** the three answers out of a form's post; the first question without one of its options is named */
+export function assistAnswersOf(
+  input: Record<string, unknown>,
+): { ok: true; answers: AssistAnswers } | {
+  ok: false;
+  field: AssistQuestionId;
+} {
+  const out: Record<string, string> = {};
+  for (const q of ASSIST_QUESTIONS) {
+    const v = assistOption(q.id, input[q.id]);
+    if (!v) return { ok: false, field: q.id };
+    out[q.id] = v;
+  }
+  return { ok: true, answers: out as unknown as AssistAnswers };
+}
+
+/**
+ * The form's fit, as the brief counts a qualified lead: an owner or an administrator (the person
+ * who decides), a trade the campaign supports, a document needed within 30 days. `misses` names
+ * every reason it is not. The form only identifies fit — "human follow-up confirms it".
+ */
+export function assistLeadFit(
+  a: AssistAnswers,
+): { fit: boolean; misses: string[] } {
+  const misses: string[] = [];
+  if (a.role === "other") misses.push("not an owner or administrator");
+  if (a.trade === "other") {
+    misses.push("a trade outside painting, remodeling and flooring");
+  }
+  if (a.timing !== "week" && a.timing !== "month") {
+    misses.push("no document needed in the next 30 days");
+  }
+  return { fit: misses.length === 0, misses };
+}

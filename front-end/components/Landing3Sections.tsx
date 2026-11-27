@@ -20,7 +20,8 @@ import {
 import { LEGAL_LINKS, type LegalDocId } from "../../shared/legal/terms.ts";
 
 /**
- * REQ-147/148 — the sections /landing3 and /landing4 share: the "Landing v3" mock
+ * REQ-147 — /landing3's sections (REQ-148's /landing4 shared them until REQ-1171 made that page
+ * the Monster Assist one; it keeps the footer and the small parts): the "Landing v3" mock
  * (landing-variations/v3, Nov 3) made real the way /landing2 was (REQ-081), on the l2 design
  * system (landing2.css) with landing3.css for the mock's own layouts. Every string is the
  * dictionary's (`landing3.*`, the route's `t`); the plans are the one list; the phone, the address
@@ -36,7 +37,7 @@ export interface L3Ctx {
   t: T;
   ad: AdId;
   /** the page's own path, for the toggle and the brand link */
-  path: "/landing3" | "/landing4";
+  path: "/landing3";
 }
 
 const EMAIL = "hello@documonster.com";
@@ -564,8 +565,9 @@ export function Closing({ t }: L3Ctx) {
   );
 }
 
-/** FOOTER — the brand, the phone, the email, the address, the four policy links, the year */
-export function Footer({ t }: L3Ctx) {
+/** FOOTER — the brand, the phone, the email, the address, the four policy links, the year
+ *  (also /landing4's, REQ-1171: the one section the two pages still share) */
+export function Footer({ t }: Pick<L3Ctx, "t">) {
   const year = new Date().getFullYear();
   return (
     <footer class="l2-footer" data-cy="l3-footer">

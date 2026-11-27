@@ -24,6 +24,7 @@ import {
   demoTeamEmail,
   parseDemoRequest,
 } from "./mod.ts";
+import { ASSIST_ROLES, ASSIST_TIMINGS, ASSIST_TRADES, assistLeadFit } from "#assist-lead/mod.ts";
 
 /** 11 AM Eastern on Sunday 18 Oct 2026 */
 const NOW = new Date("2026-10-18T15:00:00Z");
@@ -219,4 +220,114 @@ Deno.test("REQ-211 demoTeamEmail — the heading and a Page row name the page an
   const none = demoTeamEmail(parseDemoRequest(demo, NOW));
   assertMatch(none.htmlBody, /<h2>New 15-min demo request<\/h2>/, "no page known: no page named");
   assertMatch(none.htmlBody, /Page:<\/strong> —/);
+});
+
+// REQ-1172 — Raphael, 2026-11-25: "Look at the DocuMonster Creative November twenty twenty six PDF
+// There are some changes that we need to make to landing page." The brief's lead form: "3 QUESTIONS
+// BEFORE CONTACT DETAILS TO QUALIFY LEAD", then "Collect name, business name, phone number, and
+// email. Do not require a corporate email domain." /landing4 posts it as mode "assist".
+const assist = {
+  mode: "assist",
+  name: " José García ",
+  business: " Pinturas García LLC ",
+  phone: "(512) 555-0199",
+  email: "jose.garcia@gmail.com",
+  day: "",
+  time: "",
+  lang: "es",
+  consent: true,
+  role: "owner",
+  trade: "painting",
+  timing: "week",
+};
+
+Deno.test("REQ-1172 parseDemoRequest — a Monster Assist demo request is the name, the business, the cell, the email and the three answers, with no day and no time; any email domain is taken", () => {
+  assertEquals(parseDemoRequest(assist, NOW), {
+    mode: "assist",
+    name: "José García",
+    phone: "+15125550199",
+    email: "jose.garcia@gmail.com", // "Do not require a corporate email domain."
+    day: "",
+    time: "",
+    lang: "es",
+    consent: true,
+    business: "Pinturas García LLC",
+    qualify: { role: "owner", trade: "painting", timing: "week" },
+  });
+  // every option the brief lists is an answer
+  for (const role of ASSIST_ROLES) assertEquals(parseDemoRequest({ ...assist, role }, NOW).qualify?.role, role);
+  for (const trade of ASSIST_TRADES) assertEquals(parseDemoRequest({ ...assist, trade }, NOW).qualify?.trade, trade);
+  for (const timing of ASSIST_TIMINGS) assertEquals(parseDemoRequest({ ...assist, timing }, NOW).qualify?.timing, timing);
+  assertEquals([ASSIST_ROLES.length, ASSIST_TRADES.length, ASSIST_TIMINGS.length], [3, 4, 4], "the brief's three, four and four options");
+  // a demo and a call are what they were: no business, no answers on them
+  assertEquals(parseDemoRequest({ ...demo, business: "X", role: "owner" }, NOW).qualify, undefined);
+  assertEquals(parseDemoRequest({ ...demo, business: "X" }, NOW).business, undefined);
+});
+
+Deno.test("REQ-1172 parseDemoRequest — each of the four details and each of the three answers is collected: refused by name when missing or not one of the options; an assist request carries no day and no time; the consent is still the law", () => {
+  assertEquals(field({ ...assist, name: "  " }), "name");
+  assertEquals(field({ ...assist, business: "  " }), "business");
+  assertEquals(field({ ...assist, business: undefined }), "business");
+  assertEquals(field({ ...assist, business: "x".repeat(121) }), "business");
+  assertEquals(field({ ...assist, phone: "555" }), "phone");
+  assertEquals(field({ ...assist, email: "" }), "email");
+  assertEquals(field({ ...assist, email: "not-an-email" }), "email");
+  assertEquals(field({ ...assist, role: undefined }), "role");
+  assertEquals(field({ ...assist, role: "ceo" }), "role");
+  assertEquals(field({ ...assist, trade: "" }), "trade");
+  assertEquals(field({ ...assist, trade: "roofing" }), "trade");
+  assertEquals(field({ ...assist, timing: undefined }), "timing");
+  assertEquals(field({ ...assist, timing: "tomorrow" }), "timing");
+  assertEquals(field({ ...assist, day: "2026-10-20" }), "day");
+  assertEquals(field({ ...assist, time: "10:30" }), "time");
+  assertEquals(field({ ...assist, consent: false }), "consent");
+});
+
+Deno.test("REQ-1172 assistLeadFit — the form's fit is an owner or an administrator, a trade the campaign supports and a document needed within 30 days; anything else is no, with every reason named", () => {
+  assertEquals(assistLeadFit({ role: "owner", trade: "painting", timing: "week" }), { fit: true, misses: [] });
+  assertEquals(assistLeadFit({ role: "admin", trade: "flooring", timing: "month" }).fit, true);
+  assertEquals(assistLeadFit({ role: "admin", trade: "remodeling", timing: "week" }).fit, true);
+  assertEquals(assistLeadFit({ role: "other", trade: "painting", timing: "week" }).misses, ["not an owner or administrator"]);
+  assertEquals(assistLeadFit({ role: "owner", trade: "other", timing: "week" }).misses, ["a trade outside painting, remodeling and flooring"]);
+  assertEquals(assistLeadFit({ role: "owner", trade: "painting", timing: "later" }).misses, ["no document needed in the next 30 days"]);
+  const none = assistLeadFit({ role: "other", trade: "other", timing: "info" });
+  assertEquals([none.fit, none.misses.length], [false, 3]);
+});
+
+Deno.test("REQ-1172 demoTeamEmail — an assist request reaches the team with the business, the three answers in English, the form's fit and the page and ad it came from; nothing on it is scheduled", () => {
+  const mail = demoTeamEmail(parseDemoRequest({ ...assist, business: "Pinturas <García>", page: "/landing4", ad: "Video1" }, NOW));
+  assertEquals(mail.subject, "[assist] José García · Pinturas <García> — form fit: yes");
+  assertMatch(mail.htmlBody, /<h2>New Monster Assist demo request from \/landing4\?ad=video1<\/h2>/);
+  assertMatch(mail.htmlBody, /Page:<\/strong> \/landing4\?ad=video1/);
+  assertMatch(mail.htmlBody, /When:<\/strong> not scheduled — the team contacts them/);
+  assertMatch(mail.htmlBody, /Name:<\/strong> José García/);
+  assertMatch(mail.htmlBody, /Business:<\/strong> Pinturas &lt;García&gt;/);
+  assertMatch(mail.htmlBody, /Phone:<\/strong> \+15125550199/);
+  assertMatch(mail.htmlBody, /Email:<\/strong> jose\.garcia@gmail\.com/);
+  assertMatch(mail.htmlBody, /Role in the business:<\/strong> Owner or co-owner/);
+  assertMatch(mail.htmlBody, /What the business does:<\/strong> Painting or drywall/);
+  assertMatch(mail.htmlBody, /Next quote or invoice:<\/strong> This week/);
+  assertMatch(mail.htmlBody, /Form fit:<\/strong> yes — follow-up confirms it/);
+  assertMatch(mail.htmlBody, /Consent:<\/strong> yes/);
+  assertMatch(mail.htmlBody, /Language:<\/strong> Spanish/);
+  // not a fit: the subject and the row say so, with the reasons
+  const off = demoTeamEmail(parseDemoRequest({ ...assist, role: "other", timing: "info" }, NOW));
+  assertEquals(off.subject, "[assist] José García · Pinturas García LLC — form fit: no");
+  assertMatch(off.htmlBody, /Role in the business:<\/strong> Another role/);
+  assertMatch(off.htmlBody, /Next quote or invoice:<\/strong> Only looking for information/);
+  assertMatch(off.htmlBody, /Form fit:<\/strong> no — not an owner or administrator; no document needed in the next 30 days/);
+  // a demo's and a call's email carry none of these rows
+  assertEquals(/Business:|Form fit:/.test(demoTeamEmail(parseDemoRequest(demo, NOW)).htmlBody), false);
+});
+
+Deno.test("REQ-1172 demoSummary + demoConfirmationSms — the person is thanked in their language, by name, and told the team will contact them; no day, no time and no turnaround is promised", () => {
+  const es = parseDemoRequest(assist, NOW);
+  const en = parseDemoRequest({ ...assist, lang: "en" }, NOW);
+  assertEquals(demoSummary(es), "Demostración de Monster Assist · nuestro equipo te contactará");
+  assertEquals(demoSummary(en), "Monster Assist demo · our team will contact you");
+  assertMatch(demoConfirmationSms(es), /^DocuMonster: gracias por tu interés en Monster Assist, José García\. Nuestro equipo te contactará para mostrarte cómo funciona el servicio\. ¿Preguntas\? Llámanos o escríbenos al /);
+  assertMatch(demoConfirmationSms(en), /^DocuMonster: thank you for your interest in Monster Assist, José García\. Our team will contact you to show you how the service works\. Questions\? Call or text us at /);
+  for (const sms of [demoConfirmationSms(es), demoConfirmationSms(en)]) {
+    assertEquals(/hoy|today|lo antes posible|as soon as possible|minut/i.test(sms), false, "no turnaround is promised");
+  }
 });

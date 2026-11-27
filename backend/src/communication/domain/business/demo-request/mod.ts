@@ -11,11 +11,17 @@
  * "call me should be there but clicking the button then implements what we asked for"): REQ-090's
  * call with just a cell — a call as soon as possible, no name, no email, no day, no time — is a
  * booking again beside the demo; REQ-108 had taken "replace the current callback wording" for
- * "remove the callback". Pure: no I/O, no env; the controller does the sending.
+ * "remove the callback". REQ-1172 (Raphael, 2026-11-25, the November 2026 creative brief): a third
+ * booking beside them — /landing4's Monster Assist demo request: the three qualifying answers
+ * asked before the contact details, then the name, the business, the cell and the email ("Do not
+ * require a corporate email domain"), no day and no time — the team contacts the person. The team's
+ * email carries the business, the answers and the form's fit. Pure: no I/O, no env; the controller
+ * does the sending.
  */
 import { normalizePhone } from "@users/domain/business/normalize-phone/mod.ts";
 import { type LeadOrigin, leadOriginLabel, leadOriginOf } from "#lead-origin/mod.ts";
 import { SUPPORT_PHONE_DISPLAY } from "#legal/contact.ts";
+import { ASSIST_LABELS_EN, ASSIST_QUESTIONS, type AssistAnswers, assistAnswersOf, assistLeadFit } from "#assist-lead/mod.ts";
 import {
   DEMO_DAY_WINDOW,
   DEMO_TIMES,
@@ -30,8 +36,9 @@ import {
 export { DEMO_TIMES, demoDayLabel, demoTimeLabel };
 export type { DemoLang };
 
-/** REQ-117 — a demo on a day and a time, or a call as soon as possible with just a cell */
-export type DemoMode = "demo" | "call";
+/** REQ-117 — a demo on a day and a time, or a call as soon as possible with just a cell;
+ *  REQ-1172 — or a Monster Assist demo request: the qualifying answers and the contact details, no day */
+export type DemoMode = "demo" | "call" | "assist";
 
 export interface DemoRequest {
   mode: DemoMode;
@@ -46,6 +53,10 @@ export interface DemoRequest {
   /** HH:MM Eastern, one of DEMO_TIMES; "" for a call */
   time: string;
   lang: DemoLang;
+  /** REQ-1172 — the business's name; an assist request only */
+  business?: string;
+  /** REQ-1172 — the three qualifying answers; an assist request only */
+  qualify?: AssistAnswers;
   /** REQ-211 — the landing page the booking was made on and the ad that brought the person, when the page sent them */
   origin?: LeadOrigin;
   /** the consent box the person ticked — the one field never optional (TCPA / 10DLC) */
@@ -82,13 +93,14 @@ export function parseDemoRequest(
 
   // REQ-117 — a demo unless the page says a call; a call needs nothing but the cell and the box
   const modeRaw = b.mode === undefined ? "demo" : str(b.mode);
-  if (modeRaw !== "demo" && modeRaw !== "call") {
-    throw new DemoRequestInvalid("mode", `"${modeRaw}" is not demo or call`);
+  if (modeRaw !== "demo" && modeRaw !== "call" && modeRaw !== "assist") {
+    throw new DemoRequestInvalid("mode", `"${modeRaw}" is not demo, call or assist`);
   }
   const mode: DemoMode = modeRaw;
 
+  // a call needs nothing but the cell; a demo and an assist request collect the name and the email
   const name = str(b.name);
-  if (mode === "demo" && !name) throw new DemoRequestInvalid("name", "empty");
+  if (mode !== "call" && !name) throw new DemoRequestInvalid("name", "empty");
   if (name.length > NAME_MAX) {
     throw new DemoRequestInvalid("name", `over ${NAME_MAX} characters`);
   }
@@ -108,17 +120,36 @@ export function parseDemoRequest(
 
   // REQ-108 — the email is collected for a demo, never optional; a call has none (REQ-117)
   const email = str(b.email);
-  if (mode === "demo" && !email) throw new DemoRequestInvalid("email", "empty");
+  // REQ-1172 — an assist request collects it too; the shape of an address is the only rule ("Do
+  // not require a corporate email domain")
+  if (mode !== "call" && !email) throw new DemoRequestInvalid("email", "empty");
   if (email && !EMAIL_RE.test(email)) {
     throw new DemoRequestInvalid("email", "not an address");
   }
 
+  // REQ-1172 — the business's name and one answer to each of the three questions, each by name
+  let business: string | undefined;
+  let qualify: AssistAnswers | undefined;
+  if (mode === "assist") {
+    business = str(b.business);
+    if (!business) throw new DemoRequestInvalid("business", "empty");
+    if (business.length > NAME_MAX) {
+      throw new DemoRequestInvalid("business", `over ${NAME_MAX} characters`);
+    }
+    const read = assistAnswersOf(b);
+    if (!read.ok) {
+      throw new DemoRequestInvalid(read.field, "not one of the question's options");
+    }
+    qualify = read.answers;
+  }
+
   const day = str(b.day);
   const time = str(b.time);
-  if (mode === "call") {
-    // REQ-117 — a call is as soon as possible: it carries no day and no time
-    if (day) throw new DemoRequestInvalid("day", "a call carries no day");
-    if (time) throw new DemoRequestInvalid("time", "a call carries no time");
+  if (mode !== "demo") {
+    // REQ-117 — a call is as soon as possible: it carries no day and no time; REQ-1172 — nor does
+    // an assist request: the team contacts the person
+    if (day) throw new DemoRequestInvalid("day", `${mode === "call" ? "a call" : "an assist request"} carries no day`);
+    if (time) throw new DemoRequestInvalid("time", `${mode === "call" ? "a call" : "an assist request"} carries no time`);
   } else {
     const date = demoDateOf(day);
     if (!date) {
@@ -147,19 +178,39 @@ export function parseDemoRequest(
 
   // REQ-211 — read leniently: junk here is dropped, never a refused booking
   const origin = leadOriginOf(b);
-  return { mode, name, phone, email, day, time, lang, consent: true, ...(origin ? { origin } : {}) };
+  return {
+    mode,
+    name,
+    phone,
+    email,
+    day,
+    time,
+    lang,
+    consent: true,
+    ...(business ? { business } : {}),
+    ...(qualify ? { qualify } : {}),
+    ...(origin ? { origin } : {}),
+  };
 }
 
 const MODE_LABEL: Record<DemoLang, Record<DemoMode, string>> = {
-  es: { demo: "Demo de 15 min", call: "Llamada" },
-  en: { demo: "15-min demo", call: "Phone call" },
+  es: { demo: "Demo de 15 min", call: "Llamada", assist: "Demostración de Monster Assist" },
+  en: { demo: "15-min demo", call: "Phone call", assist: "Monster Assist demo" },
 };
 /** REQ-117 — when a call happens: as soon as the team can */
 const ASAP_LABEL: Record<DemoLang, string> = { es: "lo antes posible", en: "as soon as possible" };
+/** REQ-1172 — when an assist request is answered: the team contacts the person; no time is promised
+ *  (the brief: "do not imply an unverified turnaround time") */
+const CONTACT_LABEL: Record<DemoLang, string> = { es: "nuestro equipo te contactará", en: "our team will contact you" };
 
-/** what the person booked, as a line: "Demo de 15 min · Mar 20 Oct · 10:30 AM (hora del Este)", or "Llamada · lo antes posible" */
+/** what the person booked, as a line: "Demo de 15 min · Mar 20 Oct · 10:30 AM (hora del Este)", "Llamada · lo antes posible",
+ *  or "Demostración de Monster Assist · nuestro equipo te contactará" */
 export function demoSummary(req: DemoRequest): string {
-  const when = req.mode === "call" ? ASAP_LABEL[req.lang] : `${demoDayLabel(req.day, req.lang)} · ${demoTimeLabel(req.time, req.lang)}`;
+  const when = req.mode === "call"
+    ? ASAP_LABEL[req.lang]
+    : req.mode === "assist"
+    ? CONTACT_LABEL[req.lang]
+    : `${demoDayLabel(req.day, req.lang)} · ${demoTimeLabel(req.time, req.lang)}`;
   return `${MODE_LABEL[req.lang][req.mode]} · ${when}`;
 }
 
@@ -167,6 +218,12 @@ export function demoSummary(req: DemoRequest): string {
 export function demoConfirmationSms(req: DemoRequest): string {
   const summary = demoSummary(req);
   const who = req.name ? `, ${req.name}` : "";
+  // REQ-1172 — an assist request is thanked the way the page thanks it: the team will contact them
+  if (req.mode === "assist") {
+    return req.lang === "es"
+      ? `DocuMonster: gracias por tu interés en Monster Assist${who}. Nuestro equipo te contactará para mostrarte cómo funciona el servicio. ¿Preguntas? Llámanos o escríbenos al ${SUPPORT_PHONE_DISPLAY}.`
+      : `DocuMonster: thank you for your interest in Monster Assist${who}. Our team will contact you to show you how the service works. Questions? Call or text us at ${SUPPORT_PHONE_DISPLAY}.`;
+  }
   return req.lang === "es"
     ? `DocuMonster: ¡listo${who}! Te llamamos — ${summary}. ¿Cambios? Llámanos o escríbenos al ${SUPPORT_PHONE_DISPLAY}.`
     : `DocuMonster: you're booked${who}! We'll call you — ${summary}. Changes? Call or text us at ${SUPPORT_PHONE_DISPLAY}.`;
@@ -189,11 +246,33 @@ export function demoTeamEmail(
   const row = (label: string, value: string) =>
     `<p><strong>${label}:</strong> ${value ? escapeHtml(value) : "—"}</p>`;
   const time = `${demoTime(req.time)?.label ?? req.time} Eastern`;
+  const from = leadOriginLabel(req.origin); // REQ-211 — the page it came from, when known
+  const heading = `<h2>New ${MODE_LABEL.en[req.mode]} request${from ? ` from ${escapeHtml(from)}` : ""}</h2>`;
+  // REQ-1172 — an assist request: nothing scheduled; the business, the three answers and the form's fit
+  if (req.mode === "assist" && req.qualify) {
+    const answers = req.qualify;
+    const { fit, misses } = assistLeadFit(answers);
+    return {
+      subject: `[assist] ${req.name} · ${req.business ?? ""} — form fit: ${fit ? "yes" : "no"}`,
+      htmlBody: [
+        heading,
+        row("Page", from),
+        row("When", "not scheduled — the team contacts them"),
+        row("Name", req.name),
+        row("Business", req.business ?? ""),
+        row("Phone", req.phone),
+        row("Email", req.email),
+        ...ASSIST_QUESTIONS.map((q) => row(ASSIST_LABELS_EN[q.id].q, ASSIST_LABELS_EN[q.id].options[answers[q.id]])),
+        row("Form fit", fit ? "yes — follow-up confirms it" : `no — ${misses.join("; ")}`),
+        row("Consent", "yes — the box on the page, ticked by the person"),
+        row("Language", req.lang === "es" ? "Spanish" : "English"),
+      ].join("\n"),
+    };
+  }
   const when = req.mode === "call" ? ASAP_LABEL.en : `${demoDayLabel(req.day, "en")} (${req.day}) · ${time}`;
   const subject = `[${req.mode}] ${req.name || req.phone} — ${req.mode === "call" ? ASAP_LABEL.en : `${req.day} ${time}`}`;
-  const from = leadOriginLabel(req.origin); // REQ-211 — the page it came from, when known
   const htmlBody = [
-    `<h2>New ${MODE_LABEL.en[req.mode]} request${from ? ` from ${escapeHtml(from)}` : ""}</h2>`,
+    heading,
     row("Page", from),
     row("When", when),
     row("Name", req.name),
