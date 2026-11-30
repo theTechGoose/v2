@@ -18,6 +18,7 @@ import {
   type Invoice,
   parseCreateInvoice,
   parseUpdateInvoice,
+  type UpdateInvoiceDto,
 } from "@paperwork/dto/invoice.ts";
 import { ChangeOrderStore } from "@paperwork/domain/data/change-order-store/mod.ts";
 import {
@@ -84,6 +85,7 @@ import type { VoidedBy } from "@paperwork/dto/invoice.ts";
 import { ForbiddenError, NotFoundError } from "@core/data/repository/mod.ts";
 import { RenderInvoicePrintPdf } from "@paperwork/domain/coordinators/render-invoice-print-pdf/mod.ts"; // REQ-629
 import { stampInvoiceDelivered } from "@paperwork/domain/business/publish-pending/mod.ts"; // REQ-922
+import { cleanNote } from "#documents/invoice-note.ts"; // REQ-1177
 
 /** number order for an export (INV-001 before INV-002; unnumbered rows by age) */
 const bySeq = (
@@ -110,10 +112,16 @@ async function translateStandalone(
   inv: Invoice,
   user: { id: string; language?: string },
 ): Promise<Invoice> {
-  if (!translator || inv.quoteId) return inv;
+  if (!translator) return inv;
+  // REQ-1177: the invoice's own description is translated on every invoice —
+  // a quote-drawn one too (its title and lines stay the quote's).
+  const hasNote = !!cleanNote(inv.note);
+  if (inv.quoteId && !hasNote) return inv;
   // REQ-710 (cycle 5, M4): its line items are translated too.
   const hasLines = (inv.lineItems ?? []).some((li) => li.description?.trim());
-  if (!inv.jobName?.trim() && !inv.description?.trim() && !hasLines) {
+  if (
+    !inv.jobName?.trim() && !inv.description?.trim() && !hasLines && !hasNote
+  ) {
     return inv;
   }
   await translator.run({
@@ -537,6 +545,12 @@ export class InvoiceController {
       return ctx.json({ error: "invalid_invoice" }, 422);
     }
     delete dto.replaces; // REQ-627: server-set by void-duplicate only
+    // REQ-1177: the description as typed, trimmed — a blank one is none; its
+    // translations are TranslateInvoice's, never a request's.
+    const note = cleanNote(dto.note);
+    if (note) dto.note = note;
+    else delete dto.note;
+    delete (dto as { noteByLang?: unknown }).noteByLang;
 
     // Derive-from-quote (roadmap p.6): the invoice carries all the quote's
     // information — job name, description, customer, line items, amount —
@@ -792,7 +806,18 @@ export class InvoiceController {
     @Body() body: unknown,
   ) {
     const user = await requireUser(ctx, this.sessions, this.users);
-    const patch = parseUpdateInvoice(body);
+    // REQ-1177: a patch that fails validation (a description past 2,000
+    // characters) is the caller's error — 422, like POST's REQ-550 rule.
+    let patch: UpdateInvoiceDto;
+    try {
+      patch = parseUpdateInvoice(body);
+    } catch {
+      return ctx.json({ error: "invalid_invoice" }, 422);
+    }
+    // REQ-1177: the description trimmed; an emptied one removes it (null).
+    // Its translations are TranslateInvoice's, never a request's.
+    delete patch.noteByLang;
+    if (patch.note !== undefined) patch.note = cleanNote(patch.note) ?? null;
     // never from a request: the balance coordinator owns these
     delete patch.paidCents;
     delete patch.overpaidCents;
@@ -839,6 +864,8 @@ export class InvoiceController {
     const updated = await this.store.update(id, user.id, {
       ...content,
       ...meta,
+      // REQ-1177: a removed description takes its translations with it
+      ...(content.note === null ? { noteByLang: null } : {}),
     });
     // REQ-566 (cycle 4, m11): a draft / scheduled invoice issued by an edit.
     if (isIssuingTransition(existing.status, updated.status)) {
@@ -846,8 +873,9 @@ export class InvoiceController {
     }
     // REQ-497: a live edit of the title / concepts is translated afresh.
     // REQ-710 (cycle 5, M4): and of the line items.
+    // REQ-1177: and of the invoice's own description.
     const retitled = "jobName" in content || "description" in content ||
-      "lineItems" in content;
+      "lineItems" in content || "note" in content;
     return project(
       retitled
         ? await translateStandalone(this.translator, this.store, updated, user)

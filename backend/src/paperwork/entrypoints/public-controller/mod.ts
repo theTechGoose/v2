@@ -31,6 +31,7 @@ import { isAccepted } from "#quote-flow/quote-status.ts";
 import { hasSignOverride } from "#quote-flow/public-doc-state.ts";
 import { groupVisits, visitPeriodOf } from "#quote-flow/visit-groups.ts";
 import { invoiceLineItemsByLang } from "#documents/invoice-lang.ts"; // REQ-710
+import { cleanNote, currentNoteByLang } from "#documents/invoice-note.ts"; // REQ-1177
 import { sniffLogoImage } from "#quote-flow/logo-image.ts";
 import { logoVersion } from "#quote-flow/public-logo-url.ts";
 import {
@@ -2229,6 +2230,16 @@ function redactQuote(q: Quote) {
   };
 }
 
+/** REQ-1177: what the customer's page gets of the invoice's description. */
+function publicNote(
+  i: Invoice,
+): { note?: string; noteByLang?: Record<string, string> } {
+  const note = cleanNote(i.note);
+  if (!note) return {};
+  const noteByLang = currentNoteByLang(i);
+  return { note, ...(noteByLang ? { noteByLang } : {}) };
+}
+
 function redactInvoice(i: Invoice) {
   return {
     id: i.id,
@@ -2246,6 +2257,9 @@ function redactInvoice(i: Invoice) {
     serviceDateTo: i.serviceDateTo,
     paymentInstructions: i.paymentInstructions,
     netDays: i.netDays,
+    // REQ-1177: the invoice's own description, with its per-language text
+    // while that still belongs to what was typed
+    ...publicNote(i),
     quoteId: i.quoteId,
     customerId: i.customerId,
     amount: i.amount,

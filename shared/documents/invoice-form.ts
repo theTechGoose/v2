@@ -413,6 +413,8 @@ export interface InvoiceFormValues {
   quoteId?: string;
   jobName: string;
   description: string;
+  /** REQ-1177: the invoice's own description (optional) — posted as `note` */
+  note?: string;
   lineItems: FormLine[];
   /** the typed total when there are no lines */
   amountCents?: number;
@@ -562,6 +564,9 @@ export function buildInvoiceBody(
   if (jobName) body.jobName = jobName;
   const description = nonEmpty(form.description);
   if (description) body.description = description;
+  // REQ-1177: the invoice's own description, on any invoice
+  const note = nonEmpty(form.note);
+  if (note) body.note = note;
   if (form.lineItems.length > 0) {
     body.lineItems = form.lineItems.map((l) => ({
       description: l.description,

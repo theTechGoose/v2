@@ -44,6 +44,7 @@ const COPY_FIELDS = [
   "quoteId",
   "jobName",
   "description",
+  "note", // REQ-1177: the invoice's own description
   "lineItems",
   "amount",
   "discountCents",

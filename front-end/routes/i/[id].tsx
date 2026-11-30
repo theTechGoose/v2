@@ -24,6 +24,7 @@ import { projectLineItems } from "../../../shared/quote-flow/public-doc-state.ts
 import { publicLogoUrl } from "../../../shared/quote-flow/public-logo-url.ts";
 import { localizeLineItems } from "../../../shared/quote-flow/quote-translations.ts";
 import { localizePaymentInstructions } from "../../../shared/documents/invoice-form.ts";
+import { invoiceNoteFor } from "../../../shared/documents/invoice-note.ts"; // REQ-1177
 import {
   claimedNoteKey,
   type ReceiptChannel,
@@ -150,6 +151,9 @@ interface InvoicePublic {
   netDays?: number;
   /** REQ-173: a batch invoice's visits, grouped under their address */
   visits?: VisitGroup[];
+  /** REQ-1177: the invoice's own description, and its per-language text */
+  note?: string;
+  noteByLang?: Record<string, string>;
   quoteId?: string;
   customerId?: string;
   status?: string;
@@ -493,6 +497,8 @@ function InvoiceDoc(
   // instead (outside [data-cy=invoice-doc] so no signature wording ever
   // renders inside the invoice itself, in either language).
   const rich = items.length > 0 || agreementTotal != null;
+  // REQ-1177: the invoice's own description, in the page's language
+  const note = invoiceNoteFor(invoice, lang);
   let sec = 0;
   const num = () => String(++sec).padStart(2, "0");
 
@@ -586,6 +592,22 @@ function InvoiceDoc(
               >
                 {invoice.jobDetails?.descriptionByLang?.[lang] ??
                   invoice.jobDetails?.description}
+              </p>
+            )
+            : null}
+
+          {
+            /* REQ-1177: the invoice's own description — on every kind of
+            invoice (standalone, drawn from a quote, a visit batch), in the
+            page's language, its line breaks kept. */
+          }
+          {note
+            ? (
+              <p
+                data-cy="invoice-note"
+                style={`margin:14px 0 0;color:${INK};font-size:15px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere`}
+              >
+                {note}
               </p>
             )
             : null}

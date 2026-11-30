@@ -194,6 +194,12 @@ import {
   type PriorInvoice,
   sendChannel,
 } from "../../shared/documents/invoice-form.ts";
+import {
+  cleanNote,
+  INVOICE_NOTE_MAX,
+  noteDraft,
+  notePatch,
+} from "../../shared/documents/invoice-note.ts"; // REQ-1177
 
 /** REQ-201: the state words a headline uses, in the page language. */
 function headlineLabels(lang: Lang): Partial<Record<DocState, string>> {
@@ -2224,8 +2230,10 @@ function InvoiceDetail(
   const [editJobName, setEditJobName] = useState(
     strField(draft, "jobName") ?? "",
   );
+  // REQ-1177: the invoice's own description (its note — never the quote's
+  // copy or a batch's generated visit list)
   const [editDesc, setEditDesc] = useState(
-    strField(draft, "description") ?? "",
+    () => noteDraft(draft),
   );
   const [editAmount, setEditAmount] = useState(
     draft.amount != null ? String(draft.amount / 100) : "",
@@ -2357,7 +2365,8 @@ function InvoiceDetail(
       const cents = Math.round(Number(editAmount) * 100);
       const body: Record<string, unknown> = {};
       if (editJobName.trim()) body.jobName = editJobName.trim();
-      if (editDesc.trim()) body.description = editDesc.trim();
+      // REQ-1177: only a change is saved; an emptied box removes it
+      Object.assign(body, notePatch(draft, editDesc));
       if (Number.isFinite(cents) && cents > 0) body.amount = cents;
       if (editItems.length > 0) {
         // REQ-791: a batch visit whose text is unchanged keeps its date /
@@ -2535,6 +2544,24 @@ function InvoiceDetail(
           <I d={ICN.x} size={16} sw={2.5} />
         </button>
       </div>
+
+      {
+        /* REQ-1177: the invoice's own description, as last saved (an
+          unpublished change included — the badge above says so) */
+      }
+      {cleanNote(draft.note) && (
+        <div
+          data-cy="invoice-detail-note"
+          style="margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(20,72,82,0.04);font-size:13.5px;line-height:1.5;color:var(--fg,#144852)"
+        >
+          <div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--fg-muted,#6b7560);margin-bottom:2px">
+            {tFor(lang, "invoicesPage.detail.description")}
+          </div>
+          <div style="white-space:pre-wrap;overflow-wrap:anywhere">
+            {cleanNote(draft.note)}
+          </div>
+        </div>
+      )}
 
       {
         /* REQ-623 (demo cycle 4, M26): whether automatic reminders run for
@@ -2866,7 +2893,13 @@ function InvoiceDetail(
           <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;color:var(--fg-muted,#6b7560)">
             {tFor(lang, "invoicesPage.new.description")}
             <textarea
-              rows={2}
+              rows={3}
+              data-cy="invoice-edit-description"
+              maxLength={INVOICE_NOTE_MAX}
+              placeholder={tFor(
+                lang,
+                "invoicesPage.new.descriptionPlaceholder",
+              )}
               value={editDesc}
               disabled={busy}
               onInput={(e) =>
@@ -5160,6 +5193,14 @@ export function NewInvoiceModal(
   // REQ-921: no "What's it for" / "Details" — the job name is the quote's
   // (when drawn from one) or the services billed
   const [jobName, setJobName] = useState("");
+  // REQ-1177 (REQ-921 AMENDMENT): an optional description, closed until
+  // "+ Add a description" — the form still opens as service + price
+  const [note, setNote] = useState("");
+  const [noteOpen, setNoteOpen] = useState(false);
+  const noteBox = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (noteOpen) noteBox.current?.focus();
+  }, [noteOpen]);
   const [billTo, setBillTo] = useState<BillTo>(EMPTY_BILL_TO);
   const [serviceAddress, setServiceAddress] = useState("");
   const [serviceFrom, setServiceFrom] = useState("");
@@ -5640,6 +5681,7 @@ export function NewInvoiceModal(
           extraWork: !!extraWork && linkedQuoteId === quoteId,
           jobName: jobName.trim() || jobNameFromServices(lines), // REQ-921
           description: "",
+          note, // REQ-1177
           lineItems: formLines,
           amountCents: dollarsToCents(amount),
           discountCents: dollarsToCents(discount),
@@ -6191,6 +6233,46 @@ export function NewInvoiceModal(
             {tFor(lang, "serviceLines.add")}
           </button>
         </div>
+
+        {
+          /* REQ-1177: the invoice's own description — optional, and closed
+            until it is asked for (REQ-921: the form opens as service + price) */
+        }
+        {noteOpen
+          ? (
+            <label style={labelStyle}>
+              {tFor(lang, "invoicesPage.new.description")}
+              <textarea
+                ref={noteBox}
+                rows={3}
+                data-cy="new-invoice-description"
+                maxLength={INVOICE_NOTE_MAX}
+                placeholder={tFor(
+                  lang,
+                  "invoicesPage.new.descriptionPlaceholder",
+                )}
+                value={note}
+                disabled={busy}
+                onInput={(e) =>
+                  setNote((e.target as HTMLTextAreaElement).value)}
+                style={`${inputStyle};resize:vertical`}
+              />
+            </label>
+          )
+          : (
+            <div>
+              <button
+                type="button"
+                data-cy="new-invoice-description-add"
+                disabled={busy}
+                onClick={() => setNoteOpen(true)}
+                class="ninv-note-add"
+              >
+                <I d={ICN.plus} size={13} sw={2.5} />
+                {tFor(lang, "invoicesPage.new.addDescription")}
+              </button>
+            </div>
+          )}
 
         {/* ---- money ---- */}
         <label style={labelStyle}>

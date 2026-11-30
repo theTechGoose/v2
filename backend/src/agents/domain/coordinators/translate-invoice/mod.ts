@@ -19,6 +19,8 @@ import {
   normalizeDescription,
 } from "#documents/invoice-lang.ts";
 import { groupVisits, visitPeriodOf } from "#quote-flow/visit-groups.ts";
+import { messageLang } from "#quote-flow/message-language.ts";
+import { currentNoteByLang, normalizeNote } from "#documents/invoice-note.ts";
 
 /**
  * REQ-497 (demo-loop cycle 3, m23) — TranslateInvoice fills a STANDALONE
@@ -46,6 +48,11 @@ import { groupVisits, visitPeriodOf } from "#quote-flow/visit-groups.ts";
  * the typed text and the cache key, as for the title. And the base language
  * is the one the invoice was TYPED in (quoteTextLang); the caller's word —
  * the contractor's app language — decides only when the text can't tell.
+ *
+ * REQ-1177 — the invoice's own description (`note`) is translated on EVERY
+ * invoice, a quote-linked one included (only the note there): `noteByLang`,
+ * the slot of the language the note reads in being the typed text. It has its
+ * own base language — a note can be typed in Spanish over English services.
  */
 @Injectable()
 export class TranslateInvoice {
@@ -59,7 +66,61 @@ export class TranslateInvoice {
 
   async run(input: TranslateInvoiceRequest): Promise<Invoice> {
     const inv = await this.invoices.getOwned(input.invoiceId, input.userId);
-    if (inv.quoteId) return inv;
+    // Quote-linked: the title, concepts and lines are the quote's.
+    const texted = inv.quoteId ? inv : await this.runText(inv, input);
+    return await this.runNote(texted, input); // REQ-1177
+  }
+
+  /**
+   * REQ-1177: the invoice's own description per language. Same rules as the
+   * title: the typed language verbatim, the other through TranslateBullets
+   * (line by line), a failed call never cached, a language whose copy still
+   * belongs to the typed note never re-asked, the write conditional on the
+   * note being unchanged since the read.
+   */
+  private async runNote(
+    inv: Invoice,
+    input: TranslateInvoiceRequest,
+  ): Promise<Invoice> {
+    const lines = descriptionLines(inv.note);
+    if (lines.length === 0) return inv;
+    const text = lines.join("\n");
+    const base: QuoteLang = messageLang(text) ?? input.baseLang ??
+      (inv.lang === "es" || inv.lang === "en" ? inv.lang : "en");
+    // What is still current — copies of an older note are dropped.
+    const current = currentNoteByLang(inv) ?? {};
+    const noteByLang: Record<string, string> =
+      normalizeNote(current[base]) === text ? { ...current } : {};
+    noteByLang[base] = text;
+    for (const lang of QUOTE_LANGS) {
+      if (lang === base || noteByLang[lang]) continue;
+      const res = await this.translator.run({
+        userId: input.userId,
+        texts: lines,
+        from: base,
+        to: lang,
+        prose: true, // sentences to the customer, not scope bullets
+      });
+      // REQ-264: never cache the originals as a "translation".
+      if (!res.translated || res.texts.length !== lines.length) continue;
+      noteByLang[lang] = res.texts.join("\n");
+    }
+    if (JSON.stringify(inv.noteByLang ?? {}) === JSON.stringify(noteByLang)) {
+      return inv;
+    }
+    const written = await this.invoices.updateIf(
+      inv.id,
+      (now) => now.userId === input.userId && normalizeNote(now.note) === text,
+      { noteByLang },
+    );
+    return written ?? await this.invoices.getOwned(inv.id, input.userId);
+  }
+
+  /** REQ-497 / REQ-710: a standalone invoice's title, concepts and lines. */
+  private async runText(
+    inv: Invoice,
+    input: TranslateInvoiceRequest,
+  ): Promise<Invoice> {
     const name = inv.jobName?.trim() ?? "";
     const lines = descriptionLines(inv.description);
     // REQ-710 (cycle 5, M4): each line item's text, by position — not a

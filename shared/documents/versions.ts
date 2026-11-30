@@ -46,6 +46,7 @@ export const INVOICE_CONTENT_FIELDS = [
   "quoteId",
   "jobName",
   "description",
+  "note", // REQ-1177: the invoice's own description
   "lineItems",
   "amount",
   "subtotalCents",

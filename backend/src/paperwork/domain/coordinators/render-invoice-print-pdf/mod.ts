@@ -34,6 +34,7 @@ import { BusinessIdentityStore } from "@profile/domain/data/business-identity-st
 import { BusinessAddressStore } from "@profile/domain/data/business-address-store/mod.ts";
 import { LoadBusinessLogo } from "@paperwork/domain/coordinators/load-business-logo/mod.ts";
 import { winAnsiSafeDeep } from "@paperwork/domain/business/pdf-text/mod.ts";
+import { invoiceNoteFor } from "#documents/invoice-note.ts"; // REQ-1177
 import {
   drawBrandMark,
   embedLogo,
@@ -393,6 +394,18 @@ function drawInvoice(
       { size: 9, color: SOFT },
     );
     y -= 16;
+  }
+
+  // REQ-1177: the invoice's own description, above the lines — on every kind
+  // of invoice, in the bill's language, its line breaks kept.
+  const note = invoiceNoteFor(inv, lang);
+  if (note) {
+    for (const l of wrap(note, reg, 10, R - M)) {
+      need(13);
+      if (l) text(l, M, y, { size: 10 });
+      y -= l ? 13 : 6;
+    }
+    y -= 10;
   }
 
   const QTY_X = R - 110;

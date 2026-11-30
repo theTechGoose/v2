@@ -159,6 +159,9 @@ export interface Invoice {
   jobName?: string;
   /** What the bill covers, one line per item. */
   description?: string;
+  /** REQ-1177: the invoice's own description, in the business's words
+   *  (null inside a pending revision that removes it). */
+  note?: string | null;
   /** REQ-497: the language the invoice's text was typed in. REQ-586
    *  (cycle 4, M11): "Open" carries it as `?lang=`. */
   lang?: string;
