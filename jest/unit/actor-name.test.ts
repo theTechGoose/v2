@@ -93,7 +93,8 @@ describe("REQ-624 every person-named surface reads through the helper", () => {
     expect(sw.slice(0, sw.indexOf("location.href"))).toMatch(/clearDashCache\(\)/);
     expect(read("front-end/lib/dash-cache.ts")).toMatch(/export function clearDashCache\(\)[\s\S]{0,200}removeItem\(STORAGE_KEY\)/);
     const verify = read("front-end/clients/verify.ts");
-    expect(verify.match(/forgetPreviousSession\(\);/g)?.length).toBe(2);
+    // REQ-1181: three sign-ins end the previous session's snapshot — the texted code, the emailed code, and the demo account's own code
+    expect(verify.match(/forgetPreviousSession\(\);/g)?.length).toBe(3);
     expect(verify).toContain('removeItem("pm:dash-cache:v1")');
     expect(read("front-end/lib/dash-cache.ts")).toContain('"pm:dash-cache:v1"');
   });

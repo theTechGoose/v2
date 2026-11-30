@@ -61,7 +61,13 @@ export interface CustomerSmsResult {
 /** Guard, then dispatch. `ok` means the provider accepted the message. */
 export async function dispatchCustomerSms(
   sms: SmsService,
-  input: { to: string; body: string; uiLang: "en" | "es" },
+  input: {
+    /** REQ-1180: the business the text is sent for (the document's owner) */
+    account: string;
+    to: string;
+    body: string;
+    uiLang: "en" | "es";
+  },
 ): Promise<CustomerSmsResult> {
   const target = customerSmsTarget(input.to);
   if (!target.ok) {
@@ -93,7 +99,11 @@ export async function dispatchCustomerSms(
       failureCode: "fictional",
     };
   }
-  const sent = await sms.send({ to: target.e164, body: input.body });
+  const sent = await sms.send({
+    account: input.account,
+    to: target.e164,
+    body: input.body,
+  });
   if (sent.ok) return { ...sent, to: target.e164 };
   // A recognised Twilio rejection arrives as a lang key — translate it.
   return {

@@ -4,6 +4,7 @@
  * secret is sealed before it is stored, and the status never carries the secret — only its
  * prefix and last four. `secretFor` is what the charge path (REQ-213) opens the secret with.
  */
+import { isDemoAccount } from "@core/data/demo-account/mod.ts"; // REQ-1180
 import { Injectable } from "#danet/core";
 import { checkKeyPair, maskSecret } from "#payments/stripe-keys.ts";
 import {
@@ -116,6 +117,15 @@ export class ConnectStripe {
         422,
         pair.reason,
         `stripe keys: ${pair.reason}`,
+      );
+    }
+    // REQ-1180 — a demo account takes cards only through the built-in test processor: a real
+    // key (test or live) is refused before Stripe is asked or anything is stored
+    if (!pair.fake && await isDemoAccount(userId)) {
+      throw new StripeConnectError(
+        409,
+        "demo_account",
+        "This is a demo account: it takes cards only through the built-in test processor (pk_test_fake_… / sk_test_fake_…). No real card is ever charged.",
       );
     }
     // REQ-803 — one card provider at a time

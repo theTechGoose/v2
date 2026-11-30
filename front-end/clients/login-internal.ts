@@ -10,6 +10,14 @@ interface SendEmailOtpInput {
   language?: Lang;
 }
 
+/** REQ-1181 — `demo`: the address is the shared demo account's; nothing was mailed, and the next
+ *  screen asks for its fixed code of `codeLength` digits */
+export interface SendEmailOtpResult {
+  sent: true;
+  demo?: boolean;
+  codeLength?: number;
+}
+
 export const loginInternalClient = {
   /** POST /auth/send-email-otp — mail a code to the address on an existing
    *  account. Errors arrive as ApiError with the backend's `{ error }` body
@@ -17,7 +25,7 @@ export const loginInternalClient = {
   sendEmailOtp(
     input: SendEmailOtpInput,
     opts: ApiOptions = {},
-  ): Promise<{ sent: true }> {
-    return api.post<{ sent: true }>("/auth/send-email-otp", input, opts);
+  ): Promise<SendEmailOtpResult> {
+    return api.post<SendEmailOtpResult>("/auth/send-email-otp", input, opts);
   },
 };

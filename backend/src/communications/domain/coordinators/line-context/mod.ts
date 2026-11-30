@@ -4,6 +4,7 @@
  * 409 no_line). A Twilio webhook names its account: the main account is the
  * env line, a known subaccount is that customer's line, anything else is 403.
  */
+import { isDemoAccount } from "@core/data/demo-account/mod.ts"; // REQ-1180
 import { Injectable } from "#danet/core";
 import { CommsConfigSource } from "@communications/domain/data/config/mod.ts";
 import {
@@ -38,6 +39,8 @@ export class LineContext {
   constructor(private lines: LineStore, private cfgSource: CommsConfigSource) {}
 
   async forUser(userId: string): Promise<ResolvedLine> {
+    // REQ-1180 — a demo account has no line to text or call from, whatever is stored or configured
+    if (await isDemoAccount(userId)) throw new NoLineError();
     const cfg = this.cfgSource.get();
     if (ownsEnvLine(userId, cfg)) return envLine(cfg);
     const line = await this.lines.findActiveByUser(userId);

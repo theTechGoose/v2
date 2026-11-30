@@ -54,7 +54,7 @@ Deno.test("REQ-523 m16 SmsService.send in dev mode refuses a fictional 555 numbe
     const p = provider();
     const svc = new SmsService();
     svc.fetchOverride = p.fetch;
-    const out = await svc.send({ to, body: "Tu PIN es 1234" });
+    const out = await svc.send({ account: null, to, body: "Tu PIN es 1234" });
     assertEquals(
       [out.ok, out.failureCode, out.reason],
       [false, "fictional", "sms.fictionalNumber"],
@@ -70,7 +70,7 @@ Deno.test("REQ-523 m16 SmsService.send with Twilio configured refuses a fictiona
       const p = provider();
       const svc = new SmsService();
       svc.fetchOverride = p.fetch;
-      const out = await svc.send({ to, body: "x" });
+      const out = await svc.send({ account: null, to, body: "x" });
       assertEquals([out.ok, out.failureCode], [false, "fictional"], to);
       assertEquals(p.dialled, [], `${to} was dialled`);
     }
@@ -80,13 +80,13 @@ Deno.test("REQ-523 m16 SmsService.send with Twilio configured refuses a fictiona
 Deno.test("REQ-523 m16 SmsService.send refuses a missing or undialable number with its code, in dev mode too", async () => {
   Deno.env.delete("TWILIO_ACCOUNT_SID");
   const svc = new SmsService();
-  const missing = await svc.send({ to: "  ", body: "x" });
+  const missing = await svc.send({ account: null, to: "  ", body: "x" });
   assertEquals(
     [missing.ok, missing.failureCode, missing.reason],
     [false, "missing", "sms.invalidNumber"],
   );
   for (const to of ["12345", "555-12", "+1bogus"]) {
-    const out = await svc.send({ to, body: "x" });
+    const out = await svc.send({ account: null, to, body: "x" });
     assertEquals(
       [out.ok, out.failureCode, out.reason],
       [false, "invalid", "sms.invalidNumber"],
@@ -100,8 +100,8 @@ Deno.test("REQ-523 m16 a real number still goes out — 555 outside 01XX include
     const p = provider();
     const svc = new SmsService();
     svc.fetchOverride = p.fetch;
-    const a = await svc.send({ to: "(512) 555-1234", body: "x" });
-    const b = await svc.send({ to: "+13055551234", body: "x" });
+    const a = await svc.send({ account: null, to: "(512) 555-1234", body: "x" });
+    const b = await svc.send({ account: null, to: "+13055551234", body: "x" });
     assertEquals([a.ok, b.ok], [true, true]);
     assertEquals(p.dialled, ["+15125551234", "+13055551234"]);
   });

@@ -179,7 +179,11 @@ async function welcomeWorker(
   const url = workerSignInUrl(appUrl(), lang); // REQ-285 — the screen opens in it
   const body = workerWelcome(lang, { owner, url, pin: w.pin });
   try {
-    const sent = await d.sms.send({ to: normalizePhone(w.phoneNumber), body });
+    const sent = await d.sms.send({
+      account: user.id,
+      to: normalizePhone(w.phoneNumber),
+      body,
+    });
     if (!sent.ok) {
       console.error(
         `[field/workers] welcome text to ${w.phoneNumber} failed: ${sent.reason}`,

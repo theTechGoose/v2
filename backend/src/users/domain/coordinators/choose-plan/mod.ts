@@ -15,6 +15,7 @@
 // calls ride the lead outbox (CrmLeadCapture.enqueuePayLink → PayLinkMint, after the reply), the
 // same calls in the same order; the browser waits on /plan/pay until the page is on the record.
 import { Injectable } from "#danet/core";
+import { isDemoAccount } from "@core/data/demo-account/mod.ts"; // REQ-1180
 import { accountForPick } from "#quote-flow/merchant-accounts.ts";
 import { UserStore } from "@users/domain/data/user-store/mod.ts";
 import { PlanStore } from "@users/domain/data/plan-store/mod.ts";
@@ -48,6 +49,8 @@ export class ChoosePlan {
    *  CRM's monthly billing says it stands (REQ-061) */
   async current(userId: string): Promise<UserPlan | null> {
     const plan = await this.plans.get(userId);
+    // REQ-1180 — the demo account's plan is what is stored: the CRM is never asked about it
+    if (plan && await isDemoAccount(userId)) return plan;
     return plan ? await this.projected(await this.settledOnRead(plan)) : null;
   }
 
@@ -96,6 +99,13 @@ export class ChoosePlan {
   async choose(userId: string, planId: string, back: PickBack = "/settings", merchant = ""): Promise<UserPlan> {
     const plan = planOf(planId);
     const now = new Date().toISOString();
+    // REQ-1180 — the demo account never reaches the CRM: a plan picked inside it is simply on (no
+    // customer, no due, no pay page, no billing), so the plan screens can be shown and nothing is charged
+    if (await isDemoAccount(userId)) {
+      return await this.plans.put(
+        plan.id === "free" ? chosen(userId, "free", now) : { userId, planId: plan.id as PlanId, status: "active", chosenAt: now, activatedAt: now, updatedAt: now },
+      );
+    }
     let before = await this.plans.get(userId);
     // REQ-132 — a pick while a pick is pending asks the CRM first: a due paid a moment ago makes this
     // a switch from the plan it paid for, never a second first pick written over it (Alex's three

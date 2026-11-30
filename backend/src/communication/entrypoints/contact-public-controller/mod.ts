@@ -88,7 +88,13 @@ export class ContactPublicController {
     // the team inboxes, the one list the demo booking reaches too (REQ-081)
     const recipient = teamInbox();
 
-    const result = await this.email.send({ to: recipient, subject, htmlBody });
+    // REQ-1180: house mail to the team — a public form has no account behind it
+    const result = await this.email.send({
+      account: null,
+      to: recipient,
+      subject,
+      htmlBody,
+    });
     return ctx.json({ ok: result.ok, reason: result.reason });
   }
 }

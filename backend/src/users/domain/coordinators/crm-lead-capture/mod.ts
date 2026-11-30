@@ -42,6 +42,7 @@
  * (SettleWatch) until it settles — open, the record waits on its backoff; settled, the plan is
  * active (the pick restored if a later unpaid pick buried it), the tier and the paid notice follow.
  */
+import { isDemoAccount } from "@core/data/demo-account/mod.ts"; // REQ-1180
 import { Injectable } from "#danet/core";
 import { CrmCaptureOutbox } from "@users/domain/data/crm-capture-outbox/mod.ts";
 import { CrmCustomerSync } from "@users/domain/coordinators/crm-customer-sync/mod.ts";
@@ -95,6 +96,7 @@ export class CrmLeadCapture {
   /** REQ-098 — the account's CRM customer, durable at once; made or revised by the sweep this
    *  starts, never by the caller's request */
   async enqueueSync(userId: string): Promise<void> {
+    if (await isDemoAccount(userId)) return; // REQ-1180 — nothing about a demo account is ever queued for the CRM or the team
     await this.outbox.addSync(userId, Date.now());
     this.kick();
   }
@@ -103,6 +105,7 @@ export class CrmLeadCapture {
    *  sweep this starts, never by the sign-up's reply. REQ-112 — saying what happened: signed up,
    *  completed onboarding, skipped setup, paid */
   async enqueueSignupNotice(userId: string, reason: NoticeReason = "signed up"): Promise<void> {
+    if (await isDemoAccount(userId)) return; // REQ-1180 — nothing about a demo account is ever queued for the CRM or the team
     await this.outbox.addSignupNotice(userId, reason, Date.now());
     this.kick();
   }
@@ -110,6 +113,7 @@ export class CrmLeadCapture {
   /** REQ-106 — the paid pick's pay page, durable at once; the CRM's customer, due and link are
    *  made by the sweep this starts, never by the pick's reply */
   async enqueuePayLink(userId: string, back: PickBack): Promise<void> {
+    if (await isDemoAccount(userId)) return; // REQ-1180 — nothing about a demo account is ever queued for the CRM or the team
     await this.outbox.addPayLink(userId, back, Date.now());
     this.kick();
   }
@@ -117,6 +121,7 @@ export class CrmLeadCapture {
   /** REQ-131 — the due of `pick`, watched until it settles (asked at once); a watch already on
    *  the outbox is re-marked: its clock and its window restart */
   async enqueueSettleWatch(userId: string, pick: UserPlan): Promise<void> {
+    if (await isDemoAccount(userId)) return; // REQ-1180 — nothing about a demo account is ever queued for the CRM or the team
     await this.outbox.addSettleWatch(userId, pick, Date.now());
     this.kick();
   }

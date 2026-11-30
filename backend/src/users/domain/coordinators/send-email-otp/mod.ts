@@ -8,6 +8,8 @@ import { evaluateSendOtp } from "#quote-flow/otp-rate-limit.ts";
 import { normalizeEmail } from "#quote-flow/normalize-email.ts";
 import type { Language } from "@users/dto/user.ts";
 import { t } from "@core/i18n/mod.ts";
+import { isDemoAccount } from "@core/data/demo-account/mod.ts"; // REQ-1181
+import { demoAccountCode, isDemoSignInEmail } from "@core/business/demo-sign-in/mod.ts"; // REQ-1181
 
 /** REQ-050: the address is not shaped like an email. */
 export class InvalidEmailError extends Error {
@@ -39,6 +41,8 @@ interface SendEmailOtpInput {
 interface SendEmailOtpResult {
   sent: true;
   normalizedEmail: string;
+  /** REQ-1181 — the demo address: no code was made or mailed; its fixed code is `codeLength` digits */
+  demo?: { codeLength: number };
 }
 
 /**
@@ -69,6 +73,13 @@ export class SendEmailOtp {
     const user = await this.users.findByEmail(normalizedEmail);
     if (user?.deletedAt) throw new ClosedAccountError();
 
+    // REQ-1181 — the demo address signs in with its fixed code: none is made, none is mailed (the
+    // address is the team's own inbox). Only while no REAL account sits on it — the demo code is
+    // never a way into a real account, which keeps its emailed code.
+    if (isDemoSignInEmail(normalizedEmail) && (!user || await isDemoAccount(user.id))) {
+      return { sent: true, normalizedEmail, demo: { codeLength: demoAccountCode().length } };
+    }
+
     const key = emailOtpKey(normalizedEmail);
     const existing = await this.otps.get(key);
     const gate = evaluateSendOtp({
@@ -86,6 +97,7 @@ export class SendEmailOtp {
       console.log(`[otp:debug] code=${code} email=${normalizedEmail}`);
     }
     const result = await this.email.send({
+      account: null, // REQ-1180: the house's own mail — a sign-in code has no account behind it yet
       to: normalizedEmail,
       subject: t(language, "email.otpSubject", { code }),
       htmlBody: t(language, "email.otpBody", { code }),

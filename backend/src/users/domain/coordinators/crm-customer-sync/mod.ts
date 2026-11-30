@@ -4,6 +4,7 @@
 // settings or the wizard, the business name from the identity — always the ONE record that
 // carries this account's ref (externalRefFor; the CRM upserts by it, ppwk-crm REQ-076). The
 // paid pick (ChoosePlan) reuses that customer, so the pay page and the receipt name the person.
+import { DemoAccountRefusal, isDemoAccount } from "@core/data/demo-account/mod.ts"; // REQ-1180
 import { Injectable } from "#danet/core";
 import { UserStore } from "@users/domain/data/user-store/mod.ts";
 import { BusinessIdentityStore } from "@profile/domain/data/business-identity-store/mod.ts";
@@ -82,6 +83,8 @@ export class CrmCustomerSync {
    * @throws payments-unavailable — the CRM did not answer: the sweep defers and retries
    */
   async ensure(userId: string): Promise<{ customerId: string }> {
+    // REQ-1180 — the last line of defence: a demo account is never a CRM customer, whoever asks
+    if (await isDemoAccount(userId)) throw new DemoAccountRefusal("a demo account is never synced to the CRM");
     const [user, identity, plan, address, insurance] = await Promise.all([this.users.get(userId), this.identity.get(userId), this.plans.get(userId), this.address.get(userId), this.insurance.get(userId)]);
     return await this.link.createCustomer(customerFor(user, identity, plan, address, insurance));
   }

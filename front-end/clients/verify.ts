@@ -171,6 +171,28 @@ export const verifyClient = {
     }
   },
 
+  /** REQ-1181: POST /demo-account/sign-in — the shared demo account's address and its fixed
+   *  code. The same answers as the emailed code (a wrong one is `invalid_code`), plus
+   *  `account_in_use` → shown as the closed-account refusal: the address is not the demo's to open. */
+  async demoSignIn(
+    input: VerifyEmailOtpInput,
+    opts: ApiOptions = {},
+  ): Promise<VerifyOtpResult> {
+    try {
+      const raw = await api.post<
+        { ok?: boolean; sessionId?: string; userId?: string; redirectTo?: string }
+      >("/demo-account/sign-in", input, opts);
+      if (raw.ok === true && typeof raw.sessionId === "string" && typeof raw.userId === "string") {
+        forgetPreviousSession();
+        return { ok: true, sessionId: raw.sessionId, userId: raw.userId, isNewUser: false, redirectTo: raw.redirectTo ?? "/dashboard" };
+      }
+      return { ok: false, error: "invalid_code" };
+    } catch (err) {
+      if (err instanceof ApiError) return { ok: false, error: asError(err.body) };
+      throw err;
+    }
+  },
+
   /** REQ-050: POST /auth/send-email-otp — resend the emailed code. */
   resendEmailOtp(
     input: { email: string; language?: Lang },

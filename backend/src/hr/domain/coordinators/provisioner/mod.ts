@@ -9,6 +9,7 @@
  * done, then `active`. No rollback — a half-built hire shows which arm failed and the admin
  * retries that one. Offboarding runs the same arms in reverse.
  */
+import { isDemoAccount } from "@core/data/demo-account/mod.ts"; // REQ-1180
 import { Injectable } from "#danet/core";
 import { UserStore } from "@users/domain/data/user-store/mod.ts";
 import { SmsService } from "@users/domain/data/sms/mod.ts";
@@ -101,6 +102,10 @@ export class Provisioner {
   ) {}
 
   private async call(event: "hire.provision" | "hire.offboard", hire: Hire, sys: HrSystem): Promise<{ ok: boolean; detail: string | null }> {
+    // REQ-1180 — a demo account's systems are never called: no request leaves, the arm reads as done
+    if (await isDemoAccount(hire.userId)) {
+      return { ok: true, detail: `demo account: ${sys.name} was not called (simulated)` };
+    }
     const f = this.fetchOverride ?? globalThis.fetch;
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), WEBHOOK_TIMEOUT_MS);
@@ -190,7 +195,7 @@ export class Provisioner {
     const biz = identity?.businessName?.trim();
     const lang = w.language ?? "es";
     const body = workerWelcome(lang, { owner: who && biz ? `${who} (${biz})` : accountLabel(owner, biz), url: workerSignInUrl(appUrl(), lang), pin: w.pin });
-    const sent = await this.sms.send({ to: normalizePhone(w.phoneNumber), body }).catch((e) => ({ ok: false, reason: (e as Error).message }));
+    const sent = await this.sms.send({ account: hire.userId, to: normalizePhone(w.phoneNumber), body }).catch((e) => ({ ok: false, reason: (e as Error).message }));
     return { ok: true, detail: sent.ok ? "worker account created; PIN texted" : `worker account created; PIN text failed: ${sent.reason ?? "unknown"}` };
   }
 
@@ -250,7 +255,7 @@ export class Provisioner {
   private async sendWelcomeEmail(hire: Hire): Promise<ArmOutcome> {
     if (!hire.email?.trim()) return { ok: false, detail: "the hire has no email address" };
     const copy = await this.copyFor(hire);
-    const r = await this.email.send({ to: hire.email.trim(), subject: copy.subject, htmlBody: copy.html });
+    const r = await this.email.send({ account: hire.userId, to: hire.email.trim(), subject: copy.subject, htmlBody: copy.html });
     return r.ok ? { ok: true, detail: `welcome email sent to ${hire.email.trim()}` } : { ok: false, detail: `welcome email failed: ${r.reason ?? "unknown"}` };
   }
 

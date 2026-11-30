@@ -135,7 +135,9 @@ export class FieldNotices {
     return r.ok;
   }
 
+  /** `account` — REQ-1180: the business the text is sent for */
   private async text(
+    account: string,
     to: string | undefined,
     body: string,
     what: string,
@@ -148,7 +150,7 @@ export class FieldNotices {
       return false;
     }
     try {
-      const r = await this.sms.send({ to: phone, body });
+      const r = await this.sms.send({ account, to: phone, body });
       if (!r.ok) log(`${what}: text to ${phone} failed: ${r.reason}`);
       return r.ok;
     } catch (e) {
@@ -194,6 +196,7 @@ export class FieldNotices {
       address: task.address ?? "",
     });
     return this.text(
+      userId,
       w.phoneNumber,
       body,
       `worker ${w.name} new task ${task.id}`,
@@ -216,6 +219,7 @@ export class FieldNotices {
       date: task.date,
     });
     return this.text(
+      userId,
       customer?.phoneNumber,
       body,
       `customer ${customer?.name ?? task.customerId} canceled ${task.id}`,
@@ -244,6 +248,7 @@ export class FieldNotices {
       to,
     });
     return this.text(
+      userId,
       customer?.phoneNumber,
       body,
       `customer ${customer?.name ?? task.customerId} deferred ${task.id}`,
@@ -315,6 +320,7 @@ export class FieldNotices {
       });
       if (
         await this.text(
+          userId,
           customer?.phoneNumber,
           body,
           `customer ${customer?.name ?? customerId} schedule ${date}`,

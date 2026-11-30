@@ -89,7 +89,12 @@ export class SendOtp {
     if (Deno.env.get("DEV_LOG_OTP") === "1") {
       console.log(`[otp:debug] code=${code} phone=${normalizedPhone}`);
     }
-    const result = await this.sms.send({ to: normalizedPhone, body });
+    // REQ-1180: the house's own text — no account behind a sign-in code
+    const result = await this.sms.send({
+      account: null,
+      to: normalizedPhone,
+      body,
+    });
     if (!result.ok) {
       console.error(`[send-otp] SMS dispatch failed for ${normalizedPhone}: ${result.reason}`);
     }

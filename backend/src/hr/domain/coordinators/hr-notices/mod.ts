@@ -77,14 +77,16 @@ export class HrNotices {
     return u?.language === "es" ? "es" : "en";
   }
 
+  /** `account` — REQ-1180: the business the text is sent for */
   private async text(
+    account: string,
     to: string,
     body: string,
     what: string,
   ): Promise<boolean> {
     if (!to) return false;
     try {
-      const r = await this.sms.send({ to, body });
+      const r = await this.sms.send({ account, to, body });
       if (!r.ok) log(`${what}: text to ${to} failed: ${r.reason}`);
       return r.ok;
     } catch (e) {
@@ -93,7 +95,9 @@ export class HrNotices {
     }
   }
 
+  /** `account` — REQ-1180: the business the mail is sent for */
   private async mail(
+    account: string,
     to: string,
     subject: string,
     htmlBody: string,
@@ -101,7 +105,7 @@ export class HrNotices {
   ): Promise<boolean> {
     if (!to.trim()) return false;
     try {
-      const r = await this.email.send({ to, subject, htmlBody });
+      const r = await this.email.send({ account, to, subject, htmlBody });
       if (!r.ok) log(`${what}: email to ${to} failed: ${r.reason}`);
       return r.ok;
     } catch (e) {
@@ -126,6 +130,7 @@ export class HrNotices {
     };
     const smsKey = kind === "invite" ? "hr.sms.invite" : "hr.sms.reminder";
     const sms = await this.text(
+      hire.userId,
       hire.phone,
       t(lang, smsKey, v),
       `${kind} ${hire.id}`,
@@ -137,6 +142,7 @@ export class HrNotices {
       ? "hr.email.inviteSubject"
       : "hr.email.reminderSubject";
     const email = await this.mail(
+      hire.userId,
       hire.email,
       t(lang, subjectKey, v),
       `<div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px">
@@ -176,6 +182,7 @@ ${
       url: `${appUrl()}/hr/hires/${hire.id}`,
     };
     return await this.mail(
+      hire.userId,
       s.hrEmail,
       t(lang, "hr.email.completeSubject", v),
       `<div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px">

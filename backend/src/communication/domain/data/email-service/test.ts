@@ -38,7 +38,7 @@ Deno.test("REQ-123 EmailService — a From off documonster.com is refused before
     return Promise.resolve(new Response("{}", { status: 200 }));
   }) as typeof fetch;
   for (const from of ["warnings@monsterrg.com", "rafac@monsterrg.com", "noreply@quotejefe.com", "hans-llc@paperworkmonster.com"]) {
-    const out = await svc.send({ to: "tom@example.test", subject: "s", htmlBody: "h", from });
+    const out = await svc.send({ account: null, to: "tom@example.test", subject: "s", htmlBody: "h", from });
     assertEquals(out.ok, false, from);
     assertStringIncludes(out.reason ?? "", from);
     assertStringIncludes(out.reason ?? "", "documonster.com");

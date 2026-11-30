@@ -27,7 +27,7 @@ Deno.test("SmsService smoke: dev mode (no SID) returns ok and never calls fetch"
   const mock = makeMockFetch(() => new Response("nope", { status: 500 }));
   const svc = new SmsService();
   svc.fetchOverride = mock.fetch;
-  const out = await svc.send({ to: "+15125551234", body: "Your code is 123456" });
+  const out = await svc.send({ account: null, to: "+15125551234", body: "Your code is 123456" });
   assertEquals(out.ok, true);
   assertEquals(out.reason, "dev_mode_no_dispatch");
   assertEquals(mock.calls.length, 0);
@@ -39,7 +39,7 @@ Deno.test("SmsService smoke: SID set but no AUTH_TOKEN returns ok=false", async 
   Deno.env.delete("TWILIO_FROM");
   try {
     const svc = new SmsService();
-    const out = await svc.send({ to: "+15125551234", body: "x" });
+    const out = await svc.send({ account: null, to: "+15125551234", body: "x" });
     assertEquals(out.ok, false);
     assert(out.reason?.includes("TWILIO_AUTH_TOKEN"));
   } finally { Deno.env.delete("TWILIO_ACCOUNT_SID"); }
@@ -51,7 +51,7 @@ Deno.test("SmsService smoke: SID + AUTH_TOKEN but no FROM returns ok=false", asy
   Deno.env.delete("TWILIO_FROM");
   try {
     const svc = new SmsService();
-    const out = await svc.send({ to: "+15125551234", body: "x" });
+    const out = await svc.send({ account: null, to: "+15125551234", body: "x" });
     assertEquals(out.ok, false);
     assert(out.reason?.includes("TWILIO_FROM"));
   } finally {
@@ -71,7 +71,7 @@ Deno.test("SmsService smoke: posts form-urlencoded to /Accounts/:sid/Messages.js
       }));
     const svc = new SmsService();
     svc.fetchOverride = mock.fetch;
-    const out = await svc.send({ to: "+15125551234", body: "Your code is 654321" });
+    const out = await svc.send({ account: null, to: "+15125551234", body: "Your code is 654321" });
     assertEquals(out.ok, true);
     assertEquals(out.sid, "SM-abc-123");
 
@@ -103,7 +103,7 @@ Deno.test("SmsService smoke: 4xx response surfaces as ok=false with status in re
     const svc = new SmsService();
     svc.fetchOverride = mock.fetch;
     // REQ-523: a dialable number — "+1bogus" is now refused before the provider
-    const out = await svc.send({ to: "+15125551234", body: "x" });
+    const out = await svc.send({ account: null, to: "+15125551234", body: "x" });
     assertEquals(out.ok, false);
     assert(out.reason?.includes("twilio 400"));
   } finally {
@@ -121,7 +121,7 @@ Deno.test("SmsService smoke: fetch throwing is caught and surfaced", async () =>
     const f = (() => { throw new Error("network down"); }) as unknown as typeof fetch;
     const svc = new SmsService();
     svc.fetchOverride = f;
-    const out = await svc.send({ to: "+15125551234", body: "x" });
+    const out = await svc.send({ account: null, to: "+15125551234", body: "x" });
     assertEquals(out.ok, false);
     assertEquals(out.reason, "network down");
   } finally {
@@ -160,7 +160,7 @@ for (
       const svc = new SmsService();
       svc.fetchOverride = mock.fetch;
       // REQ-523: a real number — 555-0100 (555-01XX) never reaches the provider now
-      const out = await svc.send({ to: "+15125551234", body: "x" });
+      const out = await svc.send({ account: null, to: "+15125551234", body: "x" });
       assertEquals(out.ok, false);
       assertEquals(out.reason, key);
       assertEquals(out.code, code);

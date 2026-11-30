@@ -190,6 +190,7 @@ export class ReplyToInquiry {
       }
       const body = `${message} — ${signature}`;
       const sent = await dispatchCustomerSms(this.sms, {
+        account: userId,
         to: targets.text.to,
         body,
         uiLang,
@@ -255,6 +256,7 @@ export class ReplyToInquiry {
       )
       : undefined;
     const sent = await this.email.send({
+      account: userId,
       to,
       subject,
       htmlBody,

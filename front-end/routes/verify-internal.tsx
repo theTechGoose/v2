@@ -10,6 +10,7 @@ import {
 } from "../lib/lang.ts";
 import { tFor } from "../lib/i18n.ts";
 import CodeInput from "../islands/CodeInput.tsx";
+import { demoCodeLength } from "../lib/demo-code.ts"; // REQ-1181
 
 /**
  * /verify-internal?email=… (REQ-050) — the 6-digit step of the email login.
@@ -36,13 +37,16 @@ export default define.page(async function VerifyInternal(ctx) {
 
   const lang: Lang = langFromCookie(ctx.req.headers.get("cookie")) ??
     pickLangFromAcceptLanguage(ctx.req.headers.get("accept-language"));
+  // REQ-1181 — the shared demo account: its own code (nothing was mailed), in as many boxes as it has digits
+  const demoSlots = demoCodeLength(url.searchParams.get("demo"));
+  const h1Key = demoSlots ? "verifyInternal.demoH1" : "verifyInternal.h1";
 
   return (
     <>
       <Head>
         <DocTitle
           lang={lang}
-          title={(l) => `${tFor(l, "verifyInternal.h1")} · ${tFor(l, "brand.name")}`}
+          title={(l) => `${tFor(l, h1Key)} · ${tFor(l, "brand.name")}`}
         />
         <meta name="robots" content="noindex" />
         <link rel="stylesheet" href={asset("/verify.css")} />
@@ -61,10 +65,12 @@ export default define.page(async function VerifyInternal(ctx) {
             </span>
           </a>
           <h1 style="font-size:32px;margin-top:6px">
-            {tFor(lang, "verifyInternal.h1")}
+            {tFor(lang, h1Key)}
           </h1>
           <p class="muted" style="color:var(--fg-muted);font-size:16px">
-            {tFor(lang, "verifyInternal.lede")}{" "}
+            {demoSlots
+              ? tFor(lang, "verifyInternal.demoLede", { n: demoSlots })
+              : tFor(lang, "verifyInternal.lede")}{" "}
             <strong style="color:var(--fg)" data-cy="verify-email">
               {email}
             </strong>
@@ -74,6 +80,7 @@ export default define.page(async function VerifyInternal(ctx) {
             initialLang={lang}
             editHref="/login-internal"
             editLabel={tFor(lang, "verifyInternal.editEmail")}
+            demoSlots={demoSlots ?? undefined}
           />
         </div>
         <SiteFooter lang={lang} />

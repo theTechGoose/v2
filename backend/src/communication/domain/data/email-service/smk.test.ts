@@ -32,7 +32,7 @@ Deno.test("EmailService smoke: dev mode (no API key) returns ok with dev_mode re
   Deno.env.delete("POSTMARK_API_KEY");
   const mock = makeMockFetch(() => new Response("should-not-be-called", { status: 500 }));
   const svc = new EmailService(); svc.fetchOverride = mock.fetch;
-  const out = await svc.send({ to: "ops@acme.test", subject: "hi", htmlBody: "<p>hi</p>" });
+  const out = await svc.send({ account: null, to: "ops@acme.test", subject: "hi", htmlBody: "<p>hi</p>" });
   assertEquals(out.ok, true);
   assertEquals(out.reason, "dev_mode_no_dispatch");
   assertEquals(mock.calls.length, 0);
@@ -46,7 +46,7 @@ Deno.test("EmailService smoke: posts to /email with X-Postmark-Server-Token head
       headers: { "content-type": "application/json" },
     }));
     const svc = new EmailService(); svc.fetchOverride = mock.fetch;
-    const out = await svc.send({ to: "tom@example.test", subject: "Your quote", htmlBody: "<p>see attached</p>" });
+    const out = await svc.send({ account: null, to: "tom@example.test", subject: "Your quote", htmlBody: "<p>see attached</p>" });
     assertEquals(out.ok, true);
     assertEquals(out.messageId, "abc-123");
 
@@ -72,11 +72,11 @@ Deno.test("EmailService smoke: a per-call From on documonster.com beats the hous
   try {
     const mock = makeMockFetch(() => new Response(JSON.stringify({ MessageID: "id" }), { status: 200, headers: { "content-type": "application/json" } }));
     const svc = new EmailService(); svc.fetchOverride = mock.fetch;
-    await svc.send({ to: "to@x.test", subject: "s", htmlBody: "h", from: aliasFrom("acme") });
+    await svc.send({ account: null, to: "to@x.test", subject: "s", htmlBody: "h", from: aliasFrom("acme") });
     const body = mock.calls[0].body as { From: string };
     assertEquals(body.From, "acme@documonster.com");
 
-    const refused = await svc.send({ to: "to@x.test", subject: "s", htmlBody: "h", from: "warnings@monsterrg.com" });
+    const refused = await svc.send({ account: null, to: "to@x.test", subject: "s", htmlBody: "h", from: "warnings@monsterrg.com" });
     assertEquals(refused.ok, false);
     assertEquals(mock.calls.length, 1, "Postmark never saw the refused one");
   } finally {
@@ -89,7 +89,7 @@ Deno.test("EmailService smoke: non-2xx response surfaces as ok=false with status
   try {
     const mock = makeMockFetch(() => new Response("invalid api key", { status: 401 }));
     const svc = new EmailService(); svc.fetchOverride = mock.fetch;
-    const out = await svc.send({ to: "to@x.test", subject: "s", htmlBody: "h" });
+    const out = await svc.send({ account: null, to: "to@x.test", subject: "s", htmlBody: "h" });
     assertEquals(out.ok, false);
     assert(out.reason?.includes("postmark 401"));
   } finally {
@@ -102,7 +102,7 @@ Deno.test("EmailService smoke: fetch throwing is caught and surfaced as ok=false
   try {
     const f = (() => { throw new Error("network down"); }) as unknown as typeof fetch;
     const svc = new EmailService(); svc.fetchOverride = f;
-    const out = await svc.send({ to: "to@x.test", subject: "s", htmlBody: "h" });
+    const out = await svc.send({ account: null, to: "to@x.test", subject: "s", htmlBody: "h" });
     assertEquals(out.ok, false);
     assertEquals(out.reason, "network down");
   } finally {
@@ -122,6 +122,7 @@ Deno.test("REQ-123 smoke (real Postmark): DocuMonster <hello@documonster.com> an
     const svc = new EmailService();
     for (const from of [HOUSE_FROM, aliasFrom("sender-probe")]) {
       const out = await svc.send({
+        account: null,
         to: "test@blackhole.postmarkapp.com",
         subject: `REQ-123 sender probe — ${from}`,
         htmlBody: `<p>REQ-123: every email leaves from documonster.com. This probe left from ${from}.</p>`,

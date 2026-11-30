@@ -50,6 +50,7 @@ Deno.test("REQ-403 customerSmsTarget: missing / invalid / fictional are refused 
 Deno.test("REQ-403 dispatchCustomerSms: a fictional number never reaches the provider, even in dev mode", async () => {
   const { sms, sent } = spySms();
   const res = await dispatchCustomerSms(sms, {
+    account: "owner-1",
     to: "+15125550177",
     body: "hi",
     uiLang: "en",
@@ -63,6 +64,7 @@ Deno.test("REQ-403 dispatchCustomerSms: a fictional number never reaches the pro
 Deno.test("REQ-403 dispatchCustomerSms: an invalid number is refused, a real one is sent", async () => {
   const { sms, sent } = spySms();
   const bad = await dispatchCustomerSms(sms, {
+    account: "owner-1",
     to: "12",
     body: "hi",
     uiLang: "en",
@@ -70,6 +72,7 @@ Deno.test("REQ-403 dispatchCustomerSms: an invalid number is refused, a real one
   assertEquals(bad.ok, false);
   assertEquals(bad.failureCode, "invalid");
   const good = await dispatchCustomerSms(sms, {
+    account: "owner-1",
     to: "5125551234",
     body: "hi",
     uiLang: "en",

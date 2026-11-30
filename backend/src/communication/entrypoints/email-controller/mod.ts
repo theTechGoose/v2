@@ -40,8 +40,14 @@ export class EmailController {
 
   @Post("send")
   async send(@Context() ctx: ExecutionContext, @Body() body: unknown) {
-    await requireUser(ctx, this.sessions, this.users);
+    const user = await requireUser(ctx, this.sessions, this.users);
     const dto = parseSendEmail(body);
-    return await this.email.send({ to: dto.to, subject: dto.subject, htmlBody: dto.htmlBody, from: dto.from });
+    return await this.email.send({
+      account: user.id, // REQ-1180: the signed-in account sends it
+      to: dto.to,
+      subject: dto.subject,
+      htmlBody: dto.htmlBody,
+      from: dto.from,
+    });
   }
 }

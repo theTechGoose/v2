@@ -16,6 +16,7 @@ import { DemoModeModule } from "@demo-mode/mod-root.ts";
 import { TimeclockModule } from "@timeclock/mod-root.ts";
 import { RoofModule } from "@roof/mod-root.ts";
 import { HrModule } from "@hr/mod-root.ts";
+import { DemoAccountModule } from "@demo-account/mod-root.ts";
 import { HrNotices } from "@hr/domain/coordinators/hr-notices/mod.ts";
 import { CommunicationsModule } from "@communications/mod-root.ts";
 
@@ -33,6 +34,7 @@ import { CommunicationsModule } from "@communications/mod-root.ts";
     TimeclockModule, // REQ-192
     RoofModule, // REQ-856
     HrModule, // REQ-883
+    DemoAccountModule, // REQ-1178..1182 — the shared sales demo account
     CommunicationsModule, // REQ-899..901 — the business line: texting, softphone, AI receptionist
   ],
 })

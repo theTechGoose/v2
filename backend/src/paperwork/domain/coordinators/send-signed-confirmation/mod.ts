@@ -375,6 +375,7 @@ export class SendSignedConfirmation {
       });
       const fileName = agreementFileName(quote);
       sent = await this.email.send({
+        account: userId,
         to: recipient,
         subject,
         htmlBody: html,
@@ -464,6 +465,7 @@ export class SendSignedConfirmation {
         });
         // REQ-403: the same guarded dispatch as every other customer text.
         const res = await dispatchCustomerSms(this.sms, {
+          account: userId,
           to: target.e164,
           body,
           uiLang: lang === "es" ? "es" : "en",

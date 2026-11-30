@@ -240,7 +240,7 @@ export class SendPaperworkSms {
     // reach the provider) shared with every other customer text.
     const result: SendPaperworkSmsResult = await dispatchCustomerSms(
       this.sms,
-      { to: recipient ?? "", body, uiLang },
+      { account: userId, to: recipient ?? "", body, uiLang },
     );
     const e164 = result.to;
     // REQ-784 (demo-loop dv1, d12): every customer text lands in the

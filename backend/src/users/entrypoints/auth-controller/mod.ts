@@ -89,8 +89,9 @@ export class AuthController {
   @Post("send-email-otp")
   async sendEmail(@Body() body: unknown) {
     const dto = parseSendEmailOtp(body);
+    let demo: { codeLength: number } | undefined;
     try {
-      await this.sendEmailOtp.run({ email: dto.email, language: dto.language });
+      demo = (await this.sendEmailOtp.run({ email: dto.email, language: dto.language })).demo;
     } catch (err) {
       const mapped = mapEmailError(err);
       if (mapped) {
@@ -109,7 +110,8 @@ export class AuthController {
       }
       throw err;
     }
-    return { sent: true };
+    // REQ-1181 — the demo address: nothing was mailed; the next screen asks for the demo code
+    return demo ? { sent: true, demo: true, codeLength: demo.codeLength } : { sent: true };
   }
 
   /**

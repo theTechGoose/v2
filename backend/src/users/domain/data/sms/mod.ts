@@ -1,8 +1,17 @@
 import { Injectable } from "#danet/core";
 import type { SmsFailureCode } from "#quote-flow/sms-failure.ts";
 import { smsTarget } from "@users/domain/business/normalize-phone/mod.ts";
+import { DEMO_NO_DISPATCH, isDemoAccount } from "@core/data/demo-account/mod.ts";
 
 export interface SendSmsInput {
+  /**
+   * REQ-1180 — the account this text is sent FOR (its userId): the business whose customer, worker
+   * or hire is being texted, or whose owner is being alerted. `null` only for the house's own
+   * text, with no account behind it (a sign-in code, the demo-request alert to the team).
+   * Required, so no send can forget to say: a demo account's text is answered as delivered and
+   * never leaves.
+   */
+  account: string | null;
   to: string; // E.164
   body: string;
 }
@@ -73,11 +82,17 @@ const TWILIO_FAILURE_CODES: Record<number, SmsFailureCode> = {
 export class SmsService {
   /** Test seam: smoke tests assign a mock fetch here. */
   fetchOverride: typeof fetch | null = null;
+  /** REQ-1180: is the account a demo — assignable so a test can make the answer unknowable */
+  demoCheck: (account: string) => Promise<boolean> = isDemoAccount;
+  /** REQ-1180: the Twilio account a test hands in, so the test never steers the real one through
+   *  process env — which `deno test --parallel` shares across modules (the same seam as
+   *  EmailService's `apiKeyOverride`). Production leaves it null. */
+  twilioOverride: { sid: string; token: string; from: string } | null = null;
 
   async send(input: SendSmsInput): Promise<SendSmsResult> {
-    const sid = Deno.env.get("TWILIO_ACCOUNT_SID");
-    const token = Deno.env.get("TWILIO_AUTH_TOKEN");
-    const from = Deno.env.get("TWILIO_FROM");
+    const sid = this.twilioOverride?.sid ?? Deno.env.get("TWILIO_ACCOUNT_SID");
+    const token = this.twilioOverride?.token ?? Deno.env.get("TWILIO_AUTH_TOKEN");
+    const from = this.twilioOverride?.from ?? Deno.env.get("TWILIO_FROM");
 
     // REQ-523: refuse what cannot take a text BEFORE the dev-mode short
     // circuit, so the fake never answers ok for a number Twilio would reject.
@@ -99,6 +114,22 @@ export class SmsService {
       };
     }
     const to = target.e164;
+
+    // REQ-1180 — a demo account's text never leaves, on any deploy, to any number: answered as
+    // delivered (the screens show their "sent"), the reason says it was not. After the number
+    // guard above, so the demo answers a bad number exactly as the real send would.
+    let demo: boolean;
+    try {
+      // the house's own text (no account) asks nothing
+      demo = input.account ? await this.demoCheck(input.account) : false;
+    } catch (err) {
+      // not knowing is not a reason to guess either way: the send fails, visibly, and nothing leaves
+      return { ok: false, reason: `demo_check_failed: ${(err as Error).message}` };
+    }
+    if (demo) {
+      console.log(`[sms:demo] not sent (demo account ${input.account}) to=${to} body="${input.body}"`);
+      return { ok: true, reason: DEMO_NO_DISPATCH };
+    }
 
     if (!sid) {
       console.log(

@@ -410,6 +410,7 @@ export class SendPaperworkEmail {
       : undefined;
 
     const result = await this.email.send({
+      account: userId,
       to: recipient,
       subject,
       htmlBody,
