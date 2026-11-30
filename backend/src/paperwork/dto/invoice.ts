@@ -6,10 +6,12 @@ import {
   IsOptional,
   IsString,
   Max,
+  MaxLength,
   ValidateNested,
   validateSync,
 } from "#class-validator";
 import { MAX_CENTS } from "#quote-flow/assistant-draft.ts";
+import { INVOICE_NOTE_MAX } from "#documents/invoice-note.ts";
 import { plainToInstance, Type } from "#class-transformer";
 import type { InvoiceUrgency } from "@paperwork/domain/business/invoice-urgency/mod.ts";
 import type {
@@ -117,6 +119,12 @@ export class CreateInvoiceDto {
    *  invoice when no quote supplies job details. */
   @IsOptional() @IsString()
   description?: string;
+  /** REQ-1177: the invoice's own description, in the business's words —
+   *  optional, on any invoice (standalone, drawn from a quote, a visit
+   *  batch), shown to the customer as its own paragraph. Not `description`:
+   *  that one is the quote's copy / the generated visit list on those. */
+  @IsOptional() @IsString() @MaxLength(INVOICE_NOTE_MAX)
+  note?: string;
 
   /** Defaults to +30 days at create when omitted (quote-derived invoices
    *  usually don't specify one). */
@@ -230,6 +238,10 @@ export class UpdateInvoiceDto {
   jobName?: string;
   @IsOptional() @IsString()
   description?: string;
+  /** REQ-1177: see CreateInvoiceDto. An empty string removes it (the
+   *  controller turns it into `null`). */
+  @IsOptional() @IsString() @MaxLength(INVOICE_NOTE_MAX)
+  note?: string | null;
   @IsOptional() @IsString()
   customerId?: string;
   /** Invoice amount in INTEGER CENTS. Audit1 #3. REQ-550: at most the $1bn
@@ -312,6 +324,11 @@ export class UpdateInvoiceDto {
   jobNameByLang?: Record<string, string>;
   @IsOptional() @IsObject()
   descriptionByLang?: Record<string, string>;
+  /** REQ-1177: the note per language, written by TranslateInvoice (the slot
+   *  of the language it was typed in is the typed text); never from a
+   *  request. `null` removes it with the note. */
+  @IsOptional() @IsObject()
+  noteByLang?: Record<string, string> | null;
   /** REQ-488: set by reject-claim, cleared (null) by the next claim; never from a request. */
   @IsOptional() @IsString()
   claimRejectedAt?: string | null;
@@ -339,6 +356,8 @@ export class UpdateInvoiceDto {
 }
 
 export interface Invoice extends CreateInvoiceDto, NumberedFields {
+  /** REQ-1177: see UpdateInvoiceDto — set by TranslateInvoice only. */
+  noteByLang?: Record<string, string>;
   /** REQ-202: payments exceed the amount by this much (absent when they do not). */
   overpaidCents?: number;
   /** REQ-202: sum of confirmed payments. */

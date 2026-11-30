@@ -23,6 +23,7 @@ import {
   invoiceTextByLang,
 } from "#documents/invoice-lang.ts"; // REQ-710
 import { lineItemDescription } from "#quote-flow/quote-translations.ts"; // REQ-710
+import { invoiceNoteFor } from "#documents/invoice-note.ts"; // REQ-1177
 import {
   customerLines,
   customerOnDocument,
@@ -262,6 +263,31 @@ export class RenderInvoicePdf {
         MUTED,
         13,
       );
+      y -= 12;
+    }
+
+    // REQ-1177: the invoice's own description — a paragraph under the title
+    // on every kind of invoice, in the PDF's language, its line breaks kept.
+    const note = invoiceNoteFor(invoice, lang);
+    if (note) {
+      for (const para of note.split("\n")) {
+        if (!para.trim()) {
+          y -= 6;
+          continue;
+        }
+        addPageIfNeeded(14);
+        y = drawWrappedText(
+          page,
+          para.trim(),
+          M,
+          y,
+          W - 2 * M,
+          reg,
+          10,
+          INK,
+          14,
+        );
+      }
       y -= 12;
     }
 

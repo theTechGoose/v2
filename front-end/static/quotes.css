@@ -1466,6 +1466,28 @@
   font-weight: 700;
   color: var(--brand-teal, #144852);
 }
+/* REQ-1177: "+ Add a description" under the service lines — a quiet text
+   link, so it never competes with "+ Add a service" (the dashed button) */
+.ninv-note-add {
+  appearance: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: none;
+  border: 0;
+  padding: 4px 0;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--brand-teal, #144852);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ninv-note-add:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 
 /* REQ-570 (demo-loop cycle 4, m41): the open panel's Send ▾ and the send
    dialog it opens (components/QuoteSendDialog.tsx). The dialog carries the

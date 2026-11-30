@@ -1,5 +1,5 @@
-import { assertEquals } from "#std/assert";
-import { droppedLines, suspectLines } from "./mod.ts";
+import { assert, assertEquals } from "#std/assert";
+import { droppedLines, suspectLines, TranslateBullets } from "./mod.ts";
 
 // REQ-410 (demo-loop cycle 2, M24): the content guard that keeps a
 // translation from silently dropping an exclusion / who-supplies-what clause.
@@ -120,4 +120,54 @@ Deno.test("REQ-669 m52 suspectLines: to English, a lost doble is flagged and coi
     "en",
   );
   assertEquals(issues.map((i) => i.lostQuantities), [["doble"]]);
+});
+
+// REQ-1177: an invoice's description is a note to the customer — sentences,
+// not scope bullets. The bullet rules ("third-person, no trailing period",
+// the stripped closing "." / ";") must not be applied to it.
+Deno.test("REQ-1177 TranslateBullets prose: a note is asked for as a note and keeps its closing punctuation; scope bullets still lose their trailing period", async () => {
+  const prompts: string[] = [];
+  const llm = {
+    respond: (req: { systemPrompt?: string }) => {
+      prompts.push(req.systemPrompt ?? "");
+      return Promise.resolve({
+        text: JSON.stringify({
+          texts: ["Back yard only, please.", "Thank you!"],
+        }),
+      });
+    },
+  };
+  const translate = new TranslateBullets(llm as never);
+  const texts = ["Solo el patio trasero, por favor.", "¡Gracias!"];
+
+  const note = await translate.run({
+    userId: "u1",
+    texts,
+    from: "es",
+    to: "en",
+    prose: true,
+  });
+  assertEquals(note, {
+    texts: ["Back yard only, please.", "Thank you!"],
+    translated: true,
+  });
+  assert(
+    prompts[0].includes("a note a contractor wrote to their customer"),
+    prompts[0],
+  );
+  assert(
+    prompts[0].includes("person, tone and punctuation as written"),
+    prompts[0],
+  );
+  assert(!prompts[0].includes("no trailing period"), prompts[0]);
+
+  const bullets = await translate.run({
+    userId: "u1",
+    texts,
+    from: "es",
+    to: "en",
+  });
+  assertEquals(bullets.texts, ["Back yard only, please", "Thank you!"]);
+  assert(prompts[1].includes("scope-of-work bullet lines"), prompts[1]);
+  assert(prompts[1].includes("no trailing period"), prompts[1]);
 });

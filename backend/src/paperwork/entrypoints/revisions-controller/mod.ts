@@ -24,6 +24,8 @@ import {
   versionOf,
 } from "#documents/versions.ts";
 import { quoteLedger } from "#documents/ledger.ts";
+import { withoutEmptyNote } from "#documents/invoice-note.ts"; // REQ-1177
+import { InvoiceTranslatorPort } from "@paperwork/domain/coordinators/invoice-translator-port/mod.ts"; // REQ-1177
 import { EventBus } from "@core/business/events/mod.ts";
 import { CustomerStore } from "@crm/domain/data/customer-store/mod.ts";
 
@@ -55,6 +57,7 @@ export class RevisionsController {
     private sessions: SessionStore,
     private bus: EventBus,
     private customers: CustomerStore,
+    private translator?: InvoiceTranslatorPort, // REQ-1177
   ) {}
 
   @Post("quotes/:id/publish")
@@ -150,13 +153,25 @@ export class RevisionsController {
       return ctx.json({ ok: false, reason: "nothing_to_publish" }, 409);
     }
     const by = await publisherOf(ctx, this.sessions, this.users, user);
-    const published = await this.invoices.publishRevision(
+    const pending = invoice.pendingRevision;
+    let published = await this.invoices.publishRevision(
       id,
       user.id,
-      invoice.pendingRevision,
+      pending,
       by,
-      (next) => flagOverpayment(next),
+      // REQ-1177: a description removed by this revision leaves nothing behind
+      (next) => withoutEmptyNote(flagOverpayment(next)),
     );
+    // REQ-1177: a description this revision brought is translated before the
+    // customer is told (the other-language invoice reads it too).
+    if (this.translator && "note" in pending && published.note) {
+      await this.translator.run({
+        userId: user.id,
+        invoiceId: id,
+        baseLang: user.language === "es" ? "es" : "en",
+      });
+      published = await this.invoices.getOwned(id, user.id);
+    }
     await emitRevised(this.bus, this.customers, user.id, "invoice", published);
     const notified = opts.notify
       ? await notify(

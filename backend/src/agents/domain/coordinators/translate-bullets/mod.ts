@@ -20,6 +20,10 @@ export interface TranslateBulletsInput {
    *  the job's TITLE, not scope lines — the model gives the short noun phrase
    *  a contractor would name the job with, not a word-for-word rendering. */
   titleLines?: readonly number[];
+  /** REQ-1177: the lines are a note the contractor wrote to the customer
+   *  (an invoice's description) — sentences, not scope bullets. The
+   *  translation keeps their person, tone and closing punctuation. */
+  prose?: boolean;
 }
 
 export interface TranslateBulletsResult {
@@ -64,11 +68,16 @@ export class TranslateBullets {
     // The old "keep each concise (3–8 words)" budget belongs to generation,
     // not translation — it cut "(faucets supplied by client)" out of the
     // customer's Spanish agreement.
+    const prose = input.prose === true;
     const sys =
-      `You translate construction scope-of-work bullet lines into ${target}. ` +
+      (prose
+        ? `You translate the lines of a note a contractor wrote to their customer on an invoice into ${target}. `
+        : `You translate construction scope-of-work bullet lines into ${target}. `) +
       `Translate faithfully, clause by clause: never shorten, never summarize, and never drop parentheticals, ` +
       `exclusions ("not included", "excluded"), quantities, sizes, or who-supplies-what ("supplied by client/owner"). ` +
-      `Keep trade terminology precise, third-person, no trailing period. ` +
+      (prose
+        ? `Keep trade terminology precise, and keep each line's person, tone and punctuation as written. `
+        : `Keep trade terminology precise, third-person, no trailing period. `) +
       // REQ-594 (demo-loop cycle 4, m40): "keep trade terminology" let the
       // model leave "soffit" in English inside the Spanish copy.
       `Translate trade nouns into ${target} too (e.g. soffit, kitchen sink) — leave a term untranslated only when ${target} has no word for it. ` +
@@ -77,7 +86,7 @@ export class TranslateBullets {
       (input.to === "es" ? ` ${ES_TRADE_GLOSSARY}` : "") +
       titleInstruction(input.titleLines ?? [], texts.length, input.to);
 
-    const first = await this.ask(sys, texts, input.userId);
+    const first = await this.ask(sys, texts, input.userId, prose);
     if (first === undefined) return { texts, translated: false };
     const dropped = droppedLines(texts, first);
     // REQ-669 (demo-loop cycle 5, m52): "Guttar baño principal 8x10" — an
@@ -95,7 +104,7 @@ export class TranslateBullets {
         } — translate EVERY clause, including the parenthetical / exclusion.`
         : "") +
       suspect.map((s) => retryNote(s, texts[s.line], target)).join("");
-    const second = await this.ask(retrySys, texts, input.userId);
+    const second = await this.ask(retrySys, texts, input.userId, prose);
     if (second !== undefined && droppedLines(texts, second).length === 0) {
       // A word that is still not Spanish is not trusted: the base text shows
       // with the UX-06 notice and the next preview asks again. A quantity
@@ -123,6 +132,8 @@ export class TranslateBullets {
     sys: string,
     texts: string[],
     userId: string,
+    /** REQ-1177: a note's lines keep their closing punctuation */
+    prose = false,
   ): Promise<string[] | undefined> {
     let raw: string;
     try {
@@ -145,7 +156,8 @@ export class TranslateBullets {
     const out = Array.isArray(parsed?.texts)
       ? parsed.texts
         .filter((x): x is string => typeof x === "string")
-        .map((x) => x.trim().replace(/\s+/g, " ").replace(/[.;]+$/, ""))
+        .map((x) => x.trim().replace(/\s+/g, " "))
+        .map((x) => prose ? x : x.replace(/[.;]+$/, ""))
       : [];
     // Length mismatch ⇒ the model dropped/merged lines; fall back to the
     // originals rather than risk misaligned bullets.

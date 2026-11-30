@@ -79,9 +79,11 @@ describe("REQ-921 the islands use the service dropdown", () => {
   const inv = read("front-end/islands/InvoicesPage.tsx");
   const subs = read("front-end/islands/FieldSubscriptionsPage.tsx");
 
-  it("REQ-921 New invoice has no 'What's it for' / 'Details' fields and no free-text, qty or unit line inputs", () => {
+  it("REQ-921 New invoice has no 'What's it for' field, no description box until it is asked for (REQ-1177 AMENDMENT), and no free-text, qty or unit line inputs", () => {
     expect(inv).not.toMatch(/data-cy="new-invoice-jobname"/);
-    expect(inv).not.toMatch(/data-cy="new-invoice-description"/);
+    // REQ-1177 AMENDMENT: the box is back, but only behind "+ Add a description"
+    expect(inv).toMatch(/noteOpen\s*\?[\s\S]{0,900}data-cy="new-invoice-description"/);
+    expect(inv.match(/data-cy="new-invoice-description"/g)?.length).toBe(1);
     expect(inv).not.toMatch(/new-invoice-line-desc-/);
     expect(inv).not.toMatch(/new-invoice-line-qty-/);
     expect(inv).not.toMatch(/new-invoice-line-unit-/);

@@ -85,6 +85,7 @@ import type { User } from "@users/dto/user.ts";
 import { SITE_ORIGIN } from "#quote-flow/site-meta.ts";
 import { localizePaymentInstructions } from "#documents/invoice-form.ts"; // REQ-710
 import { invoiceTextByLang } from "#documents/invoice-lang.ts"; // REQ-710
+import { invoiceNoteFor } from "#documents/invoice-note.ts"; // REQ-1177
 
 export type PaperworkKind = "quote" | "invoice";
 
@@ -1389,6 +1390,17 @@ function invoiceAmountLabel(i: Invoice, lang: Lang, paid: boolean): string {
   return how ? `${label} · ${how}` : label;
 }
 
+/** REQ-1177: the invoice's own description as an e-mail paragraph (its line
+ *  breaks kept, in the e-mail's language) — "" when the invoice has none. */
+function invoiceNoteHtml(i: Invoice, lang: Lang, margin: string): string {
+  const note = invoiceNoteFor(i, lang);
+  return note
+    ? `<p data-invoice-note style="margin:${margin};font-size:15px;line-height:1.55;color:${COLOR_INK};white-space:pre-wrap">${
+      escapeHtml(note)
+    }</p>`
+    : "";
+}
+
 export function renderInvoiceHtml(
   i: Invoice,
   liveCustomer: RenderedCustomer | undefined,
@@ -1645,7 +1657,7 @@ export function renderInvoiceHtml(
           <p style="margin:0 0 8px;font-size:16px;font-weight:700;color:${COLOR_INK}">${greeting}</p>
           <p style="margin:0;font-size:15px;color:${COLOR_INK};line-height:1.55">${
     escapeHtml(t(lang, "paperworkEmail.invoice.intro", { business: bizLabel(senderBiz, sender, lang) }))
-  }</p>
+  }</p>${invoiceNoteHtml(i, lang, "14px 0 0")}
         </td></tr>
 
         <!-- divider -->
@@ -1843,14 +1855,17 @@ export function renderInvoiceBasicHtml(
       }</table>`
     ).join("")
     : "";
-  const jobBlock = (jobName || description || visits)
+  // REQ-1177: the invoice's own description, right under the title — before
+  // the visits / the concepts, as on /i and the PDFs.
+  const noteBlock = invoiceNoteHtml(i, lang, "0 0 16px");
+  const jobBlock = (jobName || description || visits || noteBlock)
     ? `${
       jobName
         ? `<div style="font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-weight:900;font-size:22px;letter-spacing:-0.02em;color:${COLOR_TEAL};margin-bottom:${
-          description || visits ? "10" : "16"
+          description || visits || noteBlock ? "10" : "16"
         }px">${escapeHtml(jobName)}</div>`
         : ""
-    }${visitsBlock}${
+    }${noteBlock}${visitsBlock}${
       description
         ? `<p style="margin:0 0 16px;font-size:15px;line-height:1.55;color:${COLOR_INK};white-space:pre-wrap">${
           escapeHtml(description)
