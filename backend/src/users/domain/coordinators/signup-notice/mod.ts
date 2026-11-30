@@ -66,7 +66,8 @@ export class SignupNotice {
       );
       return;
     }
-    const result = await this.email.send(mail);
+    // REQ-1180: the house's mail to the team ABOUT an account — not sent for it
+    const result = await this.email.send({ ...mail, account: null });
     if (!result.ok) throw new Error(`signup-notice: ${result.reason}`);
   }
 }

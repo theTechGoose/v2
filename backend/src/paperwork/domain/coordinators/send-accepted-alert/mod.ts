@@ -89,6 +89,7 @@ export class SendAcceptedAlert {
     if (contractor.email?.trim()) {
       try {
         const res = await this.email.send({
+          account: quote.userId,
           to: contractor.email.trim(),
           subject,
           htmlBody: renderHtml({
@@ -131,6 +132,7 @@ export class SendAcceptedAlert {
           buildAcceptedAlertSms({ customerName, quote, url, lang })
         }\n${docTitle("quote", quote, lang)}`;
         const res = await this.sms.send({
+          account: quote.userId,
           to: contractor.phoneNumber.trim(),
           body,
         });

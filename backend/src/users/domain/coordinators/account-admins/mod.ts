@@ -110,7 +110,7 @@ export class AccountAdmins {
     const ownerText = who && biz ? `${who} (${biz})` : accountLabel(owner, biz);
     const url = appUrl();
     const body = t(lang, "sms.adminInvite", { owner: ownerText, url });
-    const sent = await this.sms.send({ to: phone, body });
+    const sent = await this.sms.send({ account: owner.id, to: phone, body });
     if (!sent.ok) {
       console.error(
         `[account-admins] invite text to ${phone} failed: ${sent.reason}`,

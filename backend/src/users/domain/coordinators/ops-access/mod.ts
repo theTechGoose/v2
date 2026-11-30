@@ -97,6 +97,7 @@ export class OpsAccess {
     );
     if (one) {
       await this.sms.send({
+        account: null, // REQ-1180: the house's own text to staff — no account sends it
         to: OPS_APPROVER_PHONE,
         body: approveText({
           account: one.label,

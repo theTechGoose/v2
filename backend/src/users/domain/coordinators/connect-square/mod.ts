@@ -10,6 +10,7 @@
  * `stripe_connected`), and ConnectStripe refuses Stripe while Square is (409
  * `square_connected`) — the business disconnects one to use the other.
  */
+import { isDemoAccount } from "@core/data/demo-account/mod.ts"; // REQ-1180
 import { Injectable } from "#danet/core";
 import {
   maskSquareToken,
@@ -127,6 +128,15 @@ export class ConnectSquare {
         422,
         info.reason,
         `square token: ${info.reason}`,
+      );
+    }
+    // REQ-1180 — a demo account takes cards only through the built-in test processor: a real
+    // token (sandbox or production) is refused before Square is asked or anything is stored
+    if (!info.fake && await isDemoAccount(userId)) {
+      throw new SquareConnectError(
+        409,
+        "demo_account",
+        "This is a demo account: it takes cards only through the built-in test processor (EAAAfake_…). No real card is ever charged.",
       );
     }
     if (await this.stripeStore.get(userId).catch(() => null)) {

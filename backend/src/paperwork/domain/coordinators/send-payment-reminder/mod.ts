@@ -232,6 +232,7 @@ export class SendPaymentReminder {
     if (toEmail) {
       try {
         const res = await this.email.send({
+          account: userId,
           to: toEmail,
           subject: copy.emailSubject,
           htmlBody: copy.emailHtml(url),
@@ -258,7 +259,11 @@ export class SendPaymentReminder {
     }
     if (toPhone) {
       try {
-        const res = await this.sms.send({ to: toPhone, body: copy.smsBody(url) });
+        const res = await this.sms.send({
+          account: userId,
+          to: toPhone,
+          body: copy.smsBody(url),
+        });
         if (res.ok) channels.push("sms");
         else console.warn(`[send-payment-reminder] sms not sent: ${res.detail ?? res.reason}`);
         await toOutbox("text", res.ok, {

@@ -24,14 +24,18 @@ interface Props {
   editHref?: string;
   /** The edit link's label; defaults to the phone wording. */
   editLabel?: string;
+  /** REQ-1181: the shared demo account's own code — this many boxes, checked against
+   *  /demo-account/sign-in; nothing was mailed, so there is nothing to resend. */
+  demoSlots?: number;
 }
 
-const SLOT_COUNT = 6;
-
 export default function CodeInput(
-  { phoneNumber, email, initialLang, editHref, editLabel }: Props,
+  { phoneNumber, email, initialLang, editHref, editLabel, demoSlots }: Props,
 ) {
   const byEmail = typeof email === "string";
+  const demo = byEmail && typeof demoSlots === "number";
+  // the ordinary code is six digits; the demo account's is as long as the page was told
+  const SLOT_COUNT = demo ? demoSlots : 6;
   // Single ref holding the slot inputs (a callback ref fills the array) —
   // calling useRef inside a loop would violate the rules of hooks.
   const refs = useRef<(HTMLInputElement | null)[]>([]);
@@ -131,7 +135,9 @@ export default function CodeInput(
     setSubmitting(true);
     setErrorKey(null);
     try {
-      const result = byEmail
+      const result = demo
+        ? await verifyClient.demoSignIn({ email, code: finalCode }) // REQ-1181
+        : byEmail
         ? await verifyClient.verifyEmailOtp({ email, code: finalCode })
         : await verifyClient.verifyOtp({
           phoneNumber: phoneNumber ?? "",
@@ -311,11 +317,13 @@ export default function CodeInput(
         <a href={editHref ?? DEFAULT_VERIFY_EDIT_HREF}>
           {editLabel ?? s["verify.editPhone"]}
         </a>
-        <button type="button" onClick={resend} disabled={cooldown > 0}>
-          {cooldown > 0
-            ? s["verify.resendIn"].replace("{n}", String(cooldown))
-            : s["verify.resend"]}
-        </button>
+        {demo ? null : (
+          <button type="button" onClick={resend} disabled={cooldown > 0}>
+            {cooldown > 0
+              ? s["verify.resendIn"].replace("{n}", String(cooldown))
+              : s["verify.resend"]}
+          </button>
+        )}
       </div>
     </>
   );

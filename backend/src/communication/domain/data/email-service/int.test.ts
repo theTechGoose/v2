@@ -75,6 +75,7 @@ Deno.test("REQ-126 EmailService int — off the deploy a send to the team inbox 
     );
   }) as typeof fetch;
   const out = await svc.send({
+    account: null,
     to: "hp@hans.work, rafac@monsterrg.com, amcgill@monsterrg.com",
     cc: ["ops@acme.test"],
     subject: "Demo booking — Ana Roofing",

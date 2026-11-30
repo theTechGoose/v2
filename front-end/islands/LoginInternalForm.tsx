@@ -4,6 +4,7 @@ import { langSignal } from "../lib/lang.ts";
 import { t } from "../lib/i18n.ts";
 import { loginInternalClient } from "../clients/login-internal.ts";
 import { ApiError } from "../lib/api.ts";
+import { demoCodeQuery } from "../lib/demo-code.ts"; // REQ-1181
 
 /**
  * LoginInternalForm (REQ-050) — the email entry of /login-internal: send a
@@ -35,13 +36,14 @@ export default function LoginInternalForm() {
     }
     setSubmitting(true);
     try {
-      await loginInternalClient.sendEmailOtp({
+      const sent = await loginInternalClient.sendEmailOtp({
         email: normalized,
         language: lang,
       });
+      // REQ-1181 — the shared demo account: no code was mailed; the next screen asks for its own
       globalThis.location.href = `/verify-internal?email=${
         encodeURIComponent(normalized)
-      }&lang=${lang}`;
+      }&lang=${lang}${demoCodeQuery(sent)}`;
     } catch (error) {
       const code = error instanceof ApiError
         ? (error.body as { error?: string } | null)?.error ?? ""

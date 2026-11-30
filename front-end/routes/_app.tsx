@@ -2,6 +2,7 @@ import { asset } from "fresh/runtime";
 import { define } from "../utils.ts";
 import MobileViewport from "../islands/MobileViewport.tsx";
 import ImpersonationBanner from "../islands/ImpersonationBanner.tsx";
+import DemoAccountBar from "../islands/DemoAccountBar.tsx"; // REQ-1182
 import DemoModeOverlay from "../islands/DemoModeOverlay.tsx";
 import IdleLogout from "../islands/IdleLogout.tsx"; // REQ-929
 import { idleMinutesOf } from "../../shared/idle-logout/mod.ts";
@@ -250,6 +251,11 @@ export default define.page(function App(ctx) {
             sessions. */
         }
         {hasSession ? <ImpersonationBanner /> : null}
+        {
+          /* REQ-1182 — the shared demo account says so on every page (and carries its Reset):
+            self-gates on /demo-account/status, renders nothing for every other account. */
+        }
+        {hasSession ? <DemoAccountBar /> : null}
         {
           /* REQ-153 — demo mode: self-gates on /demo-mode/active, renders nothing otherwise.
             REQ-647 (cycle 5, c2-p13-r) — /admin's "?demo=ended&by=…" handover is read here, so

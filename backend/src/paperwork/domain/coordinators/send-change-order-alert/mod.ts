@@ -189,6 +189,7 @@ export class SendChangeOrderAlert {
       let mail: SendEmailInput | undefined;
       try {
         mail = {
+          account: co.userId,
           to: contact.email,
           subject: `${
             t(coLang, "changeOrderRequest.email.subject", {
@@ -263,6 +264,7 @@ export class SendChangeOrderAlert {
           })
         }`;
         const res = await dispatchCustomerSms(this.sms, {
+          account: co.userId,
           to: contact.phoneNumber,
           body: smsBody,
           uiLang: cxLang,
@@ -296,6 +298,7 @@ export class SendChangeOrderAlert {
     if (contractor.email?.trim()) {
       try {
         const res = await this.email.send({
+          account: co.userId,
           to: contractor.email.trim(),
           subject: `${
             t(cxLang, "changeOrderAlert.email.subject", {
@@ -325,6 +328,7 @@ export class SendChangeOrderAlert {
     if (contractor.phoneNumber?.trim()) {
       try {
         const res = await this.sms.send({
+          account: co.userId,
           to: contractor.phoneNumber.trim(),
           body: `${refCx}: ${
             t(cxLang, "changeOrderAlert.sms.body", {

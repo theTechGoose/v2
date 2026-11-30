@@ -67,11 +67,13 @@ export class DemoRequestController {
 
     const mail = demoTeamEmail(req);
     const emailed = await this.email.send({
+      account: null, // REQ-1180: the house's own demo-request alert — no account behind it
       to: teamInbox(),
       subject: mail.subject,
       htmlBody: mail.htmlBody,
     });
     const texted = await this.sms.send({
+      account: null, // REQ-1180: the house's confirmation to a prospect — no account behind it
       to: req.phone,
       body: demoConfirmationSms(req),
     });

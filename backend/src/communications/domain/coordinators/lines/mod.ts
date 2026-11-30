@@ -5,6 +5,7 @@
  * sees Twilio. If any step after the subaccount fails, the subaccount is
  * closed again so nothing half-made is left behind.
  */
+import { DemoAccountRefusal, isDemoAccount } from "@core/data/demo-account/mod.ts"; // REQ-1180
 import { Injectable } from "#danet/core";
 import type {
   AvailableNumber,
@@ -71,6 +72,8 @@ export class Lines {
   }
 
   async buy(userId: string, input: BuyNumberInput): Promise<PublicLine> {
+    // REQ-1180 — a demo account never gets a number: nothing is bought, so nothing can be texted or called from it
+    if (await isDemoAccount(userId)) throw new DemoAccountRefusal("a demo account cannot get a phone line");
     if (await this.lines.findActiveByUser(userId)) {
       throw new LineConflictError();
     }

@@ -9,6 +9,7 @@ import {
   deliveredTo,
   deliveryEnv,
 } from "@communication/domain/business/dev-recipient/mod.ts";
+import { DEMO_NO_DISPATCH, isDemoAccount } from "@core/data/demo-account/mod.ts";
 
 export interface EmailAttachment {
   /** Filename the recipient sees (e.g., "Agreement-1A0AE6B6.pdf"). */
@@ -20,6 +21,13 @@ export interface EmailAttachment {
 }
 
 export interface SendEmailInput {
+  /**
+   * REQ-1180 — the account this mail is sent FOR (its userId): the business whose quote, invoice,
+   * receipt, alert or hire packet it is. `null` only for the house's own mail, with no account
+   * behind it (a sign-in code, the sign-up notice to the team, the public contact form). Required,
+   * so no send can forget to say: a demo account's mail is answered as delivered and never leaves.
+   */
+  account: string | null;
   to: string;
   subject: string;
   htmlBody: string;
@@ -54,7 +62,7 @@ export interface PostmarkPayload {
 }
 
 /** REQ-123 — the request Postmark gets: a send with no From leaves from the house address. Pure. */
-export function postmarkPayload(input: SendEmailInput): PostmarkPayload {
+export function postmarkPayload(input: Omit<SendEmailInput, "account">): PostmarkPayload {
   return {
     From: input.from ?? HOUSE_FROM,
     To: input.to,
@@ -109,6 +117,8 @@ export class EmailService {
    *  test never steers the real one through process env — which `deno test
    *  --parallel` shares across modules, and other int files delete. */
   apiKeyOverride: string | null = null;
+  /** REQ-1180: is the account a demo — assignable so a test can make the answer unknowable */
+  demoCheck: (account: string) => Promise<boolean> = isDemoAccount;
 
   async send(input: SendEmailInput): Promise<SendEmailResult> {
     const asked = postmarkPayload(input);
@@ -118,6 +128,22 @@ export class EmailService {
         reason:
           `from ${asked.From} is not on ${SEND_DOMAIN}; every email leaves from ${SEND_DOMAIN} (REQ-123)`,
       };
+    }
+    // REQ-1180 — a demo account's mail never leaves, on any deploy, whoever it is addressed to: the
+    // send is answered as delivered (the screens show their "sent"), the reason says it was not
+    let demo: boolean;
+    try {
+      // the house's own mail (no account) asks nothing
+      demo = input.account ? await this.demoCheck(input.account) : false;
+    } catch (err) {
+      // not knowing is not a reason to guess either way: the send fails, visibly, and nothing leaves
+      return { ok: false, reason: `demo_check_failed: ${(err as Error).message}` };
+    }
+    if (demo) {
+      console.log(
+        `[email:demo] not sent (demo account ${input.account}) from=${asked.From} to=${asked.To} subject="${asked.Subject}"`,
+      );
+      return { ok: true, reason: DEMO_NO_DISPATCH };
     }
     // REQ-126 — off the real deploy (the gate, a box, the Mac, every test) the one recipient is
     // Raphael, whoever the caller addressed; the subject says who it was for

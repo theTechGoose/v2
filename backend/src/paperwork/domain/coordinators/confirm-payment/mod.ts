@@ -175,6 +175,7 @@ export class ConfirmPayment {
           })),
         });
         const mailed = await this.email.send({
+          account: userId,
           to: customer.email,
           subject,
           htmlBody,
@@ -284,6 +285,7 @@ export class ConfirmPayment {
         } (${docRef(updated)})`;
         // REQ-523: the same guarded dispatch as every other customer text.
         const res = await dispatchCustomerSms(this.sms, {
+          account: userId,
           to: smsTo.e164,
           body,
           uiLang: lang,

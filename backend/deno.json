@@ -47,7 +47,8 @@
     "@demo-mode/": "./src/demo-mode/",
     "@timeclock/": "./src/timeclock/",
     "@roof/": "./src/roof/",
-    "@hr/": "./src/hr/"
+    "@hr/": "./src/hr/",
+    "@demo-account/": "./src/demo-account/"
   },
   "compilerOptions": {
     "experimentalDecorators": true,
