@@ -188,10 +188,19 @@ async function restamp(
   prefix: string,
   id: string,
   patch: Record<string, unknown>,
+  base?: object,
 ): Promise<void> {
   const kv = await getKv();
-  const entry = await kv.get<Record<string, unknown>>([prefix, id]);
-  if (entry.value) await kv.set([prefix, id], { ...entry.value, ...patch });
+  // `base`: the record as the store just returned it — nothing else has written it since, so no read is needed
+  const current = base ??
+    (await kv.get<Record<string, unknown>>([prefix, id])).value;
+  if (current) await kv.set([prefix, id], { ...current, ...patch });
+}
+
+interface People {
+  service: Map<string, TaskType>;
+  worker: Map<string, FieldWorker>;
+  crew: Map<string, Crew>;
 }
 
 @Injectable()
@@ -299,11 +308,23 @@ export class SeedDemoAccount {
     const D = this.data;
     const clock = new Clock(now, D.business.timezone);
 
-    await this.reset.run(userId);
-    await this.profile(userId, clock);
+    // a reset clears what the account owns; an account made a moment ago owns nothing yet
+    if (mark.seeds > 0) await this.reset.run(userId);
+
+    // On a deploy every store call is a round trip, so what does not depend on each other is
+    // written side by side: the profile, HR and the field's people run beside the documents'
+    // chain (customers → quotes → invoices → change orders), whose numbered records are made one
+    // after another so that each sequence counts up with time.
+    const side = Promise.all([
+      this.profile(userId, clock, mark.email),
+      this.hr(userId, clock),
+      this.people(userId, clock),
+    ]);
+    side.catch(() => {}); // awaited below — never an unhandled rejection if the chain fails first
 
     // ---- customers ------------------------------------------------------------------------
     const customer = new Map<string, Customer>();
+    const stamps: Promise<void>[] = [];
     for (const c of chronological(D.customers, (x) => x.added)) {
       const made = await this.customers.create(userId, {
         name: c.name,
@@ -324,84 +345,28 @@ export class SeedDemoAccount {
         ...(c.language ? { language: c.language } : {}),
       });
       const at = clock.at(c.added);
-      await restamp("customer", made.id, { createdAt: at, updatedAt: at });
+      stamps.push(
+        restamp("customer", made.id, { createdAt: at, updatedAt: at }, made),
+      );
       customer.set(c.key, { ...made, createdAt: at, updatedAt: at });
     }
     const demoCustomer = new Map(D.customers.map((c) => [c.key, c]));
 
-    // ---- services, workers, crews ---------------------------------------------------------
-    const service = new Map<string, TaskType>();
-    for (const s of D.services) {
-      const t: TaskType = {
-        id: crypto.randomUUID(),
-        userId,
-        name: s.name,
-        description: s.description,
-        createdAt: clock.at(-200),
-      };
-      await this.taskTypes.put(t);
-      service.set(s.key, t);
-    }
-    const phones = await this.freeWorkerPhones(D.workers.length);
-    const crew = new Map<string, Crew>();
-    for (const c of D.crews) {
-      const at = clock.at(-180);
-      const made: Crew = {
-        id: crypto.randomUUID(),
-        userId,
-        name: c.name,
-        color: c.color,
-        taskTypeIds: c.services.map((k) => service.get(k)!.id),
-        createdAt: at,
-        updatedAt: at,
-      };
-      crew.set(c.key, made);
-    }
-    const worker = new Map<string, FieldWorker>();
-    for (const [i, w] of D.workers.entries()) {
-      const at = clock.at(-180 + i);
-      const made: FieldWorker = {
-        id: crypto.randomUUID(),
-        userId,
-        name: w.name,
-        phoneNumber: phones[i],
-        pin: DEMO_WORKER_PIN,
-        role: w.role,
-        language: w.language,
-        crewId: crew.get(w.crew)!.id,
-        createdAt: at,
-        updatedAt: at,
-      };
-      await this.workers.put(made); // straight to the store: no welcome text, no invitation
-      worker.set(w.key, made);
-    }
-    for (const c of D.crews) {
-      await this.crews.put({
-        ...crew.get(c.key)!,
-        foremanId: worker.get(c.foreman)!.id,
-      });
-    }
-    const crewLabel = (key: string) => {
-      const c = D.crews.find((x) => x.key === key)!;
-      return `${c.name} — ${D.workers.find((w) => w.key === c.foreman)!.name}`;
-    };
-
     // ---- quotes (the quote is the agreement) ----------------------------------------------
     const quote = new Map<string, Quote>();
     for (const q of chronological(D.quotes, (x) => x.created)) {
-      quote.set(
-        q.key,
-        await this.quote(
-          userId,
-          q,
-          demoCustomer.get(q.customer)!,
-          customer.get(q.customer)!,
-          clock,
-        ),
+      const made = await this.quote(
+        userId,
+        q,
+        demoCustomer.get(q.customer)!,
+        customer.get(q.customer)!,
+        clock,
       );
+      quote.set(q.key, made.quote);
+      stamps.push(made.after);
     }
 
-    // ---- invoices, their change orders, their payments ------------------------------------
+    // ---- invoices -------------------------------------------------------------------------
     // Signing an agreement makes ALL its milestone invoices at once (the first sent, the rest
     // scheduled), so an agreement's invoices are made on the day it was signed, in order; a
     // standalone invoice on the day it was issued; a draft just now.
@@ -450,17 +415,21 @@ export class SeedDemoAccount {
       const touchedAt = inv.issued === undefined
         ? createdAt
         : clock.at(inv.issued);
-      await restamp("invoice", made.id, {
-        createdAt,
-        updatedAt: touchedAt,
-        ...(made.publishedAt ? { publishedAt: touchedAt } : {}),
-      });
+      stamps.push(
+        restamp("invoice", made.id, {
+          createdAt,
+          updatedAt: touchedAt,
+          ...(made.publishedAt ? { publishedAt: touchedAt } : {}),
+        }, made),
+      );
       invoice.set(inv.key, made);
     }
+    // every record is on its day before anything revises it
+    await Promise.all(stamps);
 
-    // change orders: made pending, as the product makes them; an approved one is then decided and
-    // lands on its invoice as a published revision (amount + delta), exactly as the customer's
-    // approval does it
+    // ---- change orders --------------------------------------------------------------------
+    // made pending, as the product makes them; an approved one is then decided and lands on its
+    // invoice as a published revision (amount + delta), exactly as the customer's approval does it
     const changeOrderIds: Record<string, string> = {};
     for (const co of chronological(D.changeOrders, (x) => x.created)) {
       const inv = D.invoices.find((x) => x.key === co.invoice)!;
@@ -495,115 +464,125 @@ export class SeedDemoAccount {
       await restamp("change_order", order.id, stamp);
     }
 
-    // payments, then the balance the product itself computes from them (ComputeInvoiceBalance,
-    // minus its receipt: nothing is sent to make the demo)
+    const [, hires, { service, worker, crew }] = await side;
+    const crewLabel = (key: string) => {
+      const c = D.crews.find((x) => x.key === key)!;
+      return `${c.name} — ${D.workers.find((w) => w.key === c.foreman)!.name}`;
+    };
+
+    // ---- side by side: payments and balances, work orders, the field schedule --------------
     let paymentCount = 0;
-    for (const inv of D.invoices) {
-      const id = invoice.get(inv.key)!.id;
-      for (const p of inv.payments) {
-        const receivedAt = clock.at(p.received, 16);
-        const paid = await this.payments.create(userId, {
-          invoiceId: id,
-          amount: p.amountCents,
-          method: p.method,
-          receivedAt,
-          reference: p.reference,
+    const workOrderIds: Record<string, string> = {};
+    await Promise.all([
+      // payments, then the balance the product itself computes from them (ComputeInvoiceBalance,
+      // minus its receipt: nothing is sent to make the demo) — each invoice on its own
+      ...D.invoices.map(async (inv) => {
+        const id = invoice.get(inv.key)!.id;
+        if (inv.payments.length) {
+          const rows = await Promise.all(inv.payments.map(async (p) => {
+            const receivedAt = clock.at(p.received, 16);
+            const paid = await this.payments.create(userId, {
+              invoiceId: id,
+              amount: p.amountCents,
+              method: p.method,
+              receivedAt,
+              reference: p.reference,
+            });
+            await restamp("payment", paid.id, {
+              createdAt: receivedAt,
+              updatedAt: receivedAt,
+            }, paid);
+            return paid;
+          }));
+          paymentCount += rows.length;
+          rows.sort((a, b) => a.receivedAt.localeCompare(b.receivedAt));
+          const live = await this.invoices.getOwned(id, userId);
+          const paidTotal = rows.reduce((n, p) => n + p.amount, 0);
+          const closed = paidTotal >= (live.amount ?? 0);
+          const { overpaidCents } = invoiceBalance(live.amount ?? 0, paidTotal);
+          const lastPaid = rows.at(-1)!.receivedAt;
+          await restamp("invoice", id, {
+            status: closed ? "paid" : "pending",
+            paidCents: paidTotal,
+            ...(closed
+              ? {
+                paidAt: lastPaid,
+                paidMethods: paidMethodsOf(rows),
+                receiptSentVia: "none",
+              }
+              : {}),
+            ...(overpaidCents > 0 ? { overpaidCents } : {}),
+            updatedAt: lastPaid,
+          }, live);
+        }
+        invoice.set(inv.key, await this.invoices.getOwned(id, userId));
+      }),
+      // work orders, one after another (their own sequence)
+      (async () => {
+        const dated: Promise<void>[] = [];
+        for (
+          const w of chronological(
+            D.workOrders,
+            (x) => Math.min(x.scheduled, 0) - 3,
+          )
+        ) {
+          const c = demoCustomer.get(w.customer)!;
+          const order = await this.workOrders.create(userId, {
+            customerId: customer.get(w.customer)!.id,
+            ...(w.quote ? { quoteId: quote.get(w.quote)!.id } : {}),
+            ...(w.invoice ? { invoiceId: invoice.get(w.invoice)!.id } : {}),
+            description: w.description,
+            serviceAddress: serviceAddress(c),
+            scheduledFor: clock.day(w.scheduled),
+            ...(w.completed !== undefined
+              ? { completedOn: clock.day(w.completed) }
+              : {}),
+            assignee: crewLabel(w.crew),
+            notes: w.notes,
+            status: w.status,
+          });
+          workOrderIds[w.key] = order.id;
+          dated.push(
+            restamp("work_order", order.id, {
+              createdAt: clock.at(Math.min(w.scheduled, 0) - 3),
+              updatedAt: clock.at(w.completed ?? Math.min(w.scheduled, 0)),
+            }, order),
+          );
+        }
+        await Promise.all(dated);
+      })(),
+      // the field schedule: one-off visits for the crews, in one write
+      this.tasks.putMany(D.visits.map((v) => {
+        const c = demoCustomer.get(v.customer)!;
+        const team = D.crews.find((x) => x.key === v.crew)!;
+        const task = oneOffTask({
+          userId,
+          customerId: customer.get(v.customer)!.id,
+          date: clock.day(v.day),
+          taskTypeId: service.get(v.service)!.id,
+          priceCents: v.priceCents,
+          workerId: worker.get(team.foreman)!.id,
+          address: serviceAddress(c),
+          ...(v.endDay !== undefined ? { endDate: clock.day(v.endDay) } : {}),
+          crewIds: team.members.filter((k) => k !== team.foreman).map((k) =>
+            worker.get(k)!.id
+          ),
+          newId: () => crypto.randomUUID(),
         });
-        await restamp("payment", paid.id, {
-          createdAt: receivedAt,
-          updatedAt: receivedAt,
-        });
-        paymentCount++;
-      }
-      if (inv.payments.length) {
-        const rows = await this.payments.listByInvoice(id, userId);
-        const live = await this.invoices.getOwned(id, userId);
-        const paidTotal = rows.reduce((n, p) => n + p.amount, 0);
-        const closed = paidTotal >= (live.amount ?? 0);
-        const { overpaidCents } = invoiceBalance(live.amount ?? 0, paidTotal);
-        const lastPaid = rows.map((p) => p.receivedAt).sort().at(-1)!;
-        await this.invoices.update(id, userId, {
-          status: closed ? "paid" : "pending",
-          paidCents: paidTotal,
-          ...(closed
+        return {
+          ...task,
+          crewId: crew.get(v.crew)!.id,
+          addedByName: D.business.ownerName,
+          ...(v.note ? { adminNote: v.note } : {}),
+          ...(v.status === "complete"
             ? {
-              paidAt: lastPaid,
-              paidMethods: paidMethodsOf(rows),
-              receiptSentVia: "none",
+              status: "complete" as const,
+              completedAt: clock.at(v.endDay ?? v.day, 21),
             }
             : {}),
-          ...(overpaidCents > 0 ? { overpaidCents } : {}),
-        });
-        await restamp("invoice", id, { updatedAt: lastPaid });
-      }
-      invoice.set(inv.key, await this.invoices.getOwned(id, userId));
-    }
-
-    // ---- work orders ----------------------------------------------------------------------
-    const workOrderIds: Record<string, string> = {};
-    for (
-      const w of chronological(
-        D.workOrders,
-        (x) => Math.min(x.scheduled, 0) - 3,
-      )
-    ) {
-      const c = demoCustomer.get(w.customer)!;
-      const made = await this.workOrders.create(userId, {
-        customerId: customer.get(w.customer)!.id,
-        ...(w.quote ? { quoteId: quote.get(w.quote)!.id } : {}),
-        ...(w.invoice ? { invoiceId: invoice.get(w.invoice)!.id } : {}),
-        description: w.description,
-        serviceAddress: serviceAddress(c),
-        scheduledFor: clock.day(w.scheduled),
-        ...(w.completed !== undefined
-          ? { completedOn: clock.day(w.completed) }
-          : {}),
-        assignee: crewLabel(w.crew),
-        notes: w.notes,
-        status: w.status,
-      });
-      workOrderIds[w.key] = made.id;
-      const createdAt = clock.at(Math.min(w.scheduled, 0) - 3);
-      await restamp("work_order", made.id, {
-        createdAt,
-        updatedAt: clock.at(w.completed ?? Math.min(w.scheduled, 0)),
-      });
-    }
-
-    // ---- the field schedule: one-off visits for the crews ----------------------------------
-    for (const v of D.visits) {
-      const c = demoCustomer.get(v.customer)!;
-      const team = D.crews.find((x) => x.key === v.crew)!;
-      const task = oneOffTask({
-        userId,
-        customerId: customer.get(v.customer)!.id,
-        date: clock.day(v.day),
-        taskTypeId: service.get(v.service)!.id,
-        priceCents: v.priceCents,
-        workerId: worker.get(team.foreman)!.id,
-        address: serviceAddress(c),
-        ...(v.endDay !== undefined ? { endDate: clock.day(v.endDay) } : {}),
-        crewIds: team.members.filter((k) => k !== team.foreman).map((k) =>
-          worker.get(k)!.id
-        ),
-        newId: () => crypto.randomUUID(),
-      });
-      await this.tasks.put({
-        ...task,
-        crewId: crew.get(v.crew)!.id,
-        addedByName: D.business.ownerName,
-        ...(v.note ? { adminNote: v.note } : {}),
-        ...(v.status === "complete"
-          ? {
-            status: "complete" as const,
-            completedAt: clock.at(v.endDay ?? v.day, 21),
-          }
-          : {}),
-      });
-    }
-
-    // ---- HR: documents, departments, hires and their proofs --------------------------------
-    const hires = await this.hr(userId, clock);
+        };
+      })),
+    ]);
 
     const seededAt = now.toISOString();
     const seeds = mark.seeds + 1;
@@ -636,16 +615,18 @@ export class SeedDemoAccount {
   }
 
   /** the account and everything that configures it — every welcome question answered */
-  private async profile(userId: string, clock: Clock): Promise<void> {
+  private async profile(
+    userId: string,
+    clock: Clock,
+    email: string,
+  ): Promise<void> {
     const b = this.data.business;
     // the owner as the brief names him — and on the demo's own address again, should a demo have changed it
-    const mark = await demoMarkOf(userId);
     const user = await this.users.update(userId, {
       name: b.ownerName,
       language: "en",
-      ...(mark ? { email: mark.email } : {}),
+      email,
     });
-    await this.users.markOnboarded(userId, false);
     // the logo is a record too (the reset cleared the last one): the brief's blue-and-yellow X
     const logo = await this.files.create({
       userId,
@@ -653,69 +634,128 @@ export class SeedDemoAccount {
       mimeType: DEMO_LOGO_MIME,
       bytes: demoLogoPng(),
     });
-    await this.identity.upsert(userId, {
-      businessName: b.businessName,
-      legalName: b.legalName,
-      websiteUrl: b.websiteUrl,
-      logoFileId: logo.id,
-      commsLanguage: "en",
-      commsLanguages: ["en", "es"],
-      timezone: b.timezone,
-      invoiceNetDays: 15,
-      acceptedPaymentMethods: {
-        check: { enabled: true, mailTo: b.checkMailTo },
-        zelle: { enabled: true, handle: b.zelleHandle },
-        cash: { enabled: true },
-      },
-    });
-    await this.address.upsert(userId, {
-      street: b.street,
-      city: b.city,
-      state: b.state,
-      postal: b.postal,
-      country: "US",
-    });
-    await this.insurance.upsert(userId, {
-      provider: b.insuranceProvider,
-      policyNumber: b.insurancePolicyNumber,
-      coverageCents: b.insuranceCoverageCents,
-      expiresAt: clock.day(b.insuranceExpires),
-    });
-    await this.tax.update(userId, { tin: b.taxId });
-    await this.defaults.upsert(userId, {
-      paymentInstructions: b.paymentInstructions,
-    });
-    // Monster Assist, on — a plain record: no CRM customer, no due, no billing behind it (REQ-1180)
     const existing = await this.plans.get(userId);
-    if (
+    const at = clock.at(-200);
+    await Promise.all([
+      this.users.markOnboarded(userId, false),
+      this.identity.upsert(userId, {
+        businessName: b.businessName,
+        legalName: b.legalName,
+        websiteUrl: b.websiteUrl,
+        logoFileId: logo.id,
+        commsLanguage: "en",
+        commsLanguages: ["en", "es"],
+        timezone: b.timezone,
+        invoiceNetDays: 15,
+        acceptedPaymentMethods: {
+          check: { enabled: true, mailTo: b.checkMailTo },
+          zelle: { enabled: true, handle: b.zelleHandle },
+          cash: { enabled: true },
+        },
+      }),
+      this.address.upsert(userId, {
+        street: b.street,
+        city: b.city,
+        state: b.state,
+        postal: b.postal,
+        country: "US",
+      }),
+      this.insurance.upsert(userId, {
+        provider: b.insuranceProvider,
+        policyNumber: b.insurancePolicyNumber,
+        coverageCents: b.insuranceCoverageCents,
+        expiresAt: clock.day(b.insuranceExpires),
+      }),
+      this.tax.update(userId, { tin: b.taxId }),
+      this.defaults.upsert(userId, {
+        paymentInstructions: b.paymentInstructions,
+      }),
+      // Monster Assist, on — a plain record: no CRM customer, no due, no billing behind it (REQ-1180)
       !existing || existing.planId !== "assist" || existing.status !== "active"
-    ) {
-      const at = clock.at(-200);
-      await this.plans.put({
+        ? this.plans.put({
+          userId,
+          planId: "assist",
+          status: "active",
+          chosenAt: at,
+          activatedAt: at,
+          updatedAt: at,
+        })
+        : Promise.resolve(existing),
+      this.hrSettings.put({
+        ...DEFAULT_SETTINGS,
         userId,
-        planId: "assist",
-        status: "active",
-        chosenAt: at,
-        activatedAt: at,
+        companyName: b.businessName,
+        hrEmail: user.email ?? "",
+        updatedAt: clock.at(-120),
+      }),
+    ]);
+  }
+
+  /** the services, the workers and the crews — straight to the stores: no welcome text, no invitation */
+  private async people(userId: string, clock: Clock): Promise<People> {
+    const D = this.data;
+    const service = new Map<string, TaskType>();
+    for (const s of D.services) {
+      service.set(s.key, {
+        id: crypto.randomUUID(),
+        userId,
+        name: s.name,
+        description: s.description,
+        createdAt: clock.at(-200),
+      });
+    }
+    const phones = await this.freeWorkerPhones(D.workers.length);
+    const crew = new Map<string, Crew>();
+    for (const c of D.crews) {
+      const at = clock.at(-180);
+      crew.set(c.key, {
+        id: crypto.randomUUID(),
+        userId,
+        name: c.name,
+        color: c.color,
+        taskTypeIds: c.services.map((k) => service.get(k)!.id),
+        createdAt: at,
         updatedAt: at,
       });
     }
-    await this.hrSettings.put({
-      ...DEFAULT_SETTINGS,
-      userId,
-      companyName: b.businessName,
-      hrEmail: user.email ?? "",
-      updatedAt: clock.at(-120),
-    });
+    const worker = new Map<string, FieldWorker>();
+    for (const [i, w] of D.workers.entries()) {
+      const at = clock.at(-180 + i);
+      worker.set(w.key, {
+        id: crypto.randomUUID(),
+        userId,
+        name: w.name,
+        phoneNumber: phones[i],
+        pin: DEMO_WORKER_PIN,
+        role: w.role,
+        language: w.language,
+        crewId: crew.get(w.crew)!.id,
+        createdAt: at,
+        updatedAt: at,
+      });
+    }
+    for (const c of D.crews) {
+      crew.set(c.key, {
+        ...crew.get(c.key)!,
+        foremanId: worker.get(c.foreman)!.id,
+      });
+    }
+    await Promise.all([
+      this.taskTypes.putMany([...service.values()]),
+      this.workers.putMany([...worker.values()]),
+      this.crews.putMany([...crew.values()]),
+    ]);
+    return { service, worker, crew };
   }
 
+  /** one quote, made as it was first sent; `after` moves it to its day and records the customer's opens */
   private async quote(
     userId: string,
     q: DemoQuote,
     c: DemoCustomer,
     owner: Customer,
     clock: Clock,
-  ): Promise<Quote> {
+  ): Promise<{ quote: Quote; after: Promise<void> }> {
     const total = quoteTotalCents(q);
     const lines = lineItems(q.lines);
     // a revised quote was first sent without its last line; the revision added it (version 2)
@@ -740,7 +780,7 @@ export class SeedDemoAccount {
     ];
     const sentAt = q.sent === undefined ? undefined : clock.at(q.sent, 15);
     const signer = `${c.contactName} (demo signature)`;
-    const made = await this.quotes.create(userId, {
+    let made = await this.quotes.create(userId, {
       customerId: owner.id,
       summary: q.summary,
       jobName: q.jobName,
@@ -773,7 +813,7 @@ export class SeedDemoAccount {
       ...(made.publishedAt ? { publishedAt: sentAt ?? createdAt } : {}),
     };
     if (revised) {
-      await this.quotes.publishRevision(made.id, userId, {
+      made = await this.quotes.publishRevision(made.id, userId, {
         lineItems: lines,
         estimatedTotal: total,
       }, { userId });
@@ -790,7 +830,7 @@ export class SeedDemoAccount {
         effectiveDate: clock.day(q.accepted!),
         acceptedName: signer,
         acceptedSignature: signer,
-        // the milestones below are this agreement's bill: the product must never bill it again
+        // the milestones are this agreement's bill: the product must never bill it again
         acceptedNotifiedAt: acceptedAt,
         updatedAt: acceptedAt,
       };
@@ -807,7 +847,6 @@ export class SeedDemoAccount {
         updatedAt: lostAt,
       };
     }
-    await restamp("quote", made.id, stamp);
     // the customer's opens, as the public page records them: a quote that was looked at three
     // times and not yet signed; one look on the day of each signature
     const opens = q.status === "viewed" && q.sent !== undefined
@@ -819,17 +858,21 @@ export class SeedDemoAccount {
       : q.status === "accepted"
       ? [clock.at(q.accepted!, 16, 40)]
       : [];
-    for (const [i, viewedAt] of opens.entries()) {
-      await this.views.create({
-        paperworkType: "quote",
-        paperworkId: made.id,
-        viewedAt,
-        viewerEmail: c.email,
-        userAgent: i % 2 ? DEMO_UA_PHONE : DEMO_UA_DESKTOP,
-        durationMs: 45_000 + i * 20_000,
-      });
-    }
-    return await this.quotes.getOwned(made.id, userId);
+    const base = made;
+    const after = Promise.all([
+      restamp("quote", base.id, stamp, base),
+      ...opens.map((viewedAt, i) =>
+        this.views.create({
+          paperworkType: "quote",
+          paperworkId: base.id,
+          viewedAt,
+          viewerEmail: c.email,
+          userAgent: i % 2 ? DEMO_UA_PHONE : DEMO_UA_DESKTOP,
+          durationMs: 45_000 + i * 20_000,
+        })
+      ),
+    ]).then(() => {});
+    return { quote: { ...base, ...stamp } as Quote, after };
   }
 
   private async hr(userId: string, clock: Clock): Promise<number> {
@@ -837,7 +880,7 @@ export class SeedDemoAccount {
     const doc = new Map<string, HrDocument>();
     for (const [i, d] of D.hrDocuments.entries()) {
       const at = clock.at(-150 + i);
-      const made: HrDocument = {
+      doc.set(d.key, {
         id: crypto.randomUUID(),
         userId,
         name: d.name,
@@ -854,14 +897,12 @@ export class SeedDemoAccount {
         createdAt: at,
         updatedAt: at,
         discardedAt: null,
-      };
-      await this.hrDocs.put(made);
-      doc.set(d.key, made);
+      });
     }
     const dept = new Map<string, Department>();
     for (const d of D.departments) {
       const at = clock.at(-140);
-      const made: Department = {
+      dept.set(d.key, {
         id: crypto.randomUUID(),
         userId,
         name: d.name,
@@ -870,11 +911,11 @@ export class SeedDemoAccount {
         systemIds: [],
         createdAt: at,
         updatedAt: at,
-      };
-      await this.depts.put(made);
-      dept.set(d.key, made);
+      });
     }
     const signature = demoSignatureDataUrl();
+    const proofs: Proof[] = [];
+    const hires: Hire[] = [];
     for (const h of D.hires) {
       const department = dept.get(h.department)!;
       const hireId = crypto.randomUUID();
@@ -899,7 +940,7 @@ export class SeedDemoAccount {
           userAgent: "demo seed",
           at,
         };
-        await this.proofs.put(proof);
+        proofs.push(proof);
         const row = packet.find((p) => p.docId === d.id);
         if (row) {
           Object.assign(row, { done: true, doneAt: at, proofId: proof.id });
@@ -908,7 +949,7 @@ export class SeedDemoAccount {
       }
       const all = packet.length > 0 && packet.every((p) => p.done);
       const invitedAt = clock.at(h.invited, 14);
-      const made: Hire = {
+      hires.push({
         id: hireId,
         userId,
         firstName: h.firstName,
@@ -920,7 +961,7 @@ export class SeedDemoAccount {
         startDate: clock.day(h.start),
         status: h.status,
         token: newToken(),
-        // an unfinished packet's link stays open for the demo; a finished one has nothing left to open
+        // an unfinished packet's link stays open for the demo
         tokenExpiresAt: new Date(clock.now.getTime() + 30 * 86_400_000)
           .toISOString(),
         packet,
@@ -936,10 +977,15 @@ export class SeedDemoAccount {
         signedAt: all ? lastDone : null,
         activeAt: h.status === "active" ? lastDone : null,
         offboardedAt: null,
-      };
-      await this.hires.put(made);
+      });
     }
-    return D.hires.length;
+    await Promise.all([
+      this.hrDocs.putMany([...doc.values()]),
+      this.depts.putMany([...dept.values()]),
+      this.proofs.putMany(proofs),
+      this.hires.putMany(hires),
+    ]);
+    return hires.length;
   }
 
   /**
@@ -950,9 +996,15 @@ export class SeedDemoAccount {
   private async freeWorkerPhones(n: number): Promise<string[]> {
     const out: string[] = [];
     for (const area of ["914", "845", "631", "516", "718"]) {
-      for (let line = 100; line <= 199 && out.length < n; line++) {
-        const digits = `${area}555${String(line).padStart(4, "0")}`;
-        if (!(await this.workers.findByPhone(digits))) out.push(digits);
+      const block = Array.from(
+        { length: 100 },
+        (_, i) => `${area}555${String(100 + i).padStart(4, "0")}`,
+      ).slice(0, Math.max(n * 2, 40));
+      const taken = await Promise.all(
+        block.map((digits) => this.workers.findByPhone(digits)),
+      );
+      for (const [i, digits] of block.entries()) {
+        if (!taken[i] && out.length < n) out.push(digits);
       }
       if (out.length >= n) return out;
     }
