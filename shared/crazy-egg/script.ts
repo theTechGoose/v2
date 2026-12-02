@@ -6,13 +6,16 @@
  *
  * The pure half, shared by the app shell (front-end) and the tests:
  *
- *  - WHICH page: /landing2 alone — the page Crazy Egg was asked to track.
+ *  - WHICH page: /landing2 — the page Crazy Egg was asked to track — and, since REQ-1189, every
+ *    other landing page and the public pages (isCrazyEggPage).
  *  - WHICH script: Crazy Egg's on the real deploy (DENO_DEPLOY / the
  *    platform's DENO_DEPLOYMENT_ID set), verbatim from the request; the app's
  *    own fake (`/crazy-egg-fake.js`, which only marks the document) when
  *    neither is — REQ-318: the gate, a dev box and a pin run on fakes, so a
  *    test run never records a session in the account.
  */
+import { isLandingPage, trimPath } from "../landing-pages/mod.ts";
+
 export const CRAZY_EGG_SCRIPT =
   "//script.crazyegg.com/pages/scripts/0110/3101.js";
 export const FAKE_CRAZY_EGG_SCRIPT = "/crazy-egg-fake.js";
@@ -38,10 +41,18 @@ export function crazyEggConfig(env: CrazyEggEnv): CrazyEggConfig {
     : { mode: "fake", src: FAKE_CRAZY_EGG_SCRIPT };
 }
 
-/** the one page Crazy Egg tracks */
+/**
+ * REQ-1189 — the public pages that are not a landing page but are made to be read by a visitor:
+ * the contact page and the two pages about the company (REQ-1190/1191).
+ */
+const PUBLIC_PAGES = new Set(["/contact", "/about", "/our-clients"]);
+
+/**
+ * The pages Crazy Egg's script loads on. REQ-125 asked for /landing2; REQ-1189 (Hans, 2026-11-28:
+ * "no matter what page we make … all of it should be on there") — every landing page, one made
+ * later included (shared/landing-pages), and the public pages beside them. Never the app, a
+ * customer's document, the sign-in or the policies: nothing a signed-in person types is recorded.
+ */
 export function isCrazyEggPage(pathname: string): boolean {
-  const p = pathname.length > 1 && pathname.endsWith("/")
-    ? pathname.slice(0, -1)
-    : pathname;
-  return p === "/landing2";
+  return isLandingPage(pathname) || PUBLIC_PAGES.has(trimPath(pathname));
 }

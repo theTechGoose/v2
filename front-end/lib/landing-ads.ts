@@ -21,13 +21,13 @@ export function adFromUrl(url: URL): AdId {
   return pickAd(url.searchParams.get("ad"));
 }
 
-/** the tracked photo of an ad: /ad-cumple.jpg … */
+/** the tracked photo of an ad: /familia-celebra-cumpleanos-de-la-abuela.jpg … */
 /** the four photos, tracked under static (REQ-075) */
 const AD_PHOTO: Record<AdId, string> = {
-  cumple: "/ad-cumple.jpg",
-  domingo: "/ad-domingo.jpg",
-  sabado: "/ad-sabado.jpg",
-  graduacion: "/ad-graduacion.jpg",
+  cumple: "/familia-celebra-cumpleanos-de-la-abuela.jpg",
+  domingo: "/domingo-en-familia-carne-asada.jpg",
+  sabado: "/papa-ensena-a-su-hijo-a-andar-en-bici.jpg",
+  graduacion: "/abrazo-el-dia-de-la-graduacion.jpg",
 };
 export function adPhoto(id: AdId): string {
   return AD_PHOTO[id];

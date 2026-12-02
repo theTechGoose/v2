@@ -38,10 +38,13 @@ Deno.test("REQ-147 adFromUrl — reads ?ad= off the page's URL", () => {
 });
 
 Deno.test("REQ-147 adPhoto — the tracked file under static, one per ad", () => {
-  assertEquals(adPhoto("cumple"), "/ad-cumple.jpg");
-  assertEquals(adPhoto("domingo"), "/ad-domingo.jpg");
-  assertEquals(adPhoto("sabado"), "/ad-sabado.jpg");
-  assertEquals(adPhoto("graduacion"), "/ad-graduacion.jpg");
+  assertEquals(
+    adPhoto("cumple"),
+    "/familia-celebra-cumpleanos-de-la-abuela.jpg",
+  );
+  assertEquals(adPhoto("domingo"), "/domingo-en-familia-carne-asada.jpg");
+  assertEquals(adPhoto("sabado"), "/papa-ensena-a-su-hijo-a-andar-en-bici.jpg");
+  assertEquals(adPhoto("graduacion"), "/abrazo-el-dia-de-la-graduacion.jpg");
 });
 
 Deno.test("REQ-147 otherAds — the other three, in the list's order", () => {

@@ -57,7 +57,14 @@ describe("REQ-218: every public page names its one canonical URL", () => {
     expect(paths.length).toBeGreaterThan(0);
     for (const p of paths) {
       const route = p === "/" ? "index" : p.slice(1);
-      const src = read(`front-end/routes/${route}.tsx`);
+      let src = read(`front-end/routes/${route}.tsx`);
+      // REQ-1193: the policy pages (LegalPage) and the company pages (CompanyPage) link theirs
+      // from the component the route renders
+      for (const view of ["LegalPage", "CompanyPage"]) {
+        if (new RegExp(`from "\\.\\./components/${view}\\.tsx"`).test(src)) {
+          src = read(`front-end/components/${view}.tsx`);
+        }
+      }
       expect({ page: p, canonical: /rel="canonical"/.test(src) }).toEqual({
         page: p,
         canonical: true,

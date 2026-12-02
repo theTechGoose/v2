@@ -112,7 +112,10 @@ Deno.test("REQ-149: /landing5 is the v5 mock — Spanish first, English on the t
     );
     // the photos: the ad and the four faces
     expect(
-      await loaded(page, "[data-cy='l5-hero'] img[src^='/ad-cumple.jpg']"),
+      await loaded(
+        page,
+        "[data-cy='l5-hero'] img[src^='/familia-celebra-cumpleanos-de-la-abuela.jpg']",
+      ),
       "the ad photo loaded",
     );
     const faces = page.locator("[data-cy='l5-face'] img");
@@ -128,7 +131,10 @@ Deno.test("REQ-149: /landing5 is the v5 mock — Spanish first, English on the t
     );
     for (const who of ["art", "ben", "keren", "sergio"]) {
       expect(
-        await loaded(page, `[data-cy='l5-face'] img[src^='/team-${who}.jpg']`),
+        await loaded(
+          page,
+          `[data-cy='l5-face'] img[src^='/documonster-equipo-${who}.jpg']`,
+        ),
         `${who}'s photo loaded`,
       );
     }

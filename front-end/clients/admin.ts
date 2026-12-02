@@ -9,6 +9,8 @@
  *   POST /admin/stop-impersonating     → { sessionId, user }
  *   GET  /admin/whoami                 → WhoAmI            (any session)
  *
+ *   GET  /lead-draft/report            → LeadDraftReport   (super-admin, REQ-1188)
+ *
  * Every guarded call is enforced server-side; the client gating is cosmetic.
  */
 import { api, type ApiOptions } from "../lib/api.ts";
@@ -41,7 +43,49 @@ export interface WhoAmI {
   impersonator?: AdminUserView | null;
 }
 
+/** REQ-1188 — the landing form's drafts, as the backend's LeadDrafts.report answers */
+export interface LeadDraftReport {
+  days: number;
+  funnel: Record<
+    | "started"
+    | "role"
+    | "trade"
+    | "timing"
+    | "contact"
+    | "name"
+    | "business"
+    | "phone"
+    | "email"
+    | "reachable"
+    | "sent",
+    number
+  >;
+  drafts: {
+    id: string;
+    page: string;
+    lang: string;
+    stop: string;
+    /** the furthest step reached, 1 to 4 */
+    furthest: number;
+    name: string;
+    business: string;
+    phone: string;
+    email: string;
+    role: string;
+    trade: string;
+    timing: string;
+    firstAt: string;
+    lastAt: string;
+    state: "sent" | "told" | "open";
+  }[];
+}
+
 export const adminClient = {
+  /** REQ-1188 — GET /lead-draft/report: how far the landing form's drafts got, and the latest ones */
+  leadDrafts(opts: ApiOptions = {}): Promise<LeadDraftReport> {
+    return api.get<LeadDraftReport>("/lead-draft/report", opts);
+  },
+
   search: (q: string, opts: ApiOptions = {}) =>
     api.get<AdminUserView[]>("/admin/users", { ...opts, query: { q } }),
   grant: (id: string, opts: ApiOptions = {}) =>

@@ -1,5 +1,6 @@
 import { type Lang, tFor } from "../lib/i18n.ts";
 import { LEGAL_LINKS } from "../../shared/legal/terms.ts";
+import { COMPANY_PAGES } from "../../shared/site/company-pages.ts";
 import SiteFooterLive from "../islands/SiteFooterLive.tsx";
 import type { SiteFooterCopy } from "./SiteFooterView.tsx";
 
@@ -12,6 +13,13 @@ export function siteFooterCopy(lang: Lang): SiteFooterCopy {
       id: l.id,
       path: l.path,
       label: tFor(lang, l.labelKey),
+    })),
+    // REQ-1192: /about and /our-clients — the full block only (not the app's, not the documents')
+    companyAria: tFor(lang, "siteFooter.companyAria"),
+    company: COMPANY_PAGES.map((p) => ({
+      id: p.id,
+      path: p.path,
+      label: tFor(lang, `siteFooter.${p.id}`),
     })),
   };
 }

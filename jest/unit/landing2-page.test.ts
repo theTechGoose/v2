@@ -60,7 +60,7 @@ describe("REQ-081 /landing2 is wired to the site's one sources", () => {
     for (const f of SOURCES) expect(exists(f)).toBe(true);
     expect(exists(CSS)).toBe(true);
     // REQ-075: an image a page references is a tracked file — the monster, Art and Ben (REQ-088)
-    for (const img of ["monster-paper.png", "team-art.jpg", "team-ben.jpg"]) {
+    for (const img of ["documonster-monstruo-comiendo-papeleo.png", "documonster-equipo-art.jpg", "documonster-equipo-ben.jpg"]) {
       expect([img, tracked(`front-end/static/${img}`)]).toEqual([img, true]);
       expect(read(PAGE)).toMatch(new RegExp(`/${img.replace(".", "\\.")}`));
     }
@@ -134,7 +134,8 @@ describe("REQ-081 /landing2 is wired to the site's one sources", () => {
         keys.add(`landing2.plan.${p.id}.${part}`);
       }
     }
-    for (const id of ["terms", "refunds", "privacy", "sms"]) {
+    // REQ-1192: and the two company pages' links (about, clients)
+    for (const id of ["terms", "refunds", "privacy", "sms", "about", "clients"]) {
       keys.add(`landing2.footer.${id}`);
     }
     expect(keys.size).toBeGreaterThan(80);
@@ -158,7 +159,13 @@ describe("REQ-081 /landing2 is wired to the site's one sources", () => {
   test("the pixel loads on /landing2 as on the other two websites, and the app shell treats it as Spanish-first", () => {
     expect(isPixelPage("/landing2")).toBe(true);
     expect(isPixelPage("/landing2/")).toBe(true);
-    expect(read("front-end/routes/_app.tsx")).toMatch(/"\/landing2"/);
+    // REQ-1189: the shell reads a landing page from the one rule (shared/landing-pages), no list
+    expect(read("front-end/routes/_app.tsx")).toMatch(
+      /const spanishFirst = isLandingPage\(url\.pathname\)/,
+    );
+    expect(
+      /^\/landing\d*$/.test("/landing2"),
+    ).toBe(true);
   });
 
   test("the signup island sends the code, confirms it against the real verify endpoint and fires the Lead once; the demo island posts the booking", () => {
@@ -199,8 +206,8 @@ describe("REQ-088 the v3 landing reads as the mock", () => {
     expect(es["landing2.team.2.name"]).toBe("Ben");
     expect(en["landing2.team.1.role"]).toBe("Monster Success Specialist");
     const page = read(PAGE);
-    expect(page).toMatch(/team-art\.jpg/);
-    expect(page).toMatch(/team-ben\.jpg/);
+    expect(page).toMatch(/documonster-equipo-art\.jpg/);
+    expect(page).toMatch(/documonster-equipo-ben\.jpg/);
     expect(page).not.toMatch(/team\.\$\{n\}\.photo|\.photo\b/);
   });
 

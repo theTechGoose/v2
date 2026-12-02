@@ -74,6 +74,11 @@ export default define.page<typeof handler>(function Contact(ctx) {
             page; the sitemap lists the bare URL, and so does this. */
         }
         <link rel="canonical" href={absoluteUrl("/contact")} />
+        {/* REQ-1194: the description the page never had */}
+        <meta
+          name="description"
+          content={tFor(lang, "contactPage.metaDescription")}
+        />
         <link rel="stylesheet" href={asset("/verify.css")} />
       </Head>
       <div class="verify-shell">

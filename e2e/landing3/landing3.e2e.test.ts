@@ -15,6 +15,13 @@ import { story, type StoryTools } from "#shots";
 import { LEGAL_LINKS } from "../../shared/legal/terms.ts";
 import { PUBLIC_PLANS } from "../../shared/quote-flow/pricing-plans.ts";
 
+/** REQ-1195 — each ad's photo, by the name that says what it shows (front-end/lib/landing-ads.ts) */
+const AD_PHOTO: Record<string, string> = {
+  cumple: "/familia-celebra-cumpleanos-de-la-abuela.jpg",
+  domingo: "/domingo-en-familia-carne-asada.jpg",
+  sabado: "/papa-ensena-a-su-hijo-a-andar-en-bici.jpg",
+  graduacion: "/abrazo-el-dia-de-la-graduacion.jpg",
+};
 const digits = () => String(Math.floor(Math.random() * 9_000_000) + 1_000_000);
 const DESKTOP = { width: 1280, height: 900 };
 const PHONE = { width: 390, height: 844 };
@@ -197,12 +204,18 @@ Deno.test("REQ-147: /landing3 is the v3 mock top to bottom — Spanish first, En
     await expect.see("Tú sigue en la obra. Y llega a casa a tiempo.");
     // the photos: the ad, the three moments, the four people
     expect(
-      await loaded(page, "[data-cy='l3-ad'] img[src^='/ad-cumple.jpg']"),
+      await loaded(
+        page,
+        "[data-cy='l3-ad'] img[src^='/familia-celebra-cumpleanos-de-la-abuela.jpg']",
+      ),
       "the ad photo loaded",
     );
     for (const who of ["art", "ben", "sergio", "keren"]) {
       expect(
-        await loaded(page, `[data-cy='l3-team'] img[src^='/team-${who}.jpg']`),
+        await loaded(
+          page,
+          `[data-cy='l3-team'] img[src^='/documonster-equipo-${who}.jpg']`,
+        ),
         `${who}'s photo loaded`,
       );
     }
@@ -315,7 +328,7 @@ Deno.test("REQ-147: the page opens on the ad the person tapped — ?ad= swaps th
       );
       expect.eq(
         (await hero.getAttribute("src"))?.split("?")[0],
-        `/ad-${ad}.jpg`,
+        AD_PHOTO[ad], // REQ-1195: the photos' names say what they show
         `the hero photo is ${ad}'s`,
       );
       expect(

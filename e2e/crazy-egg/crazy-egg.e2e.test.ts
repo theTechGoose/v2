@@ -17,9 +17,13 @@ import { story } from "#shots";
 
 const REAL = Boolean(Deno.env.get("DENO_DEPLOY")?.trim());
 const SRC = "//script.crazyegg.com/pages/scripts/0110/3101.js";
-const OTHERS = ["/", "/landing", "/login"];
+/** REQ-1189 — Hans, 2026-11-28: "no matter what page we make … Google and all of it should be on
+ *  there. It's not, there's a problem." Every landing page carries it now, and the public pages. */
+const ALSO = ["/", "/landing", "/landing4", "/contact"];
+/** the app and the sign-in never do */
+const OTHERS = ["/login", "/terms"];
 
-Deno.test("REQ-125: /landing2 carries Crazy Egg's tracking script in its head and it loads; no other page carries it", (t) =>
+Deno.test("REQ-125 / REQ-1189: /landing2 carries Crazy Egg's tracking script in its head and it loads; so does every other landing page and the public pages; the sign-in and the policies do not", (t) =>
   story(t, async ({ page, expect, http }) => {
     const scriptResponses: Array<{ url: string; status: number }> = [];
     const requests: string[] = [];
@@ -114,6 +118,36 @@ Deno.test("REQ-125: /landing2 carries Crazy Egg's tracking script in its head an
         { timeout: 15000 },
       );
     }
+    // REQ-1189 — the other landing pages and the public pages carry the same tag, once
+    for (const path of ALSO) {
+      await page.goto(path);
+      await page.locator("head script[data-google-tag]").first().waitFor({
+        state: "attached",
+        timeout: 15000,
+      });
+      expect.eq(
+        await page.locator("head script[data-crazy-egg]").count(),
+        1,
+        `${path}: one Crazy Egg tag in the head`,
+      );
+      expect.eq(
+        await page.locator("head script[data-crazy-egg]").first()
+          .getAttribute("src"),
+        REAL ? SRC : "/crazy-egg-fake.js",
+        `${path}: the same script as /landing2`,
+      );
+      // and the three others beside it: Tag Manager, the Google tag, the pixel
+      expect.eq(
+        await page.locator("head script[data-gtm]").count() > 0,
+        true,
+        `${path}: Google Tag Manager's snippet is in the head`,
+      );
+      expect.eq(
+        await page.locator("head script[data-meta-pixel-boot]").count() > 0,
+        path !== "/contact",
+        `${path}: the Meta Pixel is on the ad funnel's pages (not on /contact)`,
+      );
+    }
     for (const path of OTHERS) {
       await page.goto(path);
       await page.locator("head script[data-google-tag]").first().waitFor({
@@ -123,7 +157,7 @@ Deno.test("REQ-125: /landing2 carries Crazy Egg's tracking script in its head an
       expect.eq(
         await page.locator("script[data-crazy-egg]").count(),
         0,
-        `${path}: no Crazy Egg tag off /landing2`,
+        `${path}: no Crazy Egg tag on the app's own pages`,
       );
     }
     const res = await http("/crazy-egg-fake.js");

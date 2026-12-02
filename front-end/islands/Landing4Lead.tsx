@@ -5,8 +5,13 @@ import {
   assistOption,
   type AssistQuestionId,
 } from "../../shared/assist-lead/mod.ts";
+import {
+  DRAFT_ID_RE,
+  draftHasContent,
+  newDraftId,
+} from "../../shared/lead-draft/mod.ts";
 import { firePixelEvent, leadEvent } from "../../shared/meta-pixel/pixel.ts";
-import { landingClient } from "../clients/landing.ts";
+import { landingClient, type LeadDraftInput } from "../clients/landing.ts";
 import type { Lang } from "../lib/lang.ts";
 
 /**
@@ -14,13 +19,21 @@ import type { Lang } from "../lib/lang.ts";
  * "3 QUESTIONS BEFORE CONTACT DETAILS TO QUALIFY LEAD" … "Collect name, business name, phone
  * number, and email." — an address on any domain). REQ-1175 — "the Monster Assist demo form needs
  * to be above the fold": it stands in the top of the page, so it is one small card at a time —
- * four steps. The first three are the questions — the person's role, what the business does, when
- * the next quote or invoice is needed — one on view; tapping an option moves on by itself, and
+ * four steps. The first three are the questions — the person's role, what the business does (a row
+ * of trades, REQ-1185: more than six options are smaller buttons that pack into rows), when the
+ * next quote or invoice is needed — one on view; tapping an option moves on by itself, and
  * Continue is there for a keyboard and for an answer already given (it waits for one). The fourth
  * is the name, the business, the cell and the email, every one asked for, and the consent box,
  * ticked when the page opens (REQ-097) and holding the post while unticked. Back goes a step back.
  * It posts `POST /demo-request` as an assist request — no day, no time: the team contacts the
  * person — fires the pixel's Lead once it is in, and shows the brief's thank-you.
+ *
+ * REQ-1188 — Hans, 2026-11-28: "no matter what they put in that, we need to capture that
+ * information whether they hit send or not" … "let's capture on keystroke". What the form holds —
+ * the answers, the four fields, the step on view — is saved as a draft (`POST /lead-draft`) a
+ * moment after each change, and at once when the tab is hidden or closed, so a request that is
+ * never sent still tells the team who started it and where they stopped. The draft has an id of
+ * its own, kept for the tab; the request names it when it is sent, and nothing is saved after.
  *
  * Every step stays in the form (the ones not on view are `hidden`), so going back and forth keeps
  * every entry. The answers are plain radios read off the form when they are needed, never state:
@@ -69,6 +82,23 @@ export interface Landing4LeadLabels {
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** long enough to see the option taken before the next question takes its place */
 const MOVE_ON_MS = 220;
+/** REQ-1188 — a draft is saved this long after the last change: a word, not a letter, per save */
+const DRAFT_SAVE_MS = 700;
+/** the tab's draft id */
+const DRAFT_KEY = "pm:l4-draft";
+
+/** the tab's draft id: the one it already has, else a new one (kept when the tab's storage allows) */
+function tabDraftId(): string {
+  try {
+    const had = sessionStorage.getItem(DRAFT_KEY) ?? "";
+    if (DRAFT_ID_RE.test(had)) return had;
+    const id = newDraftId();
+    sessionStorage.setItem(DRAFT_KEY, id);
+    return id;
+  } catch {
+    return newDraftId();
+  }
+}
 
 function toE164(raw: string): string {
   const digits = raw.replace(/\D/g, "");
@@ -109,6 +139,84 @@ export default function Landing4Lead(
   /** the last thing the person used: a key (the arrows walk a question's options) or a pointer */
   const byKey = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** REQ-1188 — the draft: its id, the save waiting to go, the last one that went, and whether the form was sent */
+  const draftId = useRef("");
+  const draftTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+  const draftSaved = useRef("");
+  const sent = useRef(false);
+  /** what the fields hold now — a save made by a timer or as the tab hides reads the latest */
+  const held = useRef({ step, name, business, phone, email, consent });
+  held.current = { step, name, business, phone, email, consent };
+
+  /** the draft as the form stands, or nothing when nothing was answered or typed */
+  function draftNow(): LeadDraftInput | null {
+    const form = formRef.current;
+    if (!form || !draftId.current) return null;
+    const data = new FormData(form);
+    const answer = (id: AssistQuestionId) =>
+      assistOption(id, data.get(`lead-${id}`)) ?? "";
+    const h = held.current;
+    const draft: LeadDraftInput = {
+      id: draftId.current,
+      step: h.step + 1,
+      role: answer("role"),
+      trade: answer("trade"),
+      timing: answer("timing"),
+      name: h.name.trim(),
+      business: h.business.trim(),
+      phone: h.phone.trim(),
+      email: h.email.trim(),
+      consentBox: h.consent,
+      lang,
+    };
+    return draftHasContent(draft) ? draft : null;
+  }
+
+  /** the draft goes to the server unless it is what went last; never after the form was sent */
+  function saveDraft(leaving = false) {
+    clearTimeout(draftTimer.current);
+    draftTimer.current = undefined;
+    if (sent.current) return;
+    const draft = draftNow();
+    if (!draft) return;
+    const body = JSON.stringify(draft);
+    if (body === draftSaved.current) return;
+    draftSaved.current = body;
+    // a save that fails is nothing the person should hear about: the next change saves again
+    landingClient.saveLeadDraft(draft, leaving ? { keepalive: true } : {})
+      .catch(() => {
+        if (draftSaved.current === body) draftSaved.current = "";
+      });
+  }
+
+  /** a change was made: the draft is saved a moment after the last one */
+  function draftSoon() {
+    if (sent.current) return;
+    clearTimeout(draftTimer.current);
+    draftTimer.current = setTimeout(() => saveDraft(), DRAFT_SAVE_MS);
+  }
+
+  // the tab's draft id, and the save a tab sends as it is hidden or closed
+  useEffect(() => {
+    draftId.current = tabDraftId();
+    const leaving = () => {
+      if (document.visibilityState === "hidden") saveDraft(true);
+    };
+    const gone = () => saveDraft(true);
+    document.addEventListener("visibilitychange", leaving);
+    addEventListener("pagehide", gone);
+    return () => {
+      document.removeEventListener("visibilitychange", leaving);
+      removeEventListener("pagehide", gone);
+      clearTimeout(draftTimer.current);
+    };
+  }, []);
+  // every change of a field, the consent box or the step is a change of the draft
+  useEffect(() => {
+    if (draftId.current) draftSoon();
+  }, [step, name, business, phone, email, consent]);
 
   useEffect(() => {
     if (moved.current) stepRef.current?.focus();
@@ -142,6 +250,7 @@ export default function Landing4Lead(
   /** an option tapped or clicked: on to the next step by itself — never under the arrow keys */
   function picked(i: number) {
     setErr(null);
+    draftSoon(); // REQ-1188 — an answer is a change of the draft (the radios are not state)
     if (byKey.current) return;
     clearTimeout(timer.current);
     timer.current = setTimeout(() => go(i + 1), MOVE_ON_MS);
@@ -164,6 +273,8 @@ export default function Landing4Lead(
       go(questions.findIndex((q) => q.id === read.field));
       return setErr(labels.errAnswers);
     }
+    // REQ-1188 — what the form holds as it is sent, so the draft is whole when it is marked sent
+    saveDraft();
     setBusy(true);
     try {
       const res = await landingClient.requestDemo({
@@ -177,8 +288,18 @@ export default function Landing4Lead(
         ...read.answers,
         lang,
         consent: true,
+        // REQ-1188 — the draft this request was while it was typed
+        ...(draftId.current ? { draft: draftId.current } : {}),
       });
       if (res.ok) {
+        // the request is in: the draft is done with, and a next one from this tab is a new draft
+        sent.current = true;
+        clearTimeout(draftTimer.current);
+        try {
+          sessionStorage.removeItem(DRAFT_KEY);
+        } catch {
+          // no storage: the id lived in this page only
+        }
         // the ad funnel's conversion: one Lead per phone, the id a code request from it would carry
         firePixelEvent(
           leadEvent(e164),
@@ -279,6 +400,7 @@ export default function Landing4Lead(
           hidden={step !== i}
           data-cy="l4-lead-q"
           data-q={q.id}
+          data-many={q.options.length > 6 ? "" : undefined}
         >
           <legend class="l4-q__q">{q.q}</legend>
           <div class="l4-q__opts">
@@ -289,6 +411,7 @@ export default function Landing4Lead(
                   name={`lead-${q.id}`}
                   value={o.id}
                   onClick={() => picked(i)}
+                  onChange={draftSoon}
                 />
                 <span>{o.label}</span>
               </label>

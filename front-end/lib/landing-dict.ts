@@ -203,6 +203,9 @@ export const LANDING_DICT: Record<LandingLang, Record<string, string>> = {
     "cta.errSend": "We couldn’t send the code. Try again.",
     "cta.trustRest": "already on DocuMonster",
     "footer.contact": "Contact",
+    // REQ-1192 — the two company pages (shared/site/company-pages.ts COMPANY_PAGES)
+    "footer.about": "About us",
+    "footer.clients": "Who we serve",
     // REQ-067/076 — the four policy links (shared/legal/terms.ts LEGAL_LINKS)
     "footer.terms": "Terms of Service",
     "footer.refunds": "Refund & Cancellation Policy",
@@ -376,6 +379,9 @@ export const LANDING_DICT: Record<LandingLang, Record<string, string>> = {
     "cta.errSend": "No pudimos enviar el código. Intenta otra vez.",
     "cta.trustRest": "ya en DocuMonster",
     "footer.contact": "Contacto",
+    // REQ-1192 — the two company pages (shared/site/company-pages.ts COMPANY_PAGES)
+    "footer.about": "Sobre nosotros",
+    "footer.clients": "Nuestros clientes",
     // REQ-067/076 — the four policy links (shared/legal/terms.ts LEGAL_LINKS)
     "footer.terms": "Términos de servicio",
     "footer.refunds": "Política de reembolsos y cancelaciones",

@@ -2,6 +2,8 @@ User-agent: *
 Allow: /$
 Allow: /landing
 Allow: /contact
+Allow: /about
+Allow: /our-clients
 Disallow: /q
 Disallow: /c
 Disallow: /i

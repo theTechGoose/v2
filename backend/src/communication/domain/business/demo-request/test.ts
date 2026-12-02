@@ -237,7 +237,7 @@ const assist = {
   lang: "es",
   consent: true,
   role: "owner",
-  trade: "construction",
+  trade: "remodeling",
   timing: "week",
 };
 
@@ -252,15 +252,16 @@ Deno.test("REQ-1172 parseDemoRequest — a Monster Assist demo request is the na
     lang: "es",
     consent: true,
     business: "Pinturas García LLC",
-    qualify: { role: "owner", trade: "construction", timing: "week" },
+    qualify: { role: "owner", trade: "remodeling", timing: "week" },
   });
   // every option the brief lists is an answer
   for (const role of ASSIST_ROLES) assertEquals(parseDemoRequest({ ...assist, role }, NOW).qualify?.role, role);
   for (const trade of ASSIST_TRADES) assertEquals(parseDemoRequest({ ...assist, trade }, NOW).qualify?.trade, trade);
   for (const timing of ASSIST_TIMINGS) assertEquals(parseDemoRequest({ ...assist, timing }, NOW).qualify?.timing, timing);
-  assertEquals([ASSIST_ROLES.length, ASSIST_TRADES.length, ASSIST_TIMINGS.length], [3, 4, 4], "the brief's three, four and four options");
-  // REQ-1183 — the trade question lists the whole field, not the painting campaign's three trades
-  assertEquals([...ASSIST_TRADES], ["construction", "landscaping", "plumbing", "other"]);
+  assertEquals([ASSIST_ROLES.length, ASSIST_TRADES.length, ASSIST_TIMINGS.length], [3, 12, 4], "the brief's three roles and four timings; the trades are a dozen (REQ-1185)");
+  // REQ-1183 — the trade question lists the whole field, not the painting campaign's three trades;
+  // REQ-1185 — one button a trade, in the order Hans named them
+  assertEquals([...ASSIST_TRADES], ["hvac", "plumbing", "electrical", "mechanical", "framing", "painting", "landscaping", "cleaning", "roofing", "flooring", "remodeling", "other"]);
   // a demo and a call are what they were: no business, no answers on them
   assertEquals(parseDemoRequest({ ...demo, business: "X", role: "owner" }, NOW).qualify, undefined);
   assertEquals(parseDemoRequest({ ...demo, business: "X" }, NOW).business, undefined);
@@ -277,7 +278,7 @@ Deno.test("REQ-1172 parseDemoRequest — each of the four details and each of th
   assertEquals(field({ ...assist, role: undefined }), "role");
   assertEquals(field({ ...assist, role: "ceo" }), "role");
   assertEquals(field({ ...assist, trade: "" }), "trade");
-  assertEquals(field({ ...assist, trade: "roofing" }), "trade");
+  assertEquals(field({ ...assist, trade: "carpentry" }), "trade");
   assertEquals(field({ ...assist, timing: undefined }), "timing");
   assertEquals(field({ ...assist, timing: "tomorrow" }), "timing");
   assertEquals(field({ ...assist, day: "2026-10-20" }), "day");
@@ -286,42 +287,44 @@ Deno.test("REQ-1172 parseDemoRequest — each of the four details and each of th
 });
 
 Deno.test("REQ-1172 / REQ-1183 assistLeadFit — the form's fit is an owner or an administrator and a document needed within 30 days; anything else is no, with every reason named; what the business does never counts against it", () => {
-  assertEquals(assistLeadFit({ role: "owner", trade: "construction", timing: "week" }), { fit: true, misses: [] });
+  assertEquals(assistLeadFit({ role: "owner", trade: "remodeling", timing: "week" }), { fit: true, misses: [] });
   assertEquals(assistLeadFit({ role: "admin", trade: "landscaping", timing: "month" }).fit, true);
   assertEquals(assistLeadFit({ role: "admin", trade: "plumbing", timing: "week" }).fit, true);
   // REQ-1183 — "we need to make it generic": a business of another trade is as much a lead as a painter
   assertEquals(assistLeadFit({ role: "owner", trade: "other", timing: "week" }), { fit: true, misses: [] });
-  assertEquals(assistLeadFit({ role: "other", trade: "construction", timing: "week" }).misses, ["not an owner or administrator"]);
-  assertEquals(assistLeadFit({ role: "owner", trade: "construction", timing: "later" }).misses, ["no document needed in the next 30 days"]);
+  assertEquals(assistLeadFit({ role: "other", trade: "remodeling", timing: "week" }).misses, ["not an owner or administrator"]);
+  assertEquals(assistLeadFit({ role: "owner", trade: "remodeling", timing: "later" }).misses, ["no document needed in the next 30 days"]);
   const none = assistLeadFit({ role: "other", trade: "other", timing: "info" });
   assertEquals([none.fit, none.misses], [false, ["not an owner or administrator", "no document needed in the next 30 days"]]);
 });
 
 // REQ-1183 — Raphael, 2026-12-01: "landing 4 is currently for painters etc... we need to make it
-// generic." A page opened before the release still posts the options the question had.
-Deno.test("REQ-1183 parseDemoRequest — an assist request that still carries one of the trade question's old options (painting, remodeling, flooring) is taken and read as construction; anything that never was an option is refused by name", () => {
-  for (const before of ["painting", "remodeling", "flooring"]) {
-    assertEquals(parseDemoRequest({ ...assist, trade: before }, NOW).qualify?.trade, "construction", before);
+// generic." REQ-1185 — Hans, 2026-11-28: "it should probably just have a bunch of trades there …
+// it's just buttons." A page opened before the release still posts the options the question had.
+Deno.test("REQ-1185 parseDemoRequest — every trade is an option by its own name; yesterday's grouped option (construction) from a tab left open is taken and read as remodeling; anything that never was an option is refused by name", () => {
+  for (const trade of ["hvac", "plumbing", "electrical", "mechanical", "framing", "painting", "landscaping", "cleaning", "roofing", "flooring", "remodeling", "other"]) {
+    assertEquals(parseDemoRequest({ ...assist, trade }, NOW).qualify?.trade, trade, trade);
   }
-  assertEquals(field({ ...assist, trade: "roofing" }), "trade");
+  assertEquals(parseDemoRequest({ ...assist, trade: "construction" }, NOW).qualify?.trade, "remodeling");
+  assertEquals(field({ ...assist, trade: "carpentry" }), "trade");
   assertEquals(field({ ...assist, trade: "toString" }), "trade");
   assertEquals(field({ ...assist, trade: "constructor" }), "trade");
-  // the old options are the trade question's only: no other question takes them
-  assertEquals(field({ ...assist, role: "painting" }), "role");
-  assertEquals(field({ ...assist, timing: "painting" }), "timing");
+  // the old option is the trade question's only: no other question takes it
+  assertEquals(field({ ...assist, role: "construction" }), "role");
+  assertEquals(field({ ...assist, timing: "construction" }), "timing");
 });
 
-Deno.test("REQ-1183 demoTeamEmail — the team reads what the business does in the generic options' words, and a business of another service is a fit when the person and the 30 days are", () => {
+Deno.test("REQ-1183 / REQ-1185 demoTeamEmail — the team reads what the business does as the trade's own name, and a business of another service is a fit when the person and the 30 days are", () => {
   const said = (trade: string) => demoTeamEmail(parseDemoRequest({ ...assist, trade }, NOW));
-  assertMatch(said("construction").htmlBody, /What the business does:<\/strong> Construction or remodeling/);
-  assertMatch(said("landscaping").htmlBody, /What the business does:<\/strong> Landscaping or cleaning/);
-  assertMatch(said("plumbing").htmlBody, /What the business does:<\/strong> Plumbing, electrical or HVAC/);
+  assertMatch(said("hvac").htmlBody, /What the business does:<\/strong> HVAC<\/p>/);
+  assertMatch(said("roofing").htmlBody, /What the business does:<\/strong> Roofing<\/p>/);
+  assertMatch(said("landscaping").htmlBody, /What the business does:<\/strong> Landscaping<\/p>/);
   const other = said("other");
-  assertMatch(other.htmlBody, /What the business does:<\/strong> Another service/);
+  assertMatch(other.htmlBody, /What the business does:<\/strong> Other<\/p>/);
   assertEquals(other.subject, "[assist] José García · Pinturas García LLC — form fit: yes");
   assertMatch(other.htmlBody, /Form fit:<\/strong> yes — follow-up confirms it/);
-  // the old page's answer, from a tab left open: the same row
-  assertMatch(said("painting").htmlBody, /What the business does:<\/strong> Construction or remodeling/);
+  // yesterday's page's answer, from a tab left open: the trade that holds it now
+  assertMatch(said("construction").htmlBody, /What the business does:<\/strong> Remodeling<\/p>/);
 });
 
 Deno.test("REQ-1172 demoTeamEmail — an assist request reaches the team with the business, the three answers in English, the form's fit and the page and ad it came from; nothing on it is scheduled", () => {
@@ -335,7 +338,7 @@ Deno.test("REQ-1172 demoTeamEmail — an assist request reaches the team with th
   assertMatch(mail.htmlBody, /Phone:<\/strong> \+15125550199/);
   assertMatch(mail.htmlBody, /Email:<\/strong> jose\.garcia@gmail\.com/);
   assertMatch(mail.htmlBody, /Role in the business:<\/strong> Owner or co-owner/);
-  assertMatch(mail.htmlBody, /What the business does:<\/strong> Construction or remodeling/);
+  assertMatch(mail.htmlBody, /What the business does:<\/strong> Remodeling/);
   assertMatch(mail.htmlBody, /Next quote or invoice:<\/strong> This week/);
   assertMatch(mail.htmlBody, /Form fit:<\/strong> yes — follow-up confirms it/);
   assertMatch(mail.htmlBody, /Consent:<\/strong> yes/);

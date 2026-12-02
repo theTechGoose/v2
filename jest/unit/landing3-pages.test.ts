@@ -42,12 +42,16 @@ const CARD_PLANS = PUBLIC_PLANS.filter((p) => !p.custom);
 const LINE_PLANS = PUBLIC_PLANS.filter((p) => p.custom);
 const AD_IDS = ["cumple", "domingo", "sabado", "graduacion"];
 const IMAGES = [
-  ...AD_IDS.map((a) => `ad-${a}.jpg`),
-  "team-art.jpg",
-  "team-ben.jpg",
-  "team-sergio.jpg",
-  "team-keren.jpg",
-  "monster-paper.png",
+  // REQ-1195: the four ad photos, by the names that say what they show
+  "familia-celebra-cumpleanos-de-la-abuela.jpg",
+  "domingo-en-familia-carne-asada.jpg",
+  "papa-ensena-a-su-hijo-a-andar-en-bici.jpg",
+  "abrazo-el-dia-de-la-graduacion.jpg",
+  "documonster-equipo-art.jpg",
+  "documonster-equipo-ben.jpg",
+  "documonster-equipo-sergio.jpg",
+  "documonster-equipo-keren.jpg",
+  "documonster-monstruo-comiendo-papeleo.png",
 ];
 
 /** every dictionary key a source reads: t("k") is the file's own namespace, t3/t4/t5("k") the named one */
@@ -99,7 +103,8 @@ function families(): Set<string> {
       keys.add(`landing3.plan.${p.id}.${part}`);
     }
   }
-  for (const id of ["terms", "refunds", "privacy", "sms"]) {
+  // REQ-1192: and the two company pages' links (about, clients)
+  for (const id of ["terms", "refunds", "privacy", "sms", "about", "clients"]) {
     keys.add(`landing3.footer.${id}`);
     keys.add(`landing5.footer.${id}`);
   }
@@ -247,7 +252,13 @@ describe("REQ-147 /landing3 is the v3 mock wired to the site's one sources", () 
   test("the pixel loads on /landing3, the app shell treats it as Spanish-first, and the sitemap lists it", () => {
     expect(isPixelPage("/landing3")).toBe(true);
     expect(isPixelPage("/landing3/")).toBe(true);
-    expect(read("front-end/routes/_app.tsx")).toMatch(/"\/landing3"/);
+    // REQ-1189: the shell reads a landing page from the one rule (shared/landing-pages), no list
+    expect(read("front-end/routes/_app.tsx")).toMatch(
+      /const spanishFirst = isLandingPage\(url\.pathname\)/,
+    );
+    expect(
+      /^\/landing\d*$/.test("/landing3"),
+    ).toBe(true);
     expect(read("front-end/static/sitemap.xml")).toContain(
       "<loc>https://documonster.com/landing3</loc>",
     );
@@ -289,11 +300,11 @@ describe("REQ-149 /landing5 is the v5 mock: the simple one", () => {
     expect(src).toMatch(/asset\("\/landing5\.css"\)/);
     for (
       const img of [
-        "team-art.jpg",
-        "team-ben.jpg",
-        "team-keren.jpg",
-        "team-sergio.jpg",
-        "monster-paper.png",
+        "documonster-equipo-art.jpg",
+        "documonster-equipo-ben.jpg",
+        "documonster-equipo-keren.jpg",
+        "documonster-equipo-sergio.jpg",
+        "documonster-monstruo-comiendo-papeleo.png",
       ]
     ) {
       expect(src + read(SECTIONS)).toMatch(new RegExp(img.replace(".", "\\.")));
@@ -336,7 +347,13 @@ describe("REQ-149 /landing5 is the v5 mock: the simple one", () => {
 
   test("the pixel loads on /landing5, the app shell treats it as Spanish-first, and the sitemap lists it", () => {
     expect(isPixelPage("/landing5")).toBe(true);
-    expect(read("front-end/routes/_app.tsx")).toMatch(/"\/landing5"/);
+    // REQ-1189: the shell reads a landing page from the one rule (shared/landing-pages), no list
+    expect(read("front-end/routes/_app.tsx")).toMatch(
+      /const spanishFirst = isLandingPage\(url\.pathname\)/,
+    );
+    expect(
+      /^\/landing\d*$/.test("/landing5"),
+    ).toBe(true);
     expect(read("front-end/static/sitemap.xml")).toContain(
       "<loc>https://documonster.com/landing5</loc>",
     );

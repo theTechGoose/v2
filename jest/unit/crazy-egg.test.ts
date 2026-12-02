@@ -10,6 +10,8 @@
  */
 import * as fs from "fs";
 import * as path from "path";
+import { isLandingPage } from "../../shared/landing-pages/mod";
+import { isPixelPage } from "../../shared/meta-pixel/pixel";
 import {
   crazyEggConfig,
   CRAZY_EGG_SCRIPT,
@@ -25,11 +27,44 @@ describe("REQ-125 the Crazy Egg tracking script on /landing2", () => {
     expect(CRAZY_EGG_SCRIPT).toBe("//script.crazyegg.com/pages/scripts/0110/3101.js");
   });
 
-  it("REQ-125 /landing2 and nothing else — not the front page, /landing, the wizard or the dashboard", () => {
-    expect(isCrazyEggPage("/landing2")).toBe(true);
-    expect(isCrazyEggPage("/landing2/")).toBe(true);
-    for (const p of ["/", "/landing", "/landing2x", "/welcome", "/dashboard", "/login", "/landing2/other"]) {
-      expect(isCrazyEggPage(p)).toBe(false);
+  it("REQ-125 / REQ-1189 /landing2 — and, since Hans's call of 2026-11-28 (\"no matter what page we make … all of it should be on there\"), every landing page, one made later included, and the public pages beside them; never the app, a customer's document or the sign-in", () => {
+    for (
+      const p of [
+        "/landing2",
+        "/landing2/",
+        "/",
+        "/landing",
+        "/landing3",
+        "/landing4",
+        "/landing5",
+        "/landing6",
+        "/landing17",
+        "/contact",
+        "/about",
+        "/our-clients",
+      ]
+    ) {
+      expect([p, isCrazyEggPage(p)]).toEqual([p, true]);
+    }
+    for (
+      const p of [
+        "/landing2x",
+        "/landing2/other",
+        "/landing-dict.js",
+        "/welcome",
+        "/dashboard",
+        "/login",
+        "/verify",
+        "/settings",
+        "/q/abc",
+        "/i/abc",
+        "/terms",
+        "/privacy",
+        "/admin",
+        "/api/me",
+      ]
+    ) {
+      expect([p, isCrazyEggPage(p)]).toEqual([p, false]);
     }
   });
 
@@ -55,5 +90,37 @@ describe("REQ-125 the Crazy Egg tracking script on /landing2", () => {
     expect(comp).toMatch(/<script\s+async/);
     expect(comp).toMatch(/data-crazy-egg=\{CONFIG\.mode\}/);
     expect(comp).toMatch(/type="text\/javascript"/);
+  });
+});
+
+describe("REQ-1189 every landing page carries the trackers — one made later included", () => {
+  it("REQ-1189 a landing page is the front page, /landing, or /landing with a number — nothing else", () => {
+    for (const p of ["/", "/landing", "/landing2", "/landing5", "/landing6", "/landing42", "/landing6/"]) {
+      expect([p, isLandingPage(p)]).toEqual([p, true]);
+    }
+    for (const p of ["/landing6x", "/landing/6", "/landings", "/landing-dict.js", "/contact", "/login", "", "/q/landing6"]) {
+      expect([p, isLandingPage(p)]).toEqual([p, false]);
+    }
+  });
+
+  it("REQ-1189 the Meta Pixel and Crazy Egg load on a landing page nobody has added to a list: /landing6", () => {
+    expect(isPixelPage("/landing6")).toBe(true);
+    expect(isCrazyEggPage("/landing6")).toBe(true);
+    // the pixel's own pages are what they were
+    for (const p of ["/", "/landing", "/landing4", "/verify", "/welcome", "/login", "/settings", "/plan/pick"]) {
+      expect([p, isPixelPage(p)]).toEqual([p, true]);
+    }
+    for (const p of ["/dashboard", "/q/abc", "/contact", "/terms"]) {
+      expect([p, isPixelPage(p)]).toEqual([p, false]);
+    }
+  });
+
+  it("REQ-1189 Google Tag Manager and the Google tag are in the app shell's head for every page, and the shell reads a landing page as Spanish-first from the same rule", () => {
+    const app = read("front-end/routes/_app.tsx");
+    expect(app).toMatch(/<GoogleTagManager \/>/);
+    expect(app).toMatch(/<GoogleTag \/>/);
+    expect(app).toMatch(/<MetaPixel path=\{url\.pathname\} \/>/);
+    expect(app).toMatch(/const spanishFirst = isLandingPage\(url\.pathname\)/);
+    expect(app).not.toMatch(/url\.pathname === "\/landing5"/);
   });
 });

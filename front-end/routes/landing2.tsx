@@ -26,6 +26,7 @@ import {
   SUPPORT_PHONE_HREF,
 } from "../../shared/legal/contact.ts";
 import { LEGAL_LINKS, type LegalDocId } from "../../shared/legal/terms.ts";
+import { COMPANY_PAGES } from "../../shared/site/company-pages.ts";
 
 /**
  * REQ-081 — /landing2, the "conversion-first" website, made real: Spanish first like the other
@@ -80,15 +81,15 @@ const FOOTER_KEY: Record<LegalDocId, string> = {
 };
 
 const EMAIL_HREF = "mailto:hello@documonster.com";
-const MONSTER_IMG = "/monster-paper.png";
+const MONSTER_IMG = "/documonster-monstruo-comiendo-papeleo.png";
 /** the support line as the mock spells it on its buttons */
 const VANITY = "1-855-DocuMon";
 /** the SMS terms the two consent lines link to */
 const SMS_TERMS_PATH = LEGAL_LINKS.find((l) => l.id === "sms")?.path ?? "";
 /** Art and Ben — the two people of the mock, their photos tracked under static (REQ-075) */
 const TEAM = [
-  { n: 1, img: "/team-art.jpg" },
-  { n: 2, img: "/team-ben.jpg" },
+  { n: 1, img: "/documonster-equipo-art.jpg" },
+  { n: 2, img: "/documonster-equipo-ben.jpg" },
 ];
 
 /** how each priced plan's card is dressed — the mock's three columns, by plan id */
@@ -562,6 +563,12 @@ export default define.page(function Landing2(ctx) {
               </div>
             </div>
             <nav class="l2-footer__legal" aria-label={t("footerLegalAria")}>
+              {/* REQ-1192 — the two company pages, from the one list */}
+              {COMPANY_PAGES.map((l) => (
+                <a key={l.id} href={l.path} data-company-link={l.id}>
+                  {t(`footer.${l.id}`)}
+                </a>
+              ))}
               {LEGAL_LINKS.map((l) => (
                 <a
                   key={l.id}

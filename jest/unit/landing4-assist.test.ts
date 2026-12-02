@@ -17,11 +17,20 @@
  * generic." The page is the same page for every trade: the audience line, the description, the
  * sample and the business-name hint name no trade, the question about what the business does
  * lists the whole field, and no answer to it counts against the lead.
+ *
+ * REQ-1184..1187 — Hans, on the recorded call of 2026-11-28 (11:10 to 21:30), going through
+ * documonster.com/landing4; Raphael, 2026-12-01: "apply the changes needed". The audience line is
+ * "for trade and contracting businesses" (REQ-1184); the question about what the business does is
+ * a row of trades — "it's just buttons … HVAC, plumbing, electrical" (REQ-1185); the sample is a
+ * rough message that becomes a real quote — "they type half-ass and it turns it into a
+ * professional thing" (REQ-1186); Monster Assist's button registers like the other two (REQ-1187).
  */
 import * as fs from "fs";
 import * as path from "path";
 import { execSync } from "child_process";
 import { isPixelPage } from "../../shared/meta-pixel/pixel";
+import { isLandingPage } from "../../shared/landing-pages/mod";
+import { L4_SAMPLES } from "../../front-end/lib/landing4-samples";
 import { PUBLIC_PLANS } from "../../shared/quote-flow/pricing-plans";
 import {
   ASSIST_LABELS_EN,
@@ -29,6 +38,7 @@ import {
   ASSIST_ROLES,
   ASSIST_TIMINGS,
   ASSIST_TRADES,
+  ASSIST_TRADES_BEFORE,
   assistAnswersOf,
   assistLeadFit,
   assistOption,
@@ -50,12 +60,14 @@ const LEAD = "front-end/islands/Landing4Lead.tsx";
 const CSS = "front-end/static/landing4.css";
 const SHARED = "shared/assist-lead/mod.ts";
 const CLIENT = "front-end/clients/landing.ts";
-const SOURCES = [PAGE, LEAD, CSS];
+const SAMPLE_ISLAND = "front-end/islands/Landing4Sample.tsx";
+const SAMPLES = "front-end/lib/landing4-samples.ts";
+const SOURCES = [PAGE, LEAD, CSS, SAMPLE_ISLAND];
 const TEAM_PHOTOS = [
-  "team-art.jpg",
-  "team-ben.jpg",
-  "team-sergio.jpg",
-  "team-keren.jpg",
+  "documonster-equipo-art.jpg",
+  "documonster-equipo-ben.jpg",
+  "documonster-equipo-sergio.jpg",
+  "documonster-equipo-keren.jpg",
 ];
 const CARD_PLANS = PUBLIC_PLANS.filter((p) => !p.custom);
 
@@ -91,8 +103,49 @@ function keysRead(): Set<string> {
 
 const own = (dict: Record<string, string>) =>
   Object.keys(dict).filter((k) => k.startsWith("landing4."));
-/** the sample's own figure — a fictional job's $1,800 — is the one amount written in the page's source */
-const SAMPLE = /const SAMPLE_MSG[\s\S]*?\n\};\n/;
+/** REQ-1185 — the trades, in the order Hans named them */
+const TRADES = [
+  "hvac",
+  "plumbing",
+  "electrical",
+  "mechanical",
+  "framing",
+  "painting",
+  "landscaping",
+  "cleaning",
+  "roofing",
+  "flooring",
+  "remodeling",
+  "other",
+];
+const TRADES_ES = [
+  "A/C",
+  "Plomería",
+  "Electricidad",
+  "Mecánica",
+  "Framing",
+  "Pintura",
+  "Jardinería",
+  "Limpieza",
+  "Techos",
+  "Pisos",
+  "Remodelación",
+  "Otro",
+];
+const TRADES_EN = [
+  "HVAC",
+  "Plumbing",
+  "Electrical",
+  "Mechanical",
+  "Framing",
+  "Painting",
+  "Landscaping",
+  "Cleaning",
+  "Roofing",
+  "Flooring",
+  "Remodeling",
+  "Other",
+];
 
 describe("REQ-1171 /landing4 is the Monster Assist page of the November 2026 creative brief", () => {
   test("the route, its island, its stylesheet and the shared options exist; the page rides the l2 design system and no longer loads /landing3's stylesheet", () => {
@@ -114,9 +167,9 @@ describe("REQ-1171 /landing4 is the Monster Assist page of the November 2026 cre
   });
 
   test("the Spanish page says what the brief's ads say, word for word", () => {
-    // REQ-1183: the audience is every trade, no longer the brief's two
+    // REQ-1183: the audience is every trade, no longer the brief's two; REQ-1184: in Hans's words
     expect(es["landing4.tag"]).toBe(
-      "Para contratistas y negocios de servicios",
+      "Para contratistas y negocios de oficios",
     );
     expect(`${es["landing4.h1a"]} ${es["landing4.h1b"]}`).toBe(
       "Ayuda con tus cotizaciones, contratos y facturas.",
@@ -223,7 +276,11 @@ describe("REQ-1171 /landing4 is the Monster Assist page of the November 2026 cre
 
   test("the pixel loads on /landing4, the app shell treats it as Spanish-first, and the sitemap lists it", () => {
     expect(isPixelPage("/landing4")).toBe(true);
-    expect(read("front-end/routes/_app.tsx")).toMatch(/"\/landing4"/);
+    // REQ-1189: the shell asks the one rule what a landing page is, no list of paths
+    expect(isLandingPage("/landing4")).toBe(true);
+    expect(read("front-end/routes/_app.tsx")).toMatch(
+      /const spanishFirst = isLandingPage\(url\.pathname\)/,
+    );
     expect(read("front-end/static/sitemap.xml")).toContain(
       "<loc>https://documonster.com/landing4</loc>",
     );
@@ -238,12 +295,7 @@ describe("REQ-1172 /landing4's demo request asks the brief's three qualifying qu
       "timing",
     ]);
     expect([...ASSIST_ROLES]).toEqual(["owner", "admin", "other"]);
-    expect([...ASSIST_TRADES]).toEqual([
-      "construction",
-      "landscaping",
-      "plumbing",
-      "other",
-    ]);
+    expect([...ASSIST_TRADES]).toEqual(TRADES); // REQ-1185
     expect([...ASSIST_TIMINGS]).toEqual(["week", "month", "later", "info"]);
     const said = (id: string, options: readonly string[]) => [
       es[`landing4.q.${id}`],
@@ -257,10 +309,7 @@ describe("REQ-1172 /landing4's demo request asks the brief's three qualifying qu
     ]);
     expect(said("trade", ASSIST_TRADES)).toEqual([
       "¿A qué se dedica tu negocio?",
-      "Construcción o remodelación",
-      "Jardinería o limpieza",
-      "Plomería, electricidad o A/C",
-      "Otro servicio",
+      ...TRADES_ES,
     ]);
     expect(said("timing", ASSIST_TIMINGS)).toEqual([
       "¿Cuándo necesitas preparar tu próxima cotización o factura?",
@@ -399,7 +448,7 @@ describe("REQ-1175 /landing4: the Monster Assist demo form is above the fold", (
     // the sample moved down beside the steps
     expect(top).not.toMatch(/l4-sample/);
     const how = /data-cy="l4-steps"[\s\S]*?<\/section>/.exec(src)?.[0] ?? "";
-    expect(how).toMatch(/data-cy="l4-sample"/);
+    expect(how).toMatch(/<Landing4Sample\s/); // REQ-1186: the sample is its own island
   });
 
   test("the form is one small card at a time: one question on view, a tapped option moves on, Continuar and Atrás are there, the step line counts the four steps", () => {
@@ -430,9 +479,10 @@ describe("REQ-1176 /landing4: the pricing section is back, and the price is nowh
     expect(src).toMatch(/\.features\.map/);
     expect(src).toMatch(/priceCents/);
     expect(CARD_PLANS.map((p) => p.id)).toEqual(["free", "monster", "assist"]);
-    expect(src).toMatch(SAMPLE);
+    // REQ-1186: the samples' own figures — fictional jobs — live in their own file, nowhere else
+    expect(read(SAMPLES)).toMatch(/\$\s?\d/);
     for (const s of SOURCES.map(read)) {
-      expect(s.replace(SAMPLE, "")).not.toMatch(/\$\s?\d/);
+      expect(s).not.toMatch(/\$\s?\d/);
       for (const p of CARD_PLANS) {
         if (p.priceCents > 0) {
           expect(s).not.toMatch(
@@ -445,12 +495,15 @@ describe("REQ-1176 /landing4: the pricing section is back, and the price is nowh
     }
   });
 
-  test("each card's button does what it says: Monster Free and Monster go to the app's sign-up, Monster Assist to the demo form", () => {
+  test("each card's button does what it says: every one of the three goes to the app's sign-up — Monster Assist too (REQ-1187)", () => {
     const src = read(PAGE);
     const cta = /const PLAN_CTA[\s\S]*?\n\};\n/.exec(src)?.[0] ?? "";
     expect(cta).toMatch(/free: \{ href: "\/login"/);
     expect(cta).toMatch(/monster: \{ href: "\/login"/);
-    expect(cta).toMatch(/assist: \{ href: "#demo"/);
+    expect(cta).toMatch(/assist: \{ href: "\/login"/);
+    expect(cta).not.toMatch(/#demo/);
+    expect(es["landing3.plan.assist.cta"]).toBe("Registrarme");
+    expect(en["landing3.plan.assist.cta"]).toBe("Sign up");
     expect(src).not.toMatch(/documonster\.com\/login/);
     expect(es["landing3.plan.free.cta"]).toBe("Empezar gratis");
     expect(es["landing3.plan.monster.cta"]).toBe("Registrarme");
@@ -483,19 +536,6 @@ describe("REQ-1183 /landing4 is generic: the same page for every trade, not for 
   /** the one place a trade is named: the options of the question that asks what the business does */
   const isTradeOption = (k: string) => k.startsWith("landing4.q.trade.");
 
-  test("the audience line and the description say who the page is for without naming a trade, in both languages", () => {
-    expect(es["landing4.tag"]).toBe(
-      "Para contratistas y negocios de servicios",
-    );
-    expect(en["landing4.tag"]).toBe("For contractors and service businesses");
-    expect(es["landing4.metaDescription"]).toBe(
-      "Cotizaciones, contratos y facturas para contratistas y negocios de servicios. Comparte los detalles de tu trabajo en español y recibe ayuda de nuestro equipo con Monster Assist.",
-    );
-    expect(en["landing4.metaDescription"]).toBe(
-      "Quotes, contracts and invoices for contractors and service businesses. Share your job details in Spanish and get help from our team with Monster Assist.",
-    );
-  });
-
   test("no landing4 string names a trade outside the options of the question that asks for one — the business-name hint included", () => {
     for (const dict of [en, es]) {
       for (const k of own(dict).filter((k) => !isTradeOption(k))) {
@@ -506,68 +546,15 @@ describe("REQ-1183 /landing4 is generic: the same page for every trade, not for 
     expect(en["landing4.businessPh"]).toBe("Servicios García");
   });
 
-  test("the sample is a job of no trade: the message, the quote line it became, and nothing else in the page's source names one", () => {
-    const src = read(PAGE);
-    expect(src).toMatch(
-      /const SAMPLE_MSG =\s*"Trabajo para María López\. Materiales y mano de obra: \$1,800\.";/,
-    );
-    expect(src).toMatch(/line1: "Job for María López",/);
-    expect(src).toMatch(/line2: "Materials & labor",/);
-    // the code, comments aside (they tell where the page came from)
-    const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(
-      /^\s*\/\/.*$/gm,
-      "",
-    );
-    expect(TRADE.exec(code)?.[0] ?? "").toBe("");
-    for (const f of [LEAD, CSS]) {
-      const body = read(f).replace(/\/\*[\s\S]*?\*\//g, "");
-      expect([f, TRADE.exec(body)?.[0] ?? ""]).toEqual([f, ""]);
+  test("the page's own source names no trade: the samples (REQ-1186) are jobs of three different ones, in their own file", () => {
+    for (const f of [PAGE, LEAD, CSS, SAMPLE_ISLAND]) {
+      // the code, comments aside (they tell where the page came from)
+      const code = read(f).replace(/\/\*[\s\S]*?\*\//g, "").replace(
+        /^\s*\/\/.*$/gm,
+        "",
+      );
+      expect([f, TRADE.exec(code)?.[0] ?? ""]).toEqual([f, ""]);
     }
-  });
-
-  test("the question about what the business does lists the whole field — construction or remodeling, landscaping or cleaning, plumbing with electrical and A/C, another service — in both languages and in the team's email", () => {
-    const said = (dict: Record<string, string>) =>
-      ASSIST_TRADES.map((o) => dict[`landing4.q.trade.${o}`]);
-    expect(said(es)).toEqual([
-      "Construcción o remodelación",
-      "Jardinería o limpieza",
-      "Plomería, electricidad o A/C",
-      "Otro servicio",
-    ]);
-    expect(said(en)).toEqual([
-      "Construction or remodeling",
-      "Landscaping or cleaning",
-      "Plumbing, electrical or HVAC",
-      "Another service",
-    ]);
-    expect(ASSIST_TRADES.map((o) => ASSIST_LABELS_EN.trade.options[o]))
-      .toEqual(said(en));
-    // the options the question had before are in neither dictionary any more
-    for (const gone of ["painting", "remodeling", "flooring"]) {
-      expect([gone, `landing4.q.trade.${gone}` in es]).toEqual([gone, false]);
-      expect([gone, `landing4.q.trade.${gone}` in en]).toEqual([gone, false]);
-    }
-  });
-
-  test("a page opened before the release still posts the old options: each is read as construction, and nothing else is let in", () => {
-    for (const before of ["painting", "remodeling", "flooring"]) {
-      expect([before, assistOption("trade", before)]).toEqual([
-        before,
-        "construction",
-      ]);
-    }
-    expect(
-      assistAnswersOf({ role: "owner", trade: " painting ", timing: "week" }),
-    ).toEqual({
-      ok: true,
-      answers: { role: "owner", trade: "construction", timing: "week" },
-    });
-    for (const no of ["roofing", "toString", "constructor", "__proto__", ""]) {
-      expect([no, assistOption("trade", no)]).toEqual([no, undefined]);
-    }
-    // only the trade question has options it used to have
-    expect(assistOption("role", "painting")).toBeUndefined();
-    expect(assistOption("timing", "painting")).toBeUndefined();
   });
 
   test("no answer to it counts against the lead: the fit is the person's role and the 30 days, whatever the business does", () => {
@@ -590,5 +577,277 @@ describe("REQ-1183 /landing4 is generic: the same page for every trade, not for 
       ],
     });
     expect(read(SHARED)).not.toMatch(/a trade outside/);
+  });
+});
+
+describe("REQ-1184 /landing4 says who it is for in Hans's words: for trade and contracting businesses", () => {
+  test("REQ-1184 the audience line and the description, in both languages", () => {
+    expect(en["landing4.tag"]).toBe("For trade and contracting businesses");
+    expect(es["landing4.tag"]).toBe("Para contratistas y negocios de oficios");
+    expect(en["landing4.metaDescription"]).toBe(
+      "Quotes, contracts and invoices for trade and contracting businesses. Share your job details in Spanish and get help from our team with Monster Assist.",
+    );
+    expect(es["landing4.metaDescription"]).toBe(
+      "Cotizaciones, contratos y facturas para contratistas y negocios de oficios. Comparte los detalles de tu trabajo en español y recibe ayuda de nuestro equipo con Monster Assist.",
+    );
+    expect(read(PAGE)).toMatch(/class="l4-pill">\{t4\("tag"\)\}/);
+  });
+});
+
+describe("REQ-1185 /landing4 asks what the business does with a row of trades, as buttons", () => {
+  test("REQ-1185 the twelve options, in the order Hans named them, in both languages and in the team's email", () => {
+    expect([...ASSIST_TRADES]).toEqual(TRADES);
+    expect(ASSIST_TRADES.map((o) => es[`landing4.q.trade.${o}`])).toEqual(
+      TRADES_ES,
+    );
+    expect(ASSIST_TRADES.map((o) => en[`landing4.q.trade.${o}`])).toEqual(
+      TRADES_EN,
+    );
+    expect(ASSIST_TRADES.map((o) => ASSIST_LABELS_EN.trade.options[o]))
+      .toEqual(TRADES_EN);
+    // no option is left over from the four the question had for a day (REQ-1183)
+    for (const dict of [en, es]) {
+      expect(
+        own(dict).filter((k) => k.startsWith("landing4.q.trade.")).sort(),
+      ).toEqual(TRADES.map((o) => `landing4.q.trade.${o}`).sort());
+    }
+  });
+
+  test("REQ-1185 every option is a short word or two — a button, not a sentence", () => {
+    for (const label of [...TRADES_ES, ...TRADES_EN]) {
+      expect([label, label.length <= 12]).toEqual([label, true]);
+    }
+  });
+
+  test("REQ-1185 a page opened before the release still posts yesterday's options: construction is read as remodeling, the three older ones are options again, and nothing else is let in", () => {
+    expect({ ...ASSIST_TRADES_BEFORE }).toEqual({
+      construction: "remodeling",
+    });
+    expect(assistOption("trade", "construction")).toBe("remodeling");
+    for (const still of ["painting", "remodeling", "flooring", "landscaping", "plumbing", "other"]) {
+      expect([still, assistOption("trade", still)]).toEqual([still, still]);
+    }
+    expect(
+      assistAnswersOf({ role: "owner", trade: " construction ", timing: "week" }),
+    ).toEqual({
+      ok: true,
+      answers: { role: "owner", trade: "remodeling", timing: "week" },
+    });
+    for (const no of ["carpentry", "toString", "constructor", "__proto__", ""]) {
+      expect([no, assistOption("trade", no)]).toEqual([no, undefined]);
+    }
+    // only the trade question has options it used to have
+    expect(assistOption("role", "construction")).toBeUndefined();
+    expect(assistOption("timing", "construction")).toBeUndefined();
+  });
+
+  test("REQ-1185 the many options are smaller buttons that pack into rows: the island marks a question with more than six, and the stylesheet tightens only that one", () => {
+    expect(read(LEAD)).toMatch(/data-many=\{q\.options\.length > 6 \? "" : undefined\}/);
+    const css = read(CSS);
+    expect(css).toMatch(/\.l4-q\[data-many\] \.l4-q__opts\s*\{[^}]*gap: 6px/);
+    expect(css).toMatch(
+      /\.l4-q\[data-many\] \.l4-opt span\s*\{[^}]*font-size: 14px[^}]*\}/,
+    );
+    // a button stays a finger's size
+    expect(css).toMatch(
+      /\.l4-q\[data-many\] \.l4-opt span\s*\{[^}]*min-height: 44px[^}]*\}/,
+    );
+  });
+});
+
+describe("REQ-1186 /landing4's sample: a message typed in a hurry becomes a real quote", () => {
+  const money = (v: string) => Number(v.replace(/[$,]/g, ""));
+
+  test("REQ-1186 three samples, jobs of three different trades, each a rough Spanish message and the quote it became", () => {
+    expect(L4_SAMPLES.map((x) => x.id)).toEqual([
+      "painting",
+      "plumbing",
+      "landscaping",
+    ]);
+    for (const x of L4_SAMPLES) {
+      // typed in a hurry: lower case, no accents, no currency sign, the client and the street in it
+      expect([x.id, x.msg]).toEqual([x.id, x.msg.toLowerCase()]);
+      expect([x.id, /[áéíóúñ$]/.test(x.msg)]).toEqual([x.id, false]);
+      const last = x.client.name.split(" ").at(-1)!.toLowerCase();
+      expect(x.msg).toContain(last);
+      expect(x.msg).toContain(
+        x.client.street.split(" ").slice(0, 2).join(" ").toLowerCase(),
+      );
+      // every price in the quote is one the message gave
+      for (const line of x.lines) {
+        expect(x.msg).toContain(String(money(line.amount)));
+      }
+    }
+  });
+
+  test("REQ-1186 the quote is a real one: who it is from, the client with an address, a phone and an email, the job, its lines, the total, the deposit and the balance", () => {
+    for (const x of L4_SAMPLES) {
+      expect(x.number).toMatch(/^Q-\d{3}$/);
+      expect(x.client.name.split(" ").length).toBeGreaterThanOrEqual(2);
+      expect(x.client.street).toMatch(/^\d+ \S+ \S+/);
+      expect(x.client.city).toMatch(/, [A-Z]{2} \d{5}$/);
+      expect(x.job.length).toBeGreaterThan(8);
+      expect(x.lines.length).toBeGreaterThanOrEqual(3);
+      const sum = x.lines.reduce((n, l) => n + money(l.amount), 0);
+      expect([x.id, money(x.total)]).toEqual([x.id, sum]);
+      expect([x.id, money(x.deposit) + money(x.balance)]).toEqual([x.id, sum]);
+    }
+  });
+
+  test("REQ-1186 nobody real is in a sample: the phones are from the range kept for fiction (555-01xx) and the emails end in .example", () => {
+    for (const x of L4_SAMPLES) {
+      expect(x.client.phone).toMatch(/^\(\d{3}\) 555-01\d{2}$/);
+      expect(x.client.email).toMatch(/^[a-z.]+@[a-z]+\.example$/);
+    }
+    expect(new Set(L4_SAMPLES.map((x) => x.client.name)).size).toBe(3);
+  });
+
+  test("REQ-1186 the quote's own words are the real document's (the quoteDoc dictionary), in English — the page words only what is around it", () => {
+    const src = read(PAGE);
+    for (
+      const k of [
+        "docTag",
+        "from",
+        "to",
+        "jobDetails",
+        "tableDescription",
+        "tableAmount",
+        "agreementValue",
+        "milestone.deposit",
+        "milestone.onSigning",
+        "milestone.balance",
+        "milestone.onCompletion",
+        "signHere",
+      ]
+    ) {
+      expect([k, src.includes(`"quoteDoc.${k}"`)]).toEqual([k, true]);
+      expect([k, typeof en[`quoteDoc.${k}`]]).toEqual([k, "string"]);
+    }
+    expect(src).toMatch(/tFor\("en", k\)/);
+    for (const k of ["fromMsg", "toQuote", "sample", "yourBiz", "yourBizHint", "ready", "sampleOf"]) {
+      expect([k, typeof es[`landing4.${k}`], typeof en[`landing4.${k}`]])
+        .toEqual([k, "string", "string"]);
+    }
+  });
+
+  test("REQ-1186 the message is typed and the quote follows, one sample after another — and a person can stop it, pick a sample, or ask for no motion", () => {
+    const src = read(SAMPLE_ISLAND);
+    expect(read(PAGE)).toMatch(/<Landing4Sample\s/);
+    expect(read(PAGE)).toMatch(/samples=\{L4_SAMPLES\}/);
+    expect(src).toMatch(/data-cy="l4-sample"/);
+    expect(src).toMatch(/"l4-sample-msg"/);
+    expect(src).toMatch(/"l4-sample-doc"/);
+    // every sample's message and quote share one cell, so the card never changes height
+    expect(src).toMatch(/data-off=/);
+    expect(read(CSS)).toMatch(/\.l4-sample__stack > \*\s*\{[^}]*grid-area: 1 \/ 1/);
+    expect(src).toMatch(/data-cy="l4-sample-pick"/);
+    // the first sample is whole in the server's HTML: typing starts only in a browser that allows motion
+    expect(src).toMatch(/prefers-reduced-motion: reduce/);
+    expect(src).toMatch(/IntersectionObserver/);
+    expect(src).toMatch(/useState<Phase>\("ready"\)/);
+    // hovering, focusing or picking holds it
+    expect(src).toMatch(/onPointerEnter/);
+    expect(src).toMatch(/onFocusIn/);
+    expect(src).toMatch(/aria-pressed/);
+    expect(read(CSS)).toMatch(
+      /@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*\.l4-sample/,
+    );
+  });
+});
+
+describe("REQ-1188 /landing4's demo request is captured as it is typed, sent or not", () => {
+  const src = read(LEAD);
+
+  test("REQ-1188 the form saves a draft a moment after every change — an answer, a letter in a field, the consent box, the step — and never a letter at a time", () => {
+    expect(src).toMatch(/const DRAFT_SAVE_MS = 700;/);
+    expect(src).toMatch(/landingClient\.saveLeadDraft\(/);
+    // every field's change, the box and the step schedule a save …
+    expect(src).toMatch(
+      /useEffect\(\(\) => \{\s*if \(draftId\.current\) draftSoon\(\);\s*\}, \[step, name, business, phone, email, consent\]\);/,
+    );
+    // … and so does an answer: the radios are not state
+    expect(src).toMatch(/function picked\(i: number\) \{\s*setErr\(null\);\s*draftSoon\(\);/);
+    expect(src).toMatch(/onChange=\{draftSoon\}/);
+    // the same words twice are one save; nothing typed is no save
+    expect(src).toMatch(/if \(body === draftSaved\.current\) return;/);
+    expect(src).toMatch(/return draftHasContent\(draft\) \? draft : null;/);
+  });
+
+  test("REQ-1188 a tab that is hidden or closed sends what it holds at once, on a request that outlives the page", () => {
+    expect(src).toMatch(/document\.addEventListener\("visibilitychange", leaving\)/);
+    expect(src).toMatch(/addEventListener\("pagehide", gone\)/);
+    expect(src).toMatch(/document\.visibilityState === "hidden"\) saveDraft\(true\)/);
+    expect(src).toMatch(/leaving \? \{ keepalive: true \} : \{\}/);
+    expect(read("front-end/lib/api.ts")).toMatch(
+      /\.\.\.\(opts\.keepalive \? \{ keepalive: true \} : \{\}\)/,
+    );
+  });
+
+  test("REQ-1188 the draft has an id of its own, kept for the tab; the request names it when it is sent, and nothing is saved after", () => {
+    expect(src).toMatch(/const DRAFT_KEY = "pm:l4-draft";/);
+    expect(src).toMatch(/sessionStorage\.getItem\(DRAFT_KEY\)/);
+    expect(src).toMatch(/DRAFT_ID_RE\.test\(had\)/);
+    expect(src).toMatch(/newDraftId\(\)/);
+    expect(src).toMatch(/\.\.\.\(draftId\.current \? \{ draft: draftId\.current \} : \{\}\)/);
+    expect(src).toMatch(/sent\.current = true;/);
+    expect(src).toMatch(/if \(sent\.current\) return;/);
+    expect(src).toMatch(/sessionStorage\.removeItem\(DRAFT_KEY\)/);
+    const client = read(CLIENT);
+    expect(client).toMatch(/saveLeadDraft\(/);
+    expect(client).toMatch(/"\/lead-draft",\s*withLeadOrigin\(input\)/);
+    expect(client).toMatch(/draft\?: string;/);
+  });
+
+  test("REQ-1188 a failed save is nothing the person hears about: no error is shown, and the next change saves again", () => {
+    const save = /function saveDraft[\s\S]*?\n  \}\n/.exec(src)?.[0] ?? "";
+    expect(save).toMatch(/\.catch\(\(\) => \{/);
+    expect(save).not.toMatch(/setErr\(/);
+    expect(save).toMatch(/draftSaved\.current = "";/);
+  });
+
+  test("REQ-1188 the admin page shows where people stop — the super admin's card, read from the report, in both languages", () => {
+    const route = read("front-end/routes/admin/index.tsx");
+    expect(route).toMatch(/user\?\.superAdmin === true \? <LeadDraftsCard \/> : null/);
+    const card = read("front-end/islands/LeadDraftsCard.tsx");
+    expect(card).toMatch(/adminClient\.leadDrafts\(\)/);
+    expect(card).toMatch(/if \(!report\) return null;/);
+    expect(card).toMatch(/: stopOf\(d\)\}/);
+    expect(card).toMatch(/min-width:760px/); // a phone scrolls the list sideways; nothing is crushed
+    expect(read("front-end/clients/admin.ts")).toMatch(/"\/lead-draft\/report"/);
+    const keys = [
+      "title",
+      "sub",
+      "empty",
+      "latest",
+      "col.when",
+      "col.who",
+      "col.reach",
+      "col.stop",
+      "col.page",
+      "state.sent",
+      "state.told",
+      ...["started", "role", "trade", "timing", "contact", "name", "business", "phone", "email", "sent"].map((k) => `step.${k}`),
+      // where a draft stopped, worded in the page's language from the step and the fields
+      ...["q1", "q2", "q3", "contact", "all", "none", "filled", "empty"].map((k) => `stop.${k}`),
+      ...["name", "business", "phone", "email"].map((k) => `field.${k}`),
+    ];
+    for (const k of keys) {
+      expect([k, typeof en[`adminDrafts.${k}`], typeof es[`adminDrafts.${k}`]])
+        .toEqual([k, "string", "string"]);
+    }
+    for (const dict of [en, es]) {
+      expect(
+        Object.keys(dict).filter((k) => k.startsWith("adminDrafts.")).sort(),
+      ).toEqual(keys.map((k) => `adminDrafts.${k}`).sort());
+    }
+  });
+
+  test("REQ-1188 the privacy policy says it, in English and in Spanish: what is entered into a form is collected as it is entered, before the form is submitted", () => {
+    expect(read("shared/legal/terms.ts")).toMatch(
+      /interactions with the Services, including information you enter into a form on our websites as you enter it, before the form is submitted\./,
+    );
+    expect(read("shared/legal/terms.es.ts")).toMatch(
+      /las interacciones con los Servicios, incluida la información que usted escribe en un formulario de nuestros sitios web a medida que la escribe, antes de enviar el formulario\./,
+    );
   });
 });
