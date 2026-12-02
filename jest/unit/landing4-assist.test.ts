@@ -52,10 +52,10 @@ const SHARED = "shared/assist-lead/mod.ts";
 const CLIENT = "front-end/clients/landing.ts";
 const SOURCES = [PAGE, LEAD, CSS];
 const TEAM_PHOTOS = [
-  "team-art.jpg",
-  "team-ben.jpg",
-  "team-sergio.jpg",
-  "team-keren.jpg",
+  "documonster-equipo-art.jpg",
+  "documonster-equipo-ben.jpg",
+  "documonster-equipo-sergio.jpg",
+  "documonster-equipo-keren.jpg",
 ];
 const CARD_PLANS = PUBLIC_PLANS.filter((p) => !p.custom);
 

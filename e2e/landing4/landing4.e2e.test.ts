@@ -24,6 +24,13 @@
 import { story, type StoryTools } from "#shots";
 import { PUBLIC_PLANS } from "../../shared/quote-flow/pricing-plans.ts";
 
+/** the four ad photos (REQ-1195 names) — none is on this page */
+const AD_PHOTOS = [
+  "familia-celebra-cumpleanos-de-la-abuela",
+  "domingo-en-familia-carne-asada",
+  "papa-ensena-a-su-hijo-a-andar-en-bici",
+  "abrazo-el-dia-de-la-graduacion",
+].map((n) => `img[src*='/${n}.jpg']`).join(", ");
 const digits = () => String(Math.floor(Math.random() * 9_000_000) + 1_000_000);
 const DESKTOP = { width: 1280, height: 900 };
 const LAPTOP = { width: 1280, height: 720 };
@@ -242,7 +249,7 @@ Deno.test("REQ-1171: /landing4 is the Monster Assist page of the November 2026 b
     }
     for (const line of GONE_ES) await expect.notSee(line);
     expect.eq(
-      await count(page, "img[src*='/ad-']"),
+      await count(page, AD_PHOTOS),
       0,
       "no ad photo anywhere on the page",
     );
@@ -251,7 +258,7 @@ Deno.test("REQ-1171: /landing4 is the Monster Assist page of the November 2026 b
     ) => imgs.map((i) => new URL(i.src).pathname));
     expect.eq(
       photos.join(","),
-      "/team-art.jpg,/team-ben.jpg,/team-sergio.jpg,/team-keren.jpg",
+      "/documonster-equipo-art.jpg,/documonster-equipo-ben.jpg,/documonster-equipo-sergio.jpg,/documonster-equipo-keren.jpg",
       "the only photos are the four team members'",
     );
     expect.eq(
@@ -351,7 +358,7 @@ Deno.test("REQ-1171: /landing4 is the Monster Assist page of the November 2026 b
     // the ad on the URL picks no photo; the toggle keeps it (the lead's origin, REQ-211)
     await page.goto("/landing4?ad=video1");
     await expect.see("Ayuda con tus cotizaciones,");
-    expect.eq(await count(page, "img[src*='/ad-']"), 0, "?ad= picks no photo");
+    expect.eq(await count(page, AD_PHOTOS), 0, "?ad= picks no photo");
     await page.locator("[data-cy='l4-lang']").click();
     await page.waitForURL((u: URL) => u.searchParams.get("lang") === "en");
     expect.eq(

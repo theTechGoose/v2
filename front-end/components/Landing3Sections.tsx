@@ -42,7 +42,7 @@ export interface L3Ctx {
 
 const EMAIL = "hello@documonster.com";
 const EMAIL_HREF = `mailto:${EMAIL}`;
-export const MONSTER_IMG = "/monster-paper.png";
+export const MONSTER_IMG = "/documonster-monstruo-comiendo-papeleo.png";
 /** the support line as the mock spells it on its buttons */
 export const VANITY = "1-855-DocuMon";
 /** the SMS terms the consent lines link to */
@@ -50,10 +50,10 @@ export const SMS_TERMS_PATH = LEGAL_LINKS.find((l) => l.id === "sms")?.path ??
   "";
 /** Art, Ben, Sergio and Keren — the mock's order, their photos tracked under static (REQ-075) */
 const TEAM = [
-  { n: 1, img: "/team-art.jpg" },
-  { n: 2, img: "/team-ben.jpg" },
-  { n: 3, img: "/team-sergio.jpg" },
-  { n: 4, img: "/team-keren.jpg" },
+  { n: 1, img: "/documonster-equipo-art.jpg" },
+  { n: 2, img: "/documonster-equipo-ben.jpg" },
+  { n: 3, img: "/documonster-equipo-sergio.jpg" },
+  { n: 4, img: "/documonster-equipo-keren.jpg" },
 ];
 const FOOTER_KEY: Record<LegalDocId, string> = {
   terms: "footer.terms",

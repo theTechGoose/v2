@@ -79,10 +79,10 @@ const SAMPLE_DOC = {
 
 /** Art, Ben, Sergio and Keren — their photos tracked under static (REQ-075) */
 const TEAM = [
-  { n: 1, img: "/team-art.jpg" },
-  { n: 2, img: "/team-ben.jpg" },
-  { n: 3, img: "/team-sergio.jpg" },
-  { n: 4, img: "/team-keren.jpg" },
+  { n: 1, img: "/documonster-equipo-art.jpg" },
+  { n: 2, img: "/documonster-equipo-ben.jpg" },
+  { n: 3, img: "/documonster-equipo-sergio.jpg" },
+  { n: 4, img: "/documonster-equipo-keren.jpg" },
 ];
 
 /** the pricing section's cards and line: the one plan list (REQ-1176) */
@@ -409,7 +409,7 @@ export default define.page(function Landing4(ctx) {
                     <img
                       class="l4-member__photo"
                       src={m.img}
-                      alt=""
+                      alt={t3(`team.${m.n}.name`)}
                       width="72"
                       height="72"
                       loading="lazy"

@@ -270,16 +270,16 @@ Deno.test("REQ-088: /landing2 is the v3 mock top to bottom — Spanish first, En
     await expect.see("Deja el Papeleo al Monstruo. Tú sigue en la obra.");
     // the monster, the signed quote card of the hero, Art and Ben
     expect(
-      await loaded(page, "[data-cy='l2-hero'] img[src^='/monster-paper.png']"),
+      await loaded(page, "[data-cy='l2-hero'] img[src^='/documonster-monstruo-comiendo-papeleo.png']"),
       "the monster image loaded",
     );
     await expect.see("Quote #PM-2641 · $10,990");
     expect(
-      await loaded(page, "[data-cy='l2-team'] img[src^='/team-art.jpg']"),
+      await loaded(page, "[data-cy='l2-team'] img[src^='/documonster-equipo-art.jpg']"),
       "Art's photo loaded",
     );
     expect(
-      await loaded(page, "[data-cy='l2-team'] img[src^='/team-ben.jpg']"),
+      await loaded(page, "[data-cy='l2-team'] img[src^='/documonster-equipo-ben.jpg']"),
       "Ben's photo loaded",
     );
     await expect.see("Monster Success Specialist");

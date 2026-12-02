@@ -60,7 +60,7 @@ describe("REQ-081 /landing2 is wired to the site's one sources", () => {
     for (const f of SOURCES) expect(exists(f)).toBe(true);
     expect(exists(CSS)).toBe(true);
     // REQ-075: an image a page references is a tracked file — the monster, Art and Ben (REQ-088)
-    for (const img of ["monster-paper.png", "team-art.jpg", "team-ben.jpg"]) {
+    for (const img of ["documonster-monstruo-comiendo-papeleo.png", "documonster-equipo-art.jpg", "documonster-equipo-ben.jpg"]) {
       expect([img, tracked(`front-end/static/${img}`)]).toEqual([img, true]);
       expect(read(PAGE)).toMatch(new RegExp(`/${img.replace(".", "\\.")}`));
     }
@@ -199,8 +199,8 @@ describe("REQ-088 the v3 landing reads as the mock", () => {
     expect(es["landing2.team.2.name"]).toBe("Ben");
     expect(en["landing2.team.1.role"]).toBe("Monster Success Specialist");
     const page = read(PAGE);
-    expect(page).toMatch(/team-art\.jpg/);
-    expect(page).toMatch(/team-ben\.jpg/);
+    expect(page).toMatch(/documonster-equipo-art\.jpg/);
+    expect(page).toMatch(/documonster-equipo-ben\.jpg/);
     expect(page).not.toMatch(/team\.\$\{n\}\.photo|\.photo\b/);
   });
 

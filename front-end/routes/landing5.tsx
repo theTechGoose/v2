@@ -45,10 +45,10 @@ const EMAIL = "hello@documonster.com";
 const EMAIL_HREF = `mailto:${EMAIL}`;
 /** Art, Ben, Keren, Sergio — the mock's order */
 const FACES = [
-  { n: 1, img: "/team-art.jpg" },
-  { n: 2, img: "/team-ben.jpg" },
-  { n: 3, img: "/team-keren.jpg" },
-  { n: 4, img: "/team-sergio.jpg" },
+  { n: 1, img: "/documonster-equipo-art.jpg" },
+  { n: 2, img: "/documonster-equipo-ben.jpg" },
+  { n: 3, img: "/documonster-equipo-keren.jpg" },
+  { n: 4, img: "/documonster-equipo-sergio.jpg" },
 ];
 const FOOTER_KEY: Record<LegalDocId, string> = {
   terms: "footer.terms",
