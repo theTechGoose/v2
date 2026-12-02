@@ -12,6 +12,11 @@
  * before the contact details. /landing4 is that page: the value proposition with the demo request
  * beside it, how it works, the site's pricing section, the team — and nothing that sells a
  * feeling. These pin the wiring; the stories (e2e/landing4) drive and measure the page.
+ *
+ * REQ-1183 — Raphael, 2026-12-01: "landing 4 is currently for painters etc... we need to make it
+ * generic." The page is the same page for every trade: the audience line, the description, the
+ * sample and the business-name hint name no trade, the question about what the business does
+ * lists the whole field, and no answer to it counts against the lead.
  */
 import * as fs from "fs";
 import * as path from "path";
@@ -19,10 +24,14 @@ import { execSync } from "child_process";
 import { isPixelPage } from "../../shared/meta-pixel/pixel";
 import { PUBLIC_PLANS } from "../../shared/quote-flow/pricing-plans";
 import {
+  ASSIST_LABELS_EN,
   ASSIST_QUESTIONS,
   ASSIST_ROLES,
   ASSIST_TIMINGS,
   ASSIST_TRADES,
+  assistAnswersOf,
+  assistLeadFit,
+  assistOption,
 } from "../../shared/assist-lead/mod";
 
 const ROOT = path.resolve(__dirname, "../..");
@@ -105,7 +114,10 @@ describe("REQ-1171 /landing4 is the Monster Assist page of the November 2026 cre
   });
 
   test("the Spanish page says what the brief's ads say, word for word", () => {
-    expect(es["landing4.tag"]).toBe("Para negocios de pintura y remodelación");
+    // REQ-1183: the audience is every trade, no longer the brief's two
+    expect(es["landing4.tag"]).toBe(
+      "Para contratistas y negocios de servicios",
+    );
     expect(`${es["landing4.h1a"]} ${es["landing4.h1b"]}`).toBe(
       "Ayuda con tus cotizaciones, contratos y facturas.",
     );
@@ -219,7 +231,7 @@ describe("REQ-1171 /landing4 is the Monster Assist page of the November 2026 cre
 });
 
 describe("REQ-1172 /landing4's demo request asks the brief's three qualifying questions before the contact details", () => {
-  test("the three questions and their options are the brief's, word for word, in the brief's order", () => {
+  test("the three questions are the brief's, word for word, in the brief's order; the role's and the timing's options are the brief's, the trade's are the whole field (REQ-1183)", () => {
     expect(ASSIST_QUESTIONS.map((q) => q.id)).toEqual([
       "role",
       "trade",
@@ -227,9 +239,9 @@ describe("REQ-1172 /landing4's demo request asks the brief's three qualifying qu
     ]);
     expect([...ASSIST_ROLES]).toEqual(["owner", "admin", "other"]);
     expect([...ASSIST_TRADES]).toEqual([
-      "painting",
-      "remodeling",
-      "flooring",
+      "construction",
+      "landscaping",
+      "plumbing",
       "other",
     ]);
     expect([...ASSIST_TIMINGS]).toEqual(["week", "month", "later", "info"]);
@@ -245,9 +257,9 @@ describe("REQ-1172 /landing4's demo request asks the brief's three qualifying qu
     ]);
     expect(said("trade", ASSIST_TRADES)).toEqual([
       "¿A qué se dedica tu negocio?",
-      "Pintura o drywall",
-      "Remodelación",
-      "Instalación de pisos o azulejos",
+      "Construcción o remodelación",
+      "Jardinería o limpieza",
+      "Plomería, electricidad o A/C",
       "Otro servicio",
     ]);
     expect(said("timing", ASSIST_TIMINGS)).toEqual([
@@ -461,5 +473,122 @@ describe("REQ-1176 /landing4: the pricing section is back, and the price is nowh
     // the one place a price is computed is inside the pricing section
     const outside = src.replace(/data-cy="l4-plans"[\s\S]*?<\/section>/, "");
     expect(outside).not.toMatch(/priceCents/);
+  });
+});
+
+describe("REQ-1183 /landing4 is generic: the same page for every trade, not for painting and remodeling businesses", () => {
+  /** what names one trade — the words the page carried while it was the painting campaign's */
+  const TRADE =
+    /pintur|pintar|pintor|paint|drywall|remodel|\bpisos?\b|azulejo|flooring|\btile|habitaci|\brooms?\b/i;
+  /** the one place a trade is named: the options of the question that asks what the business does */
+  const isTradeOption = (k: string) => k.startsWith("landing4.q.trade.");
+
+  test("the audience line and the description say who the page is for without naming a trade, in both languages", () => {
+    expect(es["landing4.tag"]).toBe(
+      "Para contratistas y negocios de servicios",
+    );
+    expect(en["landing4.tag"]).toBe("For contractors and service businesses");
+    expect(es["landing4.metaDescription"]).toBe(
+      "Cotizaciones, contratos y facturas para contratistas y negocios de servicios. Comparte los detalles de tu trabajo en español y recibe ayuda de nuestro equipo con Monster Assist.",
+    );
+    expect(en["landing4.metaDescription"]).toBe(
+      "Quotes, contracts and invoices for contractors and service businesses. Share your job details in Spanish and get help from our team with Monster Assist.",
+    );
+  });
+
+  test("no landing4 string names a trade outside the options of the question that asks for one — the business-name hint included", () => {
+    for (const dict of [en, es]) {
+      for (const k of own(dict).filter((k) => !isTradeOption(k))) {
+        expect([k, TRADE.test(dict[k])]).toEqual([k, false]);
+      }
+    }
+    expect(es["landing4.businessPh"]).toBe("Servicios García");
+    expect(en["landing4.businessPh"]).toBe("Servicios García");
+  });
+
+  test("the sample is a job of no trade: the message, the quote line it became, and nothing else in the page's source names one", () => {
+    const src = read(PAGE);
+    expect(src).toMatch(
+      /const SAMPLE_MSG =\s*"Trabajo para María López\. Materiales y mano de obra: \$1,800\.";/,
+    );
+    expect(src).toMatch(/line1: "Job for María López",/);
+    expect(src).toMatch(/line2: "Materials & labor",/);
+    // the code, comments aside (they tell where the page came from)
+    const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(
+      /^\s*\/\/.*$/gm,
+      "",
+    );
+    expect(TRADE.exec(code)?.[0] ?? "").toBe("");
+    for (const f of [LEAD, CSS]) {
+      const body = read(f).replace(/\/\*[\s\S]*?\*\//g, "");
+      expect([f, TRADE.exec(body)?.[0] ?? ""]).toEqual([f, ""]);
+    }
+  });
+
+  test("the question about what the business does lists the whole field — construction or remodeling, landscaping or cleaning, plumbing with electrical and A/C, another service — in both languages and in the team's email", () => {
+    const said = (dict: Record<string, string>) =>
+      ASSIST_TRADES.map((o) => dict[`landing4.q.trade.${o}`]);
+    expect(said(es)).toEqual([
+      "Construcción o remodelación",
+      "Jardinería o limpieza",
+      "Plomería, electricidad o A/C",
+      "Otro servicio",
+    ]);
+    expect(said(en)).toEqual([
+      "Construction or remodeling",
+      "Landscaping or cleaning",
+      "Plumbing, electrical or HVAC",
+      "Another service",
+    ]);
+    expect(ASSIST_TRADES.map((o) => ASSIST_LABELS_EN.trade.options[o]))
+      .toEqual(said(en));
+    // the options the question had before are in neither dictionary any more
+    for (const gone of ["painting", "remodeling", "flooring"]) {
+      expect([gone, `landing4.q.trade.${gone}` in es]).toEqual([gone, false]);
+      expect([gone, `landing4.q.trade.${gone}` in en]).toEqual([gone, false]);
+    }
+  });
+
+  test("a page opened before the release still posts the old options: each is read as construction, and nothing else is let in", () => {
+    for (const before of ["painting", "remodeling", "flooring"]) {
+      expect([before, assistOption("trade", before)]).toEqual([
+        before,
+        "construction",
+      ]);
+    }
+    expect(
+      assistAnswersOf({ role: "owner", trade: " painting ", timing: "week" }),
+    ).toEqual({
+      ok: true,
+      answers: { role: "owner", trade: "construction", timing: "week" },
+    });
+    for (const no of ["roofing", "toString", "constructor", "__proto__", ""]) {
+      expect([no, assistOption("trade", no)]).toEqual([no, undefined]);
+    }
+    // only the trade question has options it used to have
+    expect(assistOption("role", "painting")).toBeUndefined();
+    expect(assistOption("timing", "painting")).toBeUndefined();
+  });
+
+  test("no answer to it counts against the lead: the fit is the person's role and the 30 days, whatever the business does", () => {
+    for (const trade of ASSIST_TRADES) {
+      expect([
+        trade,
+        assistLeadFit({ role: "owner", trade, timing: "week" }),
+      ]).toEqual([trade, { fit: true, misses: [] }]);
+    }
+    const none = assistLeadFit({
+      role: "other",
+      trade: "other",
+      timing: "info",
+    });
+    expect(none).toEqual({
+      fit: false,
+      misses: [
+        "not an owner or administrator",
+        "no document needed in the next 30 days",
+      ],
+    });
+    expect(read(SHARED)).not.toMatch(/a trade outside/);
   });
 });
