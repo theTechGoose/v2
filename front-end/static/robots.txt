@@ -11,6 +11,7 @@ Disallow: /co
 # Auth funnel, not marketing content: nothing to index, and /login was
 # simultaneously listed in sitemap.xml and left crawlable.
 Disallow: /login
+Disallow: /signup
 Disallow: /verify
 Disallow: /dashboard
 Disallow: /assistant

@@ -16,6 +16,11 @@ import {
  * LoginForm — the clean, login-branded phone entry used by /login
  * (roadmap p.13). Reuses the exact same OTP flow as the landing contact
  * form: send a code, then hand off to /verify for the 6-digit step.
+ *
+ * REQ-1200 — `mode="signup"` is the same form on /signup (the pricing buttons' page): the first
+ * code a number verifies makes its account (VerifyOtp finds or creates the user), so signing up is
+ * this very flow; only the helper line and the hand-off's origin differ (/verify's Edit link
+ * returns to /signup).
  */
 
 function toE164(raw: string): string {
@@ -25,7 +30,9 @@ function toE164(raw: string): string {
   return "+" + digits;
 }
 
-export default function LoginForm() {
+export default function LoginForm(
+  { mode }: { mode?: "signup" } = {},
+) {
   const [phone, setPhone] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -60,9 +67,10 @@ export default function LoginForm() {
         language: lang,
       });
       stashDevCode(e164, sent.devCode); // REQ-082 — /verify shows it on the fakes
-      globalThis.location.href = `/verify?phone=${
-        encodeURIComponent(e164)
-      }&lang=${lang}&from=login`; // REQ-351: /verify's Edit returns here
+      // REQ-351: /verify's Edit returns to the page the code was sent from
+      globalThis.location.href = mode === "signup"
+        ? `/verify?phone=${encodeURIComponent(e164)}&lang=${lang}&from=signup`
+        : `/verify?phone=${encodeURIComponent(e164)}&lang=${lang}&from=login`;
     } catch (error) {
       const msg = error instanceof ApiError
         ? `${error.status}`
@@ -112,7 +120,7 @@ export default function LoginForm() {
         {submitting ? "…" : t("loginForm.submit")}
       </button>
       <p style="color:var(--fg-muted,#6b7560);font-size:13px;margin:2px 0 0;text-align:center">
-        {t("loginForm.helper")}
+        {mode === "signup" ? t("signupForm.helper") : t("loginForm.helper")}
       </p>
     </form>
   );

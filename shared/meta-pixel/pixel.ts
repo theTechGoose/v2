@@ -66,6 +66,7 @@ const PIXEL_PAGES = new Set([
   "/verify",
   "/welcome",
   "/login",
+  "/signup", // REQ-1200 — the pricing buttons' sign-up page
   "/settings",
 ]);
 const PIXEL_PREFIXES = ["/plan/", "/pay/"];

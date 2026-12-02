@@ -87,7 +87,8 @@ function watchPosts(page: StoryTools["page"], path: string) {
  * ends the turns and leaves that sample whole (the button answers once the island has hydrated).
  */
 async function holdFirstSample(page: StoryTools["page"]): Promise<void> {
-  const first = page.locator("[data-cy='l4-sample-pick']").first();
+  // REQ-1201: the numbered buttons are the named steps
+  const first = page.locator("[data-cy='l4-sample-step']").first();
   const card = page.locator("[data-cy='l4-sample']");
   for (let i = 0; i < 20; i++) {
     await first.click({ timeout: 2_000 }).catch(() => {});
@@ -205,8 +206,9 @@ Deno.test("REQ-1171: /landing4 is the Monster Assist page of the November 2026 b
     await expect.see("Atención por teléfono, texto y correo.");
     await expect.see("Conoce cómo funciona →");
     await expect.see("Solicita una demostración de Monster Assist");
+    // REQ-1197: a real person from the team shows it (desktop: the line under the heading)
     await expect.see(
-      "Cuéntanos sobre tu negocio y te mostramos cómo funciona.",
+      "Cuéntanos sobre tu negocio y una persona real de nuestro equipo te muestra cómo funciona.",
     );
     await expect.see("Comparte los detalles");
     await expect.see("Cuéntanos sobre el trabajo en español.");
@@ -298,8 +300,9 @@ Deno.test("REQ-1171: /landing4 is the Monster Assist page of the November 2026 b
     const photos = await page.locator("main img").evaluateAll((
       imgs: HTMLImageElement[],
     ) => imgs.map((i) => new URL(i.src).pathname));
+    // REQ-1198: the four faces are in the demo card too — still the same four people, nobody else
     expect.eq(
-      photos.join(","),
+      [...new Set(photos)].join(","),
       "/documonster-equipo-art.jpg,/documonster-equipo-ben.jpg,/documonster-equipo-sergio.jpg,/documonster-equipo-keren.jpg",
       "the only photos are the four team members'",
     );
@@ -341,14 +344,14 @@ Deno.test("REQ-1171: /landing4 is the Monster Assist page of the November 2026 b
       await page.locator(
         "[data-cy='l4-plan'][data-plan='free'] [data-cy='l4-plan-cta']",
       ).getAttribute("href"),
-      "/login",
+      "/signup?lang=es", // REQ-1200
       "Monster Free → the app's sign-up",
     );
     expect.eq(
       await page.locator(
         "[data-cy='l4-plan'][data-plan='monster'] [data-cy='l4-plan-cta']",
       ).getAttribute("href"),
-      "/login",
+      "/signup?lang=es", // REQ-1200
       "Monster → the app's sign-up",
     );
     // REQ-1187 — and Monster Assist's too: "If you want to sign up, sign up"
@@ -357,7 +360,7 @@ Deno.test("REQ-1171: /landing4 is the Monster Assist page of the November 2026 b
     );
     expect.eq(
       await assistCta.getAttribute("href"),
-      "/login",
+      "/signup?lang=es", // REQ-1200
       "Monster Assist → the app's sign-up",
     );
     expect.eq(
@@ -1105,25 +1108,20 @@ Deno.test("REQ-1186: the sample is a message typed in a hurry that becomes a rea
       "1",
       "the quote is in full view",
     );
-    // the next sample is typed and its quote follows; the card is as tall as it was
+    // the next sample is typed and its document follows (REQ-1201: example 1's quote as the
+    // deposit invoice); the card is as tall as it was
     const second = await until(
-      "the second quote",
-      (s) => s.phase === "ready" && s.sample === "plumbing",
+      "the second example",
+      (s) => s.phase === "ready" && s.sample === "painting-deposit",
       30_000,
     );
-    await expect.see("David Miller");
-    await expect.see("245 Pine Avenue");
-    expect.eq(
-      await text(".l4-doc__table tfoot"),
-      "Agreement value $1,450",
-      "the second quote's total",
-    );
+    await expect.see("INV-041");
     expect.eq(second.height, ready.height, "the card did not change height");
     // a numbered button: that sample, whole, and the turns end
-    const third = page.locator("[data-cy='l4-sample-pick']").nth(2);
+    const third = page.locator("[data-cy='l4-sample-step']").nth(2);
     expect.eq(
-      await third.getAttribute("aria-label"),
-      "Ejemplo 3 de 3",
+      await third.getAttribute("title"),
+      "Ejemplo 3 de 4",
       "the third button's name",
     );
     await third.click();
@@ -1207,7 +1205,8 @@ Deno.test("REQ-1187: Monster Assist's card registers like the other two — its 
     );
     expect.eq(
       labels.join(" | "),
-      "free: Empezar gratis → /login | monster: Registrarme → /login | assist: Registrarme → /login",
+      // REQ-1200: the sign-up page, in the page's language
+      "free: Empezar gratis → /signup?lang=es | monster: Registrarme → /signup?lang=es | assist: Registrarme → /signup?lang=es",
       "the three cards' buttons",
     );
     expect.eq(
@@ -1224,11 +1223,11 @@ Deno.test("REQ-1187: Monster Assist's card registers like the other two — its 
     await page.locator(
       "[data-cy='l4-plan'][data-plan='assist'] [data-cy='l4-plan-cta']",
     ).click();
-    await page.waitForURL(/\/login(\?|$)/, { timeout: 15_000 });
+    await page.waitForURL(/\/signup(\?|$)/, { timeout: 15_000 });
     expect.eq(
       new URL(page.url()).pathname,
-      "/login",
-      "the button opened the sign-up",
+      "/signup",
+      "the button opened the sign-up (REQ-1200)",
     );
   }));
 

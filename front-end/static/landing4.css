@@ -87,6 +87,32 @@
   font-weight: 800;
   font-size: 16px;
 }
+/* REQ-1199 — the hook: Hans's one offer, under the headline (beside the card on a desktop) */
+.l4-hook {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  background: #fff3d6;
+  border: 3px solid var(--l2-ink);
+  border-radius: 14px;
+  box-shadow: 5px 5px 0 var(--l2-orange);
+  padding: 10px 16px;
+  font-family: var(--l2-font-h);
+  font-weight: 800;
+  font-size: 20px;
+  line-height: 1.25;
+  max-width: 540px;
+}
+.l4-hook::before {
+  content: "";
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--l2-orange);
+  border: 2px solid var(--l2-ink);
+}
 
 /* the demo request: one small card at a time */
 .l4-lead {
@@ -98,15 +124,63 @@
   gap: 8px;
   min-width: 0;
 }
+/* REQ-1197 — Hans's sentence is long: a smaller heading keeps the card above the fold */
 .l4-lead__h {
-  font-size: 26px;
-  line-height: 1.1;
+  font-size: 22px;
+  line-height: 1.15;
+}
+/* REQ-1198 — the four specialists, side by side, beside the line under the heading */
+.l4-lead__who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+.l4-lead__team {
+  display: flex;
+  flex: none;
+  padding-left: 10px;
+}
+.l4-lead__face {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid var(--l2-ink);
+  background: var(--l2-sand);
+  margin-left: -10px;
+  display: block;
 }
 .l4-lead__intro {
   font-size: 15px;
   line-height: 1.4;
   color: var(--l2-muted);
-  margin-bottom: 6px;
+  margin: 0;
+  min-width: 0;
+}
+/* REQ-1199 — the hook in the card: a phone's (see the phone's rules); a desktop shows the hero's */
+.l4-lead__hook {
+  display: none;
+  margin: 0;
+  min-width: 0;
+  padding: 5px 9px;
+  border: 2px solid var(--l2-ink);
+  border-radius: 10px;
+  background: #fff3d6;
+  font-weight: 800;
+  font-size: 13px;
+  line-height: 1.3;
+}
+/* REQ-1199 — the offer again, right above the send button */
+.l4-lead__offer {
+  margin: 0;
+  padding: 8px 12px;
+  border: 2px solid var(--l2-ink);
+  border-radius: 10px;
+  background: #fff3d6;
+  font-weight: 800;
+  font-size: 15px;
+  line-height: 1.35;
 }
 .l4-lead__form,
 .l4-lead__pane {
@@ -297,6 +371,60 @@
 }
 .l4-sample .l2-eyebrow {
   color: var(--l2-ink);
+}
+/* REQ-1201 — the examples as named steps across the top: there are four, and each says what it is */
+.l4-sample__steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.l4-sample__step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 8px;
+  border: 2px solid var(--l2-ink);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--l2-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.15;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+.l4-sample__stepN {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+}
+.l4-sample__stepT {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.l4-sample__step[aria-pressed="true"] {
+  background: var(--l2-ink);
+  color: #fff;
+}
+.l4-sample__step:focus-visible {
+  outline: 3px solid var(--l2-orange);
+  outline-offset: 2px;
+}
+.l4-sample__cap {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--l2-forest);
 }
 /* every sample's message, and every sample's quote, in one cell: the card is as tall as the
    tallest and never moves what is under it */
@@ -539,33 +667,91 @@
   font-style: italic;
   color: var(--l2-muted);
 }
-.l4-sample__picks {
-  display: flex;
-  gap: 6px;
-}
-.l4-sample__pick {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
+/* REQ-1201 — the next example: a quiet outlined button, the steps above are the main control */
+.l4-sample__next {
+  flex: none;
+  min-height: 44px;
+  padding: 8px 16px;
   border: 2px solid var(--l2-ink);
+  border-radius: 999px;
   background: #fff;
+  color: var(--l2-ink);
   font: inherit;
+  font-size: 14px;
   font-weight: 800;
   cursor: pointer;
 }
-.l4-sample__pick[aria-pressed="true"] {
-  background: var(--l2-ink);
-  color: #fff;
-}
-.l4-sample__pick:focus-visible {
+.l4-sample__next:focus-visible {
   outline: 3px solid var(--l2-orange);
   outline-offset: 2px;
+}
+/* REQ-1201 — an invoice: which payment it is, the quote it came from, what was paid, what is due */
+.l4-doc__inv {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.l4-doc__ms {
+  font-weight: 800;
+}
+.l4-doc__ref {
+  font-size: 12px;
+  color: var(--l2-muted);
+}
+.l4-doc__paid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.l4-doc__paid .l4-doc__lbl {
+  margin-right: 2px;
+}
+.l4-doc__chip {
+  background: rgba(81, 152, 67, 0.12);
+  color: #1e6b31;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+.l4-doc__due {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 2px;
+  border: 2px solid var(--l2-ink);
+  border-radius: 10px;
+  background: #e6f4e8;
+  padding: 8px 12px;
+}
+.l4-doc__dueHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  min-width: 0;
+}
+.l4-doc__when {
+  font-weight: 700;
+}
+.l4-doc__dueAmt {
+  font-size: 22px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.l4-doc__dueLine {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  color: var(--l2-muted);
 }
 /* a person who asked for no motion gets the quote whole, at once */
 @media (prefers-reduced-motion: reduce) {
   .l4-sample .l4-doc,
   .l4-sample .l4-doc__table tbody td,
-  .l4-sample__send {
+  .l4-sample__send,
+  .l4-sample__step {
     transition: none;
   }
   .l4-sample .l4-sample__caret {
@@ -657,7 +843,10 @@
     font-size: clamp(34px, 4.4vw, 44px);
   }
   .l4-lead__h {
-    font-size: 22px;
+    font-size: 20px;
+  }
+  .l4-hook {
+    font-size: 18px;
   }
   .l4-team__people {
     grid-template-columns: minmax(0, 1fr);
@@ -673,36 +862,64 @@
       "head"
       "form"
       "more";
-    padding: 16px 20px 36px;
-    row-gap: 14px;
+    padding: 12px 20px 36px;
+    row-gap: 10px;
   }
   .l4-hero__head {
-    gap: 10px;
+    gap: 6px;
   }
   .l4-pill {
     font-size: 11px;
     padding: 4px 12px;
   }
   .l4-hero__h1 {
-    font-size: 30px;
+    font-size: 26px;
   }
   .l4-hero__sub {
     font-size: 18px;
   }
   .l4-lead {
-    padding: 16px 18px 18px;
+    padding: 14px 16px 16px;
     gap: 6px;
   }
   .l4-lead__h {
-    font-size: 20px;
+    font-size: 16px;
+    line-height: 1.1;
+  }
+  .l4-lead__who {
+    gap: 8px;
+    margin-bottom: 0;
+  }
+  .l4-lead__face {
+    width: 28px;
+    height: 28px;
+    margin-left: -9px;
+  }
+  .l4-lead__team {
+    padding-left: 8px;
   }
   .l4-lead__intro {
-    font-size: 14px;
-    margin-bottom: 2px;
+    font-size: 13px;
+    line-height: 1.3;
+  }
+  /* REQ-1199 — a phone: the hook moves into the card, beside the faces, in place of the line
+     under the heading, so the whole card (the twelve trades included) stays on the first screen */
+  .l4-hero__head .l4-hook,
+  .l4-lead__intro {
+    display: none;
+  }
+  .l4-lead__hook {
+    display: block;
+    padding: 4px 8px;
+    line-height: 1.22;
+  }
+  /* the four steps, two to a row */
+  .l4-sample__steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .l4-lead__form,
   .l4-lead__pane {
-    gap: 12px;
+    gap: 10px;
   }
   .l4-q__q {
     font-size: 16px;

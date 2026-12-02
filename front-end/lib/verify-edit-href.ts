@@ -10,6 +10,8 @@
 export const VERIFY_EDIT_HREFS = {
   /** /login — LoginForm */
   login: "/login",
+  /** /signup — LoginForm in sign-up mode (REQ-1200) */
+  signup: "/signup",
   /** "/" — the home page's contact form (static/landing-scripts.js) */
   home: "/#contact",
   /** /landing — the trial form (TrialSignup) */
