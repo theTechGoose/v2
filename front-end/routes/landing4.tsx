@@ -67,6 +67,14 @@ import {
  * line is "Para contratistas y negocios de oficios" / "For trade and contracting businesses"; the
  * question about the business is a row of trades; the sample is a message typed in a hurry that
  * becomes a real quote (islands/Landing4Sample.tsx); Monster Assist's card registers.
+ *
+ * REQ-1197..1201 — Hans's texts of 2026-12-02, before the campaign that lands here launches: the
+ * demo card says the demo is "with one of our Spanish Speaking Monster Success Specialist team
+ * members" and shows the four of them (their own photos, the team section's); one hook — book
+ * your demo, pay up front, get 50% off (`landing4.offer`, the one place it is worded) — under the
+ * headline and beside the send button; the plan buttons open /signup, a page that reads as signing
+ * up with "Have an account? Log In Here!"; and the sample walks a job from quote to invoice in four
+ * labelled examples.
  */
 const PATH = "/landing4" as const;
 const EMAIL = "hello@documonster.com";
@@ -95,6 +103,25 @@ const DOC_LABELS = Object.fromEntries(
   Object.entries(DOC_KEYS).map(([id, k]) => [id, tFor("en", k)]),
 ) as Landing4SampleLabels["doc"];
 
+/**
+ * REQ-1201 — an invoice example's own words are the real invoice page's (routes/i/[id].tsx), in
+ * English, its milestone line built the way that page builds it ("Invoice 1 of 2 — Deposit").
+ */
+const milestone = (idx: number, part: string) =>
+  `${tFor("en", "publicInvoice.milestone.head", { idx, total: 2 })} — ${
+    tFor("en", part)
+  }`;
+const INV_LABELS: Landing4SampleLabels["inv"] = {
+  tag: tFor("en", "publicInvoice.docTitle"),
+  billTo: tFor("en", "publicInvoice.billTo"),
+  deposit: milestone(1, "publicInvoice.milestone.deposit"),
+  final: milestone(2, "publicInvoice.milestone.finalPayment"),
+  paidSoFar: tFor("en", "publicInvoice.paidSoFar"),
+  balanceDue: tFor("en", "public.doc.balanceDue"),
+  amount: tFor("en", "public.doc.amountLabel"),
+  paid: tFor("en", "public.doc.paidLabel"),
+};
+
 /** Art, Ben, Sergio and Keren — their photos tracked under static (REQ-075) */
 const TEAM = [
   { n: 1, img: "/documonster-equipo-art.jpg" },
@@ -115,10 +142,17 @@ const POPULAR = "monster";
  * If you want to sign up, sign up." The assisted plan's card registers like the other two;
  * the demo request stays where it is, at the top of the page and on the bar.
  */
+/**
+ * REQ-1200 — Hans, 2026-12-02: "When you click any of the buttons below the pricing it needs to
+ * take you to a page that makes them feel like they are signing up but now it says "Welcome Back"
+ * … We just need that to be a different page". The three buttons open /signup (routes/signup.tsx),
+ * in the page's language; /login stays the returning person's page.
+ */
+const SIGNUP = "/signup" as const;
 const PLAN_CTA: Record<string, { href: string; own: boolean }> = {
-  free: { href: "/login", own: false },
-  monster: { href: "/login", own: false },
-  assist: { href: "/login", own: false },
+  free: { href: SIGNUP, own: false },
+  monster: { href: SIGNUP, own: false },
+  assist: { href: SIGNUP, own: false },
 };
 const DEFAULT_CTA = { href: "#demo", own: true };
 
@@ -163,6 +197,8 @@ export default define.page(function Landing4(ctx) {
         "doneSub",
       ] as const,
     ),
+    // REQ-1199 — the hook, again beside the send button: the same one entry as the hero's
+    offer: t4("offer"),
     steps: Array.from(
       { length: total },
       (_, i) => t4("stepOf", { n: i + 1, total }),
@@ -192,11 +228,23 @@ export default define.page(function Landing4(ctx) {
     yourBiz: t4("yourBiz"),
     yourBizHint: t4("yourBizHint"),
     ready: t4("ready"),
+    toInvoice: t4("toInvoice"),
     picker: t4("samplePicker"),
     sampleOf: L4_SAMPLES.map((_, n) =>
       t4("sampleOf", { n: n + 1, total: L4_SAMPLES.length })
     ),
+    // REQ-1201 — each example's step name and the line that says what it is
+    steps: L4_SAMPLES.map((s) =>
+      s.kind === "quote"
+        ? t4("ex.quote")
+        : s.milestone === "deposit"
+        ? t4("ex.deposit")
+        : t4("ex.final")
+    ),
+    caps: L4_SAMPLES.map((s) => t4(`exCap.${s.id}`)),
+    next: t4("exNext"),
     doc: DOC_LABELS,
+    inv: INV_LABELS,
   };
 
   return (
@@ -285,11 +333,35 @@ export default define.page(function Landing4(ctx) {
                 <span>{t4("h1a")}</span>
                 <span class="l4-accent">{t4("h1b")}</span>
               </h1>
+              {/* REQ-1199 — the hook: Hans's one offer, worded in one place (landing4.offer) */}
+              <p class="l4-hook" data-cy="l4-hook">{t4("offer")}</p>
             </div>
             {/* the first screen's form (REQ-1175); every "request a demo" button comes back here */}
             <div id="demo" class="l2-card l4-lead" data-cy="l4-lead">
               <h2 class="l2-h l4-lead__h">{t4("leadH")}</h2>
-              <p class="l4-lead__intro">{t4("leadIntro")}</p>
+              {/* REQ-1198 — the four specialists the heading names, their own photos */}
+              <div class="l4-lead__who">
+                <div class="l4-lead__team" data-cy="l4-lead-team">
+                  {TEAM.map((m) => (
+                    <img
+                      key={m.n}
+                      class="l4-lead__face"
+                      src={m.img}
+                      alt={t3(`team.${m.n}.name`)}
+                      width="40"
+                      height="40"
+                    />
+                  ))}
+                </div>
+                <p class="l4-lead__intro">{t4("leadIntro")}</p>
+                {
+                  /* REQ-1199 — on a phone the hook stands here, beside the faces, in the line's place:
+                    the hero above has no room left for it with the whole card on the first screen */
+                }
+                <p class="l4-lead__hook" data-cy="l4-lead-hook">
+                  {t4("offer")}
+                </p>
+              </div>
               <Landing4Lead
                 lang={lang}
                 labels={labels}
@@ -375,7 +447,7 @@ export default define.page(function Landing4(ctx) {
                       class={`l2-btn l2-btn--plan ${
                         popular ? "l2-btn--primary" : "l2-btn--ghost"
                       }`}
-                      href={cta.href}
+                      href={cta.own ? cta.href : `${cta.href}?lang=${lang}`}
                       data-cy="l4-plan-cta"
                     >
                       {cta.own ? t4("cta") : t3(`plan.${p.id}.cta`)}

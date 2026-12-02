@@ -76,6 +76,8 @@ export interface Landing4LeadLabels {
   errRate: string;
   doneH: string;
   doneSub: string;
+  /** REQ-1199 — the hook, said again beside the send button (the route's one entry) */
+  offer: string;
 }
 
 /** the shape of an address — any domain */
@@ -493,6 +495,8 @@ export default function Landing4Lead(
             <a href={smsTermsPath}>{labels.consentTerms}</a>
           </span>
         </label>
+        {/* REQ-1199 — the offer, right where the person decides to send */}
+        <p class="l4-lead__offer" data-cy="l4-lead-offer">{labels.offer}</p>
       </div>
 
       {err ? <p class="l2-error" role="alert">{err}</p> : null}

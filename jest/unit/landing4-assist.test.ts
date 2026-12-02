@@ -30,7 +30,10 @@ import * as path from "path";
 import { execSync } from "child_process";
 import { isPixelPage } from "../../shared/meta-pixel/pixel";
 import { isLandingPage } from "../../shared/landing-pages/mod";
-import { L4_SAMPLES } from "../../front-end/lib/landing4-samples";
+import {
+  L4_SAMPLES,
+  type L4Quote,
+} from "../../front-end/lib/landing4-samples";
 import { PUBLIC_PLANS } from "../../shared/quote-flow/pricing-plans";
 import {
   ASSIST_LABELS_EN,
@@ -98,6 +101,8 @@ function keysRead(): Set<string> {
     keys.add(`landing3.team.${n}.name`);
     keys.add(`landing3.team.${n}.role`);
   }
+  // REQ-1201 — each example's line, read by its id
+  for (const x of L4_SAMPLES) keys.add(`landing4.exCap.${x.id}`);
   return keys;
 }
 
@@ -321,12 +326,14 @@ describe("REQ-1172 /landing4's demo request asks the brief's three qualifying qu
   });
 
   test("the card's heading, its line and the completion are the brief's lead form", () => {
+    // REQ-1197 (amends REQ-1172): Hans's sentence — the demo is with a Spanish-speaking specialist
     expect(es["landing4.leadH"]).toBe(
-      "Solicita una demostración de Monster Assist",
+      "Solicita una demostración de Monster Assist con un Monster Success Specialist de nuestro equipo que habla español",
     );
-    // REQ-1175/1176: the closing sentence of the brief's intro — the rest is the headline beside it, the price the pricing section's
+    // REQ-1175/1176: the closing sentence of the brief's intro — the rest is the headline beside it, the price the pricing section's;
+    // REQ-1197: a real person from the team shows it
     expect(es["landing4.leadIntro"]).toBe(
-      "Cuéntanos sobre tu negocio y te mostramos cómo funciona.",
+      "Cuéntanos sobre tu negocio y una persona real de nuestro equipo te muestra cómo funciona.",
     );
     expect(es["landing4.doneH"]).toBe(
       "Gracias por tu interés en Monster Assist",
@@ -495,12 +502,13 @@ describe("REQ-1176 /landing4: the pricing section is back, and the price is nowh
     }
   });
 
-  test("each card's button does what it says: every one of the three goes to the app's sign-up — Monster Assist too (REQ-1187)", () => {
+  test("each card's button does what it says: every one of the three goes to the app's sign-up — Monster Assist too (REQ-1187), on /signup (REQ-1200)", () => {
     const src = read(PAGE);
     const cta = /const PLAN_CTA[\s\S]*?\n\};\n/.exec(src)?.[0] ?? "";
-    expect(cta).toMatch(/free: \{ href: "\/login"/);
-    expect(cta).toMatch(/monster: \{ href: "\/login"/);
-    expect(cta).toMatch(/assist: \{ href: "\/login"/);
+    expect(src).toMatch(/const SIGNUP = "\/signup" as const/);
+    expect(cta).toMatch(/free: \{ href: SIGNUP/);
+    expect(cta).toMatch(/monster: \{ href: SIGNUP/);
+    expect(cta).toMatch(/assist: \{ href: SIGNUP/);
     expect(cta).not.toMatch(/#demo/);
     expect(es["landing3.plan.assist.cta"]).toBe("Registrarme");
     expect(en["landing3.plan.assist.cta"]).toBe("Sign up");
@@ -546,7 +554,7 @@ describe("REQ-1183 /landing4 is generic: the same page for every trade, not for 
     expect(en["landing4.businessPh"]).toBe("Servicios García");
   });
 
-  test("the page's own source names no trade: the samples (REQ-1186) are jobs of three different ones, in their own file", () => {
+  test("the page's own source names no trade: the samples (REQ-1186, REQ-1201) are jobs of different ones, in their own file", () => {
     for (const f of [PAGE, LEAD, CSS, SAMPLE_ISLAND]) {
       // the code, comments aside (they tell where the page came from)
       const code = read(f).replace(/\/\*[\s\S]*?\*\//g, "").replace(
@@ -658,13 +666,15 @@ describe("REQ-1185 /landing4 asks what the business does with a row of trades, a
 describe("REQ-1186 /landing4's sample: a message typed in a hurry becomes a real quote", () => {
   const money = (v: string) => Number(v.replace(/[$,]/g, ""));
 
-  test("REQ-1186 three samples, jobs of three different trades, each a rough Spanish message and the quote it became", () => {
-    expect(L4_SAMPLES.map((x) => x.id)).toEqual([
+  /** REQ-1201 — the quote examples (the invoices made from them: jest/unit/landing4-hans-1202) */
+  const QUOTES = L4_SAMPLES.filter((x): x is L4Quote => x.kind === "quote");
+
+  test("REQ-1186 the quotes are jobs of two different trades, each a rough Spanish message and the quote it became (REQ-1201: the water heater is gone, two invoices sit between)", () => {
+    expect(QUOTES.map((x) => x.id)).toEqual([
       "painting",
-      "plumbing",
       "landscaping",
     ]);
-    for (const x of L4_SAMPLES) {
+    for (const x of QUOTES) {
       // typed in a hurry: lower case, no accents, no currency sign, the client and the street in it
       expect([x.id, x.msg]).toEqual([x.id, x.msg.toLowerCase()]);
       expect([x.id, /[áéíóúñ$]/.test(x.msg)]).toEqual([x.id, false]);
@@ -681,7 +691,7 @@ describe("REQ-1186 /landing4's sample: a message typed in a hurry becomes a real
   });
 
   test("REQ-1186 the quote is a real one: who it is from, the client with an address, a phone and an email, the job, its lines, the total, the deposit and the balance", () => {
-    for (const x of L4_SAMPLES) {
+    for (const x of QUOTES) {
       expect(x.number).toMatch(/^Q-\d{3}$/);
       expect(x.client.name.split(" ").length).toBeGreaterThanOrEqual(2);
       expect(x.client.street).toMatch(/^\d+ \S+ \S+/);
@@ -695,11 +705,11 @@ describe("REQ-1186 /landing4's sample: a message typed in a hurry becomes a real
   });
 
   test("REQ-1186 nobody real is in a sample: the phones are from the range kept for fiction (555-01xx) and the emails end in .example", () => {
-    for (const x of L4_SAMPLES) {
+    for (const x of QUOTES) {
       expect(x.client.phone).toMatch(/^\(\d{3}\) 555-01\d{2}$/);
       expect(x.client.email).toMatch(/^[a-z.]+@[a-z]+\.example$/);
     }
-    expect(new Set(L4_SAMPLES.map((x) => x.client.name)).size).toBe(3);
+    expect(new Set(QUOTES.map((x) => x.client.name)).size).toBe(2);
   });
 
   test("REQ-1186 the quote's own words are the real document's (the quoteDoc dictionary), in English — the page words only what is around it", () => {
@@ -740,7 +750,7 @@ describe("REQ-1186 /landing4's sample: a message typed in a hurry becomes a real
     // every sample's message and quote share one cell, so the card never changes height
     expect(src).toMatch(/data-off=/);
     expect(read(CSS)).toMatch(/\.l4-sample__stack > \*\s*\{[^}]*grid-area: 1 \/ 1/);
-    expect(src).toMatch(/data-cy="l4-sample-pick"/);
+    expect(src).toMatch(/data-cy="l4-sample-step"/); // REQ-1201: the numbered buttons are named steps
     // the first sample is whole in the server's HTML: typing starts only in a browser that allows motion
     expect(src).toMatch(/prefers-reduced-motion: reduce/);
     expect(src).toMatch(/IntersectionObserver/);

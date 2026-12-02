@@ -10,13 +10,19 @@
  * something that they can't do, but this they could write on a piece of paper or send on a text
  * message … a simple message, and then it should show our real quote."
  *
+ * REQ-1201 — Hans, 2026-12-02: "for example 2 likes take example 1 quote and turn it into an invoice
+ * for 50% due. For example 3 keep the quote and then add example 4 for the invoice that will be a
+ * Final Invoice for quote 3." So: 1 the painting quote, 2 its deposit invoice (half, due on
+ * signing), 3 the yard quote, 4 its final invoice (the deposit paid, the balance due). The water
+ * heater that was example 2 is gone.
+ *
  * The samples: a message typed in a hurry — lower case, no accents, the client, the street, each
- * part of the job with its price — and the quote it became. Three jobs of three trades, since the
- * page is for every trade (REQ-1183): Hans's own (rooms, baseboards, wall repair), a water heater,
- * a yard. Everyone in them is fiction: the phones are from the range kept for it (555-01xx), the
+ * part of the job with its price — and the quote it became; then a message asking for an invoice
+ * and the invoice. Two jobs of two trades, since the page is for every trade (REQ-1183): Hans's own
+ * (rooms, baseboards, wall repair) and a yard. Everyone in them is fiction: the phones are from the range kept for it (555-01xx), the
  * emails end in `.example`. Every price in a quote is one its message gave — nothing is made up
- * between the two. Pure data: the route renders the first one, the island (Landing4Sample) types
- * each in turn.
+ * between the two, and every invoice's figures are its quote's. Pure data: the route renders the
+ * first one, the island (Landing4Sample) types each in turn.
  */
 export interface L4SampleLine {
   /** what the customer reads */
@@ -25,7 +31,9 @@ export interface L4SampleLine {
   amount: string;
 }
 
-export interface L4Sample {
+/** a quote: the message, and the quote it became */
+export interface L4Quote {
+  kind: "quote";
   id: string;
   /** the message as the contractor typed it, in Spanish */
   msg: string;
@@ -48,8 +56,35 @@ export interface L4Sample {
   balance: string;
 }
 
+/**
+ * REQ-1201 — an invoice made from a quote shown before it: the message that asked for it, and the
+ * invoice. The client, the job and the lines are the quote's own (`quoteOf`), so nothing differs
+ * between the two but what the invoice adds: which payment it is, what was paid, what is due.
+ */
+export interface L4Invoice {
+  kind: "invoice";
+  id: string;
+  /** the message as the contractor typed it, in Spanish */
+  msg: string;
+  /** "INV-041" */
+  number: string;
+  /** the id of the quote example it was made from */
+  quote: string;
+  /** the first of two (on signing) or the last (on completion) */
+  milestone: "deposit" | "final";
+  /** what this invoice asks for */
+  amount: string;
+  /** what has been paid on this invoice so far: "$0" */
+  received: string;
+  /** the earlier invoices of the job, paid */
+  paid: { number: string; amount: string }[];
+}
+
+export type L4Sample = L4Quote | L4Invoice;
+
 export const L4_SAMPLES: readonly L4Sample[] = [
   {
+    kind: "quote",
     id: "painting",
     msg:
       "sra johnson, 1600 oak st. pintar 3 cuartos 1150, zocalos 350, resanar y lijar paredes 300",
@@ -75,28 +110,19 @@ export const L4_SAMPLES: readonly L4Sample[] = [
     balance: "$900",
   },
   {
-    id: "plumbing",
+    kind: "invoice",
+    id: "painting-deposit",
     msg:
-      "sr miller, 245 pine ave. cambiar boiler de 50 gal: boiler y material 950, mano de obra 450, llevarme el viejo 50",
-    number: "Q-031",
-    client: {
-      name: "David Miller",
-      street: "245 Pine Avenue",
-      city: "Charlotte, NC 28205",
-      phone: "(704) 555-0118",
-      email: "david.miller@mail.example",
-    },
-    job: "Water heater replacement, 50 gallons",
-    lines: [
-      { d: "50-gallon water heater, fittings and materials", amount: "$950" },
-      { d: "Labor: remove the old unit, install and test", amount: "$450" },
-      { d: "Haul away the old water heater", amount: "$50" },
-    ],
-    total: "$1,450",
-    deposit: "$725",
-    balance: "$725",
+      "mandale a la sra johnson la factura del deposito de la cotizacion 027, la mitad: 900",
+    number: "INV-041",
+    quote: "painting",
+    milestone: "deposit",
+    amount: "$900",
+    received: "$0",
+    paid: [],
   },
   {
+    kind: "quote",
     id: "landscaping",
     msg:
       "sra davis, 88 maple dr. limpieza de yarda: cortar y orillar 120, podar arbustos 180, mulch al frente 320",
@@ -118,4 +144,25 @@ export const L4_SAMPLES: readonly L4Sample[] = [
     deposit: "$310",
     balance: "$310",
   },
+  {
+    kind: "invoice",
+    id: "landscaping-final",
+    msg:
+      "ya termine donde la sra davis. factura final de la cotizacion 034, lo que falta: 310",
+    number: "INV-044",
+    quote: "landscaping",
+    milestone: "final",
+    amount: "$310",
+    received: "$0",
+    paid: [{ number: "INV-038", amount: "$310" }],
+  },
 ];
+
+/** REQ-1201 — the quote an invoice example was made from */
+export function quoteOf(inv: L4Invoice): L4Quote {
+  const q = L4_SAMPLES.find((s): s is L4Quote =>
+    s.kind === "quote" && s.id === inv.quote
+  );
+  if (!q) throw new Error(`no quote ${inv.quote} for ${inv.id}`);
+  return q;
+}

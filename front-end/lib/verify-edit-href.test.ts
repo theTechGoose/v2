@@ -15,6 +15,8 @@ Deno.test("REQ-351 verifyEditHref — each origin returns to its own phone form"
   assertEquals(verifyEditHref("home"), "/#contact");
   assertEquals(verifyEditHref("landing"), "/landing#trial");
   assertEquals(verifyEditHref("landing2"), "/landing2");
+  // REQ-1200 — the sign-up page's form (LoginForm in sign-up mode)
+  assertEquals(verifyEditHref("signup"), "/signup");
 });
 
 Deno.test("REQ-351 verifyEditHref — missing or unknown origin goes to /login, never / or a reflected URL", () => {
@@ -50,12 +52,13 @@ const PRODUCERS = [
  * form that forgets it fails here instead of in the next demo.
  */
 Deno.test("REQ-351 every hand-off to /verify carries a from= the Edit link knows", async () => {
-  const expected: Record<string, string> = {
-    "islands/LoginForm.tsx": "login",
-    "islands/TrialSignup.tsx": "landing",
-    "islands/LandingScripts.tsx": "home",
-    "islands/Landing2Signup.tsx": "landing2",
-    "static/landing-scripts.js": "home",
+  // REQ-1200 — LoginForm hands off as /login's form or, in sign-up mode, as /signup's
+  const expected: Record<string, string[]> = {
+    "islands/LoginForm.tsx": ["login", "signup"],
+    "islands/TrialSignup.tsx": ["landing"],
+    "islands/LandingScripts.tsx": ["home"],
+    "islands/Landing2Signup.tsx": ["landing2"],
+    "static/landing-scripts.js": ["home"],
   };
   let handOffs = 0;
   for (const file of PRODUCERS) {
@@ -69,7 +72,10 @@ Deno.test("REQ-351 every hand-off to /verify carries a from= the Edit link knows
         Object.hasOwn(VERIFY_EDIT_HREFS, from),
         `${file}: from=${from} is not on the Edit allow-list`,
       );
-      assertEquals(from, expected[file], `${file}: names the wrong origin`);
+      assert(
+        expected[file].includes(from),
+        `${file}: names the wrong origin (${from})`,
+      );
     }
   }
   assert(handOffs >= 6, `found only ${handOffs} /verify hand-offs`);
