@@ -7,6 +7,7 @@ import { resolveSsrLang } from "../../lib/ssr-lang.ts";
 import DashSidebar from "../../islands/DashSidebar.tsx";
 import DashTopbar from "../../islands/DashTopbar.tsx";
 import AdminPage from "../../islands/AdminPage.tsx";
+import LeadDraftsCard from "../../islands/LeadDraftsCard.tsx"; // REQ-1188
 import SiteFooter from "../../components/SiteFooter.tsx";
 import StaffNamePrompt from "../../islands/StaffNamePrompt.tsx";
 import { isPlaceholderName } from "../../../shared/quote-flow/outbound-identity.ts";
@@ -81,6 +82,8 @@ export default define.page(function AdminRoute(ctx) {
           <div class="content">
             {askName && <StaffNamePrompt />}
             <AdminPage selfId={user?.id} />
+            {/* REQ-1188 — the landing form's drafts: where people stop (the super admin's alone) */}
+            {user?.superAdmin === true ? <LeadDraftsCard /> : null}
             {/* REQ-269/367: the footer follows the topbar's EN/ES toggle */}
             <SiteFooter lang={lang} compact />
           </div>

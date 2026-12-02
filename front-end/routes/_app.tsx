@@ -19,6 +19,7 @@ import { type Lang, tFor } from "../lib/i18n.ts";
 import { bootLangScript, resolveSsrLang } from "../lib/ssr-lang.ts";
 import { DEMO_EARLY_SRC, DEMO_REJOIN_SRC } from "../lib/demo-mode/early-src.ts";
 import { pmLangFromAcceptLanguage } from "../../shared/quote-flow/public-lang.ts";
+import { isLandingPage } from "../../shared/landing-pages/mod.ts";
 
 // Browser-side `lib/api.ts` reads window.__PUBLIC_BACKEND_URL to decide
 // where to POST. Inline the SSR-side env so islands hit the standalone
@@ -130,9 +131,9 @@ export default define.page(function App(ctx) {
   // 404 — follows the visitor's own Accept-Language, which is why English
   // pages used to be mislabelled <html lang="es">.
   const url = new URL(ctx.req.url);
-  const spanishFirst = url.pathname === "/" || url.pathname === "/landing" ||
-    url.pathname === "/landing2" || url.pathname === "/landing3" ||
-    url.pathname === "/landing4" || url.pathname === "/landing5";
+  // REQ-1189: a landing page is Spanish-first by the one rule the trackers read too, so a page
+  // made later (/landing6) is one without being added to a list here.
+  const spanishFirst = isLandingPage(url.pathname);
   const ssrLang = resolveSsrLang(ctx);
   // (ctx.state.lang is resolveSsrLang's first source too; REQ-122 pins that
   // the page's own language is the first thing the shell asks.)
@@ -191,8 +192,9 @@ export default define.page(function App(ctx) {
         }
         <MetaPixel path={url.pathname} />
         {
-          /* REQ-125: Crazy Egg's tracking script, on /landing2 alone — theirs
-            on the real deploy, the app's own fake on the gate and a dev box. */
+          /* REQ-125: Crazy Egg's tracking script — theirs on the real deploy, the
+            app's own fake on the gate and a dev box. REQ-1189: on every landing
+            page and the public pages (shared/crazy-egg isCrazyEggPage). */
         }
         <CrazyEgg path={url.pathname} />
         {bootScript

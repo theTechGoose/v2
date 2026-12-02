@@ -24,6 +24,7 @@ import type {
 } from "@users/domain/data/sms/mod.ts";
 import type { CrmLeadCapture } from "@users/domain/coordinators/crm-lead-capture/mod.ts";
 import type { RateLimiter } from "@core/data/rate-limit/mod.ts";
+import type { LeadDrafts } from "@communication/domain/coordinators/lead-drafts/mod.ts";
 import { upcomingDemoDays } from "#demo-booking/mod.ts";
 
 class CapturingInbox {
@@ -47,6 +48,15 @@ class CapturingLeads {
     return Promise.resolve();
   }
 }
+/** REQ-1188 — the drafts' seat: records what a sent request named as its draft */
+class SentDrafts {
+  ids: unknown[] = [];
+  sent(id: unknown): Promise<boolean> {
+    this.ids.push(id);
+    return Promise.resolve(true);
+  }
+}
+const noDrafts = () => new SentDrafts() as unknown as LeadDrafts;
 const openGate = {
   take: () => Promise.resolve({ allowed: true, remaining: 4, resetMs: 0 }),
 } as unknown as RateLimiter;
@@ -79,6 +89,7 @@ function build(gate = openGate) {
     phone as unknown as SmsService,
     leads as unknown as CrmLeadCapture,
     gate,
+    noDrafts(),
   );
   return { inbox, phone, leads, controller };
 }
@@ -251,6 +262,7 @@ Deno.test("REQ-211 demo-request int — the page and the ad are in the team's em
     new CapturingPhone() as unknown as SmsService,
     leads as unknown as CrmLeadCapture,
     openGate,
+    noDrafts(),
   );
   const res = await controller.submit(context().ctx, { mode: "call", phone: "(512) 555-0211", consent: true, lang: "es", page: "/landing5", ad: "sabado" }) as unknown as Reply;
   assertEquals(res.ok, true);
@@ -284,7 +296,7 @@ Deno.test("REQ-1172 demo-request int — a Monster Assist demo request is a book
     lang: "es",
     consent: true,
     role: "admin",
-    trade: "construction",
+    trade: "remodeling",
     timing: "month",
     page: "/landing4",
     ad: "video1",
@@ -298,6 +310,7 @@ Deno.test("REQ-1172 demo-request int — a Monster Assist demo request is a book
       phone as unknown as SmsService,
       leads as unknown as CrmLeadCapture,
       openGate,
+      noDrafts(),
     );
     return { inbox, phone, leads, controller };
   };
@@ -312,7 +325,7 @@ Deno.test("REQ-1172 demo-request int — a Monster Assist demo request is a book
     assertMatch(body, /Business:<\/strong> Pinturas García LLC/);
     assertMatch(body, /Email:<\/strong> jose\.garcia@gmail\.com/);
     assertMatch(body, /Role in the business:<\/strong> Handles the administration/);
-    assertMatch(body, /What the business does:<\/strong> Construction or remodeling/);
+    assertMatch(body, /What the business does:<\/strong> Remodeling/);
     assertMatch(body, /Next quote or invoice:<\/strong> In the next 30 days/);
     assertMatch(body, /Form fit:<\/strong> yes/);
     assertMatch(body, /Consent:<\/strong> yes/);
@@ -325,7 +338,7 @@ Deno.test("REQ-1172 demo-request int — a Monster Assist demo request is a book
   for (
     const [body, named] of [
       [{ ...assist(), timing: undefined }, "timing"],
-      [{ ...assist(), trade: "roofing" }, "trade"],
+      [{ ...assist(), trade: "carpentry" }, "trade"],
       [{ ...assist(), role: "" }, "role"],
       [{ ...assist(), business: "" }, "business"],
     ] as const
@@ -372,19 +385,27 @@ Deno.test("REQ-1183 demo-request int — /landing4's demo request from a busines
       phone as unknown as SmsService,
       leads as unknown as CrmLeadCapture,
       openGate,
+      noDrafts(),
     );
     return { inbox, phone, leads, controller };
   };
   for (
     const [trade, row] of [
-      ["construction", "Construction or remodeling"],
-      ["landscaping", "Landscaping or cleaning"],
-      ["plumbing", "Plumbing, electrical or HVAC"],
-      ["other", "Another service"],
-      // the options the question had while the page was the painting campaign's
-      ["painting", "Construction or remodeling"],
-      ["remodeling", "Construction or remodeling"],
-      ["flooring", "Construction or remodeling"],
+      // REQ-1185 — one option a trade
+      ["hvac", "HVAC"],
+      ["plumbing", "Plumbing"],
+      ["electrical", "Electrical"],
+      ["mechanical", "Mechanical"],
+      ["framing", "Framing"],
+      ["painting", "Painting"],
+      ["landscaping", "Landscaping"],
+      ["cleaning", "Cleaning"],
+      ["roofing", "Roofing"],
+      ["flooring", "Flooring"],
+      ["remodeling", "Remodeling"],
+      ["other", "Other"],
+      // the grouped option the question had for a day (REQ-1183), from a tab left open
+      ["construction", "Remodeling"],
     ] as const
   ) {
     const { inbox, phone, leads, controller } = make();
@@ -396,10 +417,48 @@ Deno.test("REQ-1183 demo-request int — /landing4's demo request from a busines
     assertMatch(body, /Form fit:<\/strong> yes — follow-up confirms it/);
     assertEquals([phone.sent.length, leads.calls.length], [1, 1]);
   }
-  for (const never of ["roofing", "toString", ""]) {
+  for (const never of ["carpentry", "toString", ""]) {
     const { inbox, phone, leads, controller } = make();
     const res = await controller.submit(context().ctx, assist(never)) as unknown as Reply;
     assertEquals([never, res.ok, res.reason, res.field], [never, false, "invalid", "trade"]);
     assertEquals(inbox.sent.length + phone.sent.length + leads.calls.length, 0);
   }
 });
+
+// REQ-1188 — Hans, 2026-11-28: "we need to capture that information whether they hit send or not."
+Deno.test("REQ-1188 demo-request int — a sent request names the draft the page saved while it was typed, and that draft is marked sent; a request with no draft, or a refused one, marks nothing it should not", async () => {
+  const drafts = new SentDrafts();
+  const controller = new DemoRequestController(
+    new CapturingInbox() as unknown as EmailService,
+    new CapturingPhone() as unknown as SmsService,
+    new CapturingLeads() as unknown as CrmLeadCapture,
+    openGate,
+    drafts as unknown as LeadDrafts,
+  );
+  const assist = {
+    mode: "assist",
+    name: "Luis Ortega",
+    business: "Techos Ortega",
+    phone: "(512) 555-0149",
+    email: "luis@techosortega.com",
+    day: "",
+    time: "",
+    lang: "es",
+    consent: true,
+    role: "owner",
+    trade: "roofing",
+    timing: "week",
+    page: "/landing4",
+  };
+  const ok = await controller.submit(context().ctx, { ...assist, draft: "abcdefghij0123456789abcd" }) as unknown as { ok: boolean };
+  assertEquals(ok.ok, true);
+  assertEquals(drafts.ids, ["abcdefghij0123456789abcd"], "the draft the request named");
+  // no draft on the request: the coordinator is handed nothing readable and ignores it
+  await controller.submit(context().ctx, { ...assist, phone: "(512) 555-0150" });
+  assertEquals(drafts.ids, ["abcdefghij0123456789abcd", undefined]);
+  // a refused request marks nothing: the person has not sent the form
+  const refused = await controller.submit(context().ctx, { ...assist, email: "", draft: "zzzzzzzzzzzzzzzzzzzzzzzz" }) as unknown as { ok: boolean };
+  assertEquals(refused.ok, false);
+  assertEquals(drafts.ids.length, 2);
+});
+

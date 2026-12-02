@@ -16,14 +16,28 @@
  * generic." The page is for every trade, so the question about what the business does lists the
  * whole field instead of the brief's three trades (painting or drywall, remodeling, flooring or
  * tile), and no answer to it counts against the lead: it tells the team who they are calling.
+ * REQ-1185 — the field is a row of trades, one button each (ASSIST_TRADES).
  */
 export const ASSIST_ROLES = ["owner", "admin", "other"] as const;
-/** REQ-1183 — construction or remodeling (painting, drywall and flooring with them), landscaping or
- *  cleaning, plumbing with electrical and A/C, another service */
+/**
+ * REQ-1185 — Hans, on the recorded call of 2026-11-28 (16:55), at this question: "it should
+ * probably just have a bunch of trades there. Like it should have HVAC, plumbing, electrical,
+ * because it's just buttons, right? … you can have like 10. If you did HVAC, plumbing, mechanical,
+ * framing, painting, landscaping, cleaning, roofing … flooring, remodel, and then you could have
+ * like other, and then other is just other." The trades, in the order he named them.
+ */
 export const ASSIST_TRADES = [
-  "construction",
-  "landscaping",
+  "hvac",
   "plumbing",
+  "electrical",
+  "mechanical",
+  "framing",
+  "painting",
+  "landscaping",
+  "cleaning",
+  "roofing",
+  "flooring",
+  "remodeling",
   "other",
 ] as const;
 export const ASSIST_TIMINGS = ["week", "month", "later", "info"] as const;
@@ -34,14 +48,14 @@ export type AssistTiming = typeof ASSIST_TIMINGS[number];
 export type AssistQuestionId = "role" | "trade" | "timing";
 
 /**
- * REQ-1183 — the options the trade question had while the page was the painting campaign's. A page
- * opened before the release still posts them; each is read as the option that holds it now, so a
- * request sent from a tab left open is not refused.
+ * An option the trade question had before and has no more. A page opened before a release still
+ * posts it; it is read as the option that holds it now, so a request sent from a tab left open is
+ * not refused. REQ-1185 — for a day (REQ-1183) the question had four grouped options; three of
+ * them are options still (landscaping, plumbing, other) and "construction or remodeling" is read
+ * as remodeling. The three it had before that — painting, remodeling, flooring — are options again.
  */
 export const ASSIST_TRADES_BEFORE: Readonly<Record<string, AssistTrade>> = {
-  painting: "construction",
-  remodeling: "construction",
-  flooring: "construction",
+  construction: "remodeling",
 };
 
 /** one answer to each of the three questions */
@@ -77,10 +91,18 @@ export const ASSIST_LABELS_EN: Record<
   trade: {
     q: "What the business does",
     options: {
-      construction: "Construction or remodeling",
-      landscaping: "Landscaping or cleaning",
-      plumbing: "Plumbing, electrical or HVAC",
-      other: "Another service",
+      hvac: "HVAC",
+      plumbing: "Plumbing",
+      electrical: "Electrical",
+      mechanical: "Mechanical",
+      framing: "Framing",
+      painting: "Painting",
+      landscaping: "Landscaping",
+      cleaning: "Cleaning",
+      roofing: "Roofing",
+      flooring: "Flooring",
+      remodeling: "Remodeling",
+      other: "Other",
     },
   },
   timing: {

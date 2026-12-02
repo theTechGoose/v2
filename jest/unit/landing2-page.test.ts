@@ -159,7 +159,13 @@ describe("REQ-081 /landing2 is wired to the site's one sources", () => {
   test("the pixel loads on /landing2 as on the other two websites, and the app shell treats it as Spanish-first", () => {
     expect(isPixelPage("/landing2")).toBe(true);
     expect(isPixelPage("/landing2/")).toBe(true);
-    expect(read("front-end/routes/_app.tsx")).toMatch(/"\/landing2"/);
+    // REQ-1189: the shell reads a landing page from the one rule (shared/landing-pages), no list
+    expect(read("front-end/routes/_app.tsx")).toMatch(
+      /const spanishFirst = isLandingPage\(url\.pathname\)/,
+    );
+    expect(
+      /^\/landing\d*$/.test("/landing2"),
+    ).toBe(true);
   });
 
   test("the signup island sends the code, confirms it against the real verify endpoint and fires the Lead once; the demo island posts the booking", () => {

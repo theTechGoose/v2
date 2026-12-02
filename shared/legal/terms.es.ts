@@ -551,7 +551,7 @@ export const PRIVACY_POLICY_ES: LegalDoc = {
         ),
         labeled(
           "Información del dispositivo y de uso",
-          "Cuando usa nuestros sitios web o Servicios, podemos recopilar automáticamente información como la dirección IP, el tipo de navegador, el tipo de dispositivo, el sistema operativo, las páginas o funciones a las que se accede, las fechas y horas de acceso, las páginas de referencia, la información de sesión, la información de errores y diagnóstico, la ubicación aproximada derivada de la dirección IP y las interacciones con los Servicios. Podemos usar cookies, píxeles, kits de desarrollo de software, almacenamiento local y tecnologías similares para autenticación, seguridad, análisis, preferencias, rendimiento y marketing.",
+          "Cuando usa nuestros sitios web o Servicios, podemos recopilar automáticamente información como la dirección IP, el tipo de navegador, el tipo de dispositivo, el sistema operativo, las páginas o funciones a las que se accede, las fechas y horas de acceso, las páginas de referencia, la información de sesión, la información de errores y diagnóstico, la ubicación aproximada derivada de la dirección IP y las interacciones con los Servicios, incluida la información que usted escribe en un formulario de nuestros sitios web a medida que la escribe, antes de enviar el formulario. Podemos usar cookies, píxeles, kits de desarrollo de software, almacenamiento local y tecnologías similares para autenticación, seguridad, análisis, preferencias, rendimiento y marketing.",
         ),
       ],
     },

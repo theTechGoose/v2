@@ -62,6 +62,8 @@ export interface ApiOptions {
   query?: Record<string, string | number | boolean | undefined>;
   /** AbortSignal pass-through. */
   signal?: AbortSignal;
+  /** REQ-1188 — the request outlives the page that made it (a save sent as the tab is hidden) */
+  keepalive?: boolean;
 }
 
 function isServer(): boolean {
@@ -117,6 +119,7 @@ async function request<T>(
     body: body === undefined ? undefined : JSON.stringify(body),
     credentials: "include",
     signal: opts.signal,
+    ...(opts.keepalive ? { keepalive: true } : {}),
   });
 
   const text = await res.text();

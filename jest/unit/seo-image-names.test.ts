@@ -79,6 +79,8 @@ describe("REQ-1195 the content images have names that say what they show", () =>
     ];
     for (const f of trackedTextFiles()) {
       if (f === "jest/unit/seo-image-names.test.ts") continue;
+      // the story names three old files to prove they are gone from the site (they answer 404)
+      if (f === "e2e/company-pages/company-pages.e2e.test.ts") continue;
       const src = read(f);
       for (const re of olds) {
         if (re.test(src)) offenders.push(`${f}: ${re.source}`);

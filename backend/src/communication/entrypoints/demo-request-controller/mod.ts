@@ -4,6 +4,7 @@ import { EmailService } from "@communication/domain/data/email-service/mod.ts";
 import { SmsService } from "@users/domain/data/sms/mod.ts";
 import { CrmLeadCapture } from "@users/domain/coordinators/crm-lead-capture/mod.ts";
 import { RateLimiter } from "@core/data/rate-limit/mod.ts";
+import { LeadDrafts } from "@communication/domain/coordinators/lead-drafts/mod.ts";
 import { teamInbox } from "@communication/domain/business/team-inbox/mod.ts";
 import {
   demoConfirmationSms,
@@ -28,6 +29,9 @@ const WINDOW_MS = 60 * 60 * 1000;
  * `emailed`, `texted`, `lead` — so a text that could not go out (a landline, an opted-out number)
  * still leaves the booking with the team and the page can say so.
  *
+ * REQ-1188 — a request that names the draft the page saved while it was typed (`draft`) marks that
+ * draft sent.
+ *
  * Rate-limited per phone at 5 an hour; a malformed body answers `{ ok:false, reason:"invalid",
  * field }` in the 200 envelope the other public forms use (ContactPublicController).
  */
@@ -38,6 +42,7 @@ export class DemoRequestController {
     private sms: SmsService,
     private leads: CrmLeadCapture,
     private rateLimiter: RateLimiter,
+    private drafts: LeadDrafts,
   ) {}
 
   @Post()
@@ -78,6 +83,9 @@ export class DemoRequestController {
       body: demoConfirmationSms(req),
     });
     await this.leads.enqueue(req.phone, req.origin); // REQ-211 — the lead says where it came from
+    // REQ-1188 — the page saved what was typed as a draft; the request it became names it, so the
+    // draft reads "sent" and the team is not told about an unsent form
+    await this.drafts.sent((body as Record<string, unknown> | null)?.draft);
 
     return ctx.json({
       ok: true,

@@ -18,6 +18,7 @@ import { RoofModule } from "@roof/mod-root.ts";
 import { HrModule } from "@hr/mod-root.ts";
 import { DemoAccountModule } from "@demo-account/mod-root.ts";
 import { HrNotices } from "@hr/domain/coordinators/hr-notices/mod.ts";
+import { LeadDrafts } from "@communication/domain/coordinators/lead-drafts/mod.ts";
 import { CommunicationsModule } from "@communications/mod-root.ts";
 
 @Module({
@@ -61,6 +62,16 @@ await app.init(AppModule);
     }`,
   );
   void leads.drain();
+}
+// REQ-1188 — the landing form's drafts: a request started and never sent is mailed to the team ten
+// minutes after its last change — the same minute sweep (never Deno.cron); every save sweeps too
+{
+  const drafts = app.get(LeadDrafts);
+  const minute = drafts.registerSweep();
+  console.log(
+    `[lead-drafts] minute sweep ${minute ? "on a timer" : "not available"}`,
+  );
+  void drafts.sweep().catch(() => {});
 }
 // REQ-889 — the HR module's 24-hour signing reminders: the same minute sweep (never Deno.cron);
 // every roster read sweeps the account's own too

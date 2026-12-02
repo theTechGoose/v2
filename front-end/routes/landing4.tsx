@@ -4,6 +4,10 @@ import Landing4Lead, {
   type Landing4LeadLabels,
   type Landing4LeadQuestion,
 } from "../islands/Landing4Lead.tsx";
+import Landing4Sample, {
+  type Landing4SampleLabels,
+} from "../islands/Landing4Sample.tsx";
+import { L4_SAMPLES } from "../lib/landing4-samples.ts";
 import { tFor, type Vars } from "../lib/i18n.ts";
 import {
   type Lang,
@@ -58,24 +62,38 @@ import {
  * ("Para contratistas y negocios de servicios"), the description, the sample and the business-name
  * hint name no trade; the only place one is named is the form's question about what the business
  * does, whose options are the whole field (shared/assist-lead).
+ *
+ * REQ-1184..1187 — Hans, on the recorded call of 2026-11-28, going through this page: the audience
+ * line is "Para contratistas y negocios de oficios" / "For trade and contracting businesses"; the
+ * question about the business is a row of trades; the sample is a message typed in a hurry that
+ * becomes a real quote (islands/Landing4Sample.tsx); Monster Assist's card registers.
  */
 const PATH = "/landing4" as const;
 const EMAIL = "hello@documonster.com";
 const EMAIL_HREF = `mailto:${EMAIL}`;
 
 /**
- * The sample: a message and the quote it became — fictional, the same in both languages, and a
- * job of no trade (REQ-1183): whoever reads it can put their own work in its place.
+ * REQ-1186 — the sample quote's own words are the real document's (the `quoteDoc` dictionary the
+ * customer's page reads), in English: the language the customer reads the quote in, whichever
+ * language this page is in. The samples themselves: lib/landing4-samples.ts.
  */
-const SAMPLE_MSG =
-  "Trabajo para María López. Materiales y mano de obra: $1,800.";
-const SAMPLE_DOC = {
-  title: "QUOTE",
-  line1: "Job for María López",
-  line2: "Materials & labor",
-  total: "Total",
-  amount: "$1,800",
-};
+const DOC_KEYS = {
+  tag: "quoteDoc.docTag",
+  from: "quoteDoc.from",
+  to: "quoteDoc.to",
+  job: "quoteDoc.jobDetails",
+  description: "quoteDoc.tableDescription",
+  amount: "quoteDoc.tableAmount",
+  total: "quoteDoc.agreementValue",
+  deposit: "quoteDoc.milestone.deposit",
+  onSigning: "quoteDoc.milestone.onSigning",
+  balance: "quoteDoc.milestone.balance",
+  onCompletion: "quoteDoc.milestone.onCompletion",
+  signHere: "quoteDoc.signHere",
+} as const;
+const DOC_LABELS = Object.fromEntries(
+  Object.entries(DOC_KEYS).map(([id, k]) => [id, tFor("en", k)]),
+) as Landing4SampleLabels["doc"];
 
 /** Art, Ben, Sergio and Keren — their photos tracked under static (REQ-075) */
 const TEAM = [
@@ -91,13 +109,16 @@ const LINE_PLANS = PUBLIC_PLANS.filter((p) => p.custom);
 /** the card the site marks as its most popular, on every page that prices the plans */
 const POPULAR = "monster";
 /**
- * Where each card's button goes: the two self-serve plans to the app's own sign-up (the page has
- * no code card), the assisted plan — the one this page is about — to the demo request above.
+ * Where each card's button goes: the app's own sign-up (the page has no code card). REQ-1187 —
+ * Hans, on the recorded call of 2026-11-28 (15:55): "Monster Assist … it takes you to request a
+ * demo. So it puts you back with the questions … I think it should just be register as well. …
+ * If you want to sign up, sign up." The assisted plan's card registers like the other two;
+ * the demo request stays where it is, at the top of the page and on the bar.
  */
 const PLAN_CTA: Record<string, { href: string; own: boolean }> = {
   free: { href: "/login", own: false },
   monster: { href: "/login", own: false },
-  assist: { href: "#demo", own: true },
+  assist: { href: "/login", own: false },
 };
 const DEFAULT_CTA = { href: "#demo", own: true };
 
@@ -163,6 +184,20 @@ export default define.page(function Landing4(ctx) {
     errConsent: t3("errConsentDemo"),
   };
   const say = (f: { en: string; es: string }) => (lang === "es" ? f.es : f.en);
+  // REQ-1186 — the words around the sample, in the page's language; the quote's own in English
+  const sampleLabels: Landing4SampleLabels = {
+    fromMsg: t4("fromMsg"),
+    toQuote: t4("toQuote"),
+    sample: t4("sample"),
+    yourBiz: t4("yourBiz"),
+    yourBizHint: t4("yourBizHint"),
+    ready: t4("ready"),
+    picker: t4("samplePicker"),
+    sampleOf: L4_SAMPLES.map((_, n) =>
+      t4("sampleOf", { n: n + 1, total: L4_SAMPLES.length })
+    ),
+    doc: DOC_LABELS,
+  };
 
   return (
     <>
@@ -286,30 +321,11 @@ export default define.page(function Landing4(ctx) {
                   </li>
                 ))}
               </ol>
-              <div class="l2-card l4-sample" data-cy="l4-sample">
-                <span class="l2-eyebrow">{t4("fromMsg")}</span>
-                <div class="l4-sample__msg" lang="es">{SAMPLE_MSG}</div>
-                <div class="l4-sample__arrow" aria-hidden="true">↓</div>
-                <span class="l2-eyebrow">{t4("toQuote")}</span>
-                <div class="l4-sample__doc">
-                  <span class="l4-sample__tag">{t4("sample")}</span>
-                  <div class="l4-sample__biz">{t4("yourBiz")}</div>
-                  <div class="l2-h l4-sample__title" lang="en">
-                    {SAMPLE_DOC.title}
-                  </div>
-                  <div class="l4-sample__lines" lang="en">
-                    <div class="l4-sample__line l4-sample__line--head">
-                      {SAMPLE_DOC.line1}
-                    </div>
-                    <div class="l4-sample__line">{SAMPLE_DOC.line2}</div>
-                    <div class="l4-sample__line l4-sample__line--total">
-                      <span>{SAMPLE_DOC.total}</span>
-                      <span>{SAMPLE_DOC.amount}</span>
-                    </div>
-                  </div>
-                  <div class="l4-sample__ready">{t4("ready")}</div>
-                </div>
-              </div>
+              <Landing4Sample
+                samples={L4_SAMPLES}
+                labels={sampleLabels}
+                lang={lang}
+              />
             </div>
           </section>
 

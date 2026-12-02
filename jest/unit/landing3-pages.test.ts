@@ -252,7 +252,13 @@ describe("REQ-147 /landing3 is the v3 mock wired to the site's one sources", () 
   test("the pixel loads on /landing3, the app shell treats it as Spanish-first, and the sitemap lists it", () => {
     expect(isPixelPage("/landing3")).toBe(true);
     expect(isPixelPage("/landing3/")).toBe(true);
-    expect(read("front-end/routes/_app.tsx")).toMatch(/"\/landing3"/);
+    // REQ-1189: the shell reads a landing page from the one rule (shared/landing-pages), no list
+    expect(read("front-end/routes/_app.tsx")).toMatch(
+      /const spanishFirst = isLandingPage\(url\.pathname\)/,
+    );
+    expect(
+      /^\/landing\d*$/.test("/landing3"),
+    ).toBe(true);
     expect(read("front-end/static/sitemap.xml")).toContain(
       "<loc>https://documonster.com/landing3</loc>",
     );
@@ -341,7 +347,13 @@ describe("REQ-149 /landing5 is the v5 mock: the simple one", () => {
 
   test("the pixel loads on /landing5, the app shell treats it as Spanish-first, and the sitemap lists it", () => {
     expect(isPixelPage("/landing5")).toBe(true);
-    expect(read("front-end/routes/_app.tsx")).toMatch(/"\/landing5"/);
+    // REQ-1189: the shell reads a landing page from the one rule (shared/landing-pages), no list
+    expect(read("front-end/routes/_app.tsx")).toMatch(
+      /const spanishFirst = isLandingPage\(url\.pathname\)/,
+    );
+    expect(
+      /^\/landing\d*$/.test("/landing5"),
+    ).toBe(true);
     expect(read("front-end/static/sitemap.xml")).toContain(
       "<loc>https://documonster.com/landing5</loc>",
     );

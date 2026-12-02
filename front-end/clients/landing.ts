@@ -12,6 +12,7 @@ import type {
   AssistTiming,
   AssistTrade,
 } from "../../shared/assist-lead/mod.ts";
+import type { LeadDraftSave } from "../../shared/lead-draft/mod.ts";
 
 /** REQ-211 — every landing post also says the page it was made on and the ad on its URL (`?ad=`),
  *  read from the browser's location; on the server (no location) the input goes as it is */
@@ -78,10 +79,16 @@ export interface DemoRequestInput {
   lang: Lang;
   /** the TCPA consent box — the page only posts once it is ticked */
   consent: boolean;
+  /** REQ-1188 — the draft the page saved while this request was typed; the request marks it sent */
+  draft?: string;
   /** REQ-211 — attached by the client from the browser's location */
   page?: string;
   ad?: string;
 }
+
+/** REQ-1188 — one save of what the demo request holds so far (shared/lead-draft); the page and the
+ *  ad are attached by the client from the browser's location */
+export type LeadDraftInput = Omit<LeadDraftSave, "origin">;
 
 export type DemoRequestResult =
   | {
@@ -102,6 +109,21 @@ export const landingClient = {
   sendOtp(input: SendOtpInput, opts: ApiOptions = {}): Promise<SendOtpResult> {
     return api.post<SendOtpResult>(
       "/auth/send-otp",
+      withLeadOrigin(input),
+      opts,
+    );
+  },
+
+  /**
+   * REQ-1188 — POST /lead-draft — what the demo request holds so far, saved as it is typed
+   * (backend LeadDraftController). `keepalive` for the save a tab sends as it is hidden.
+   */
+  saveLeadDraft(
+    input: LeadDraftInput,
+    opts: ApiOptions = {},
+  ): Promise<{ ok: boolean; reason?: string }> {
+    return api.post<{ ok: boolean; reason?: string }>(
+      "/lead-draft",
       withLeadOrigin(input),
       opts,
     );

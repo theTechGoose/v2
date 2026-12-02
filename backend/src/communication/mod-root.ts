@@ -6,6 +6,9 @@ import { NotificationController } from "@communication/entrypoints/notification-
 import { EmailController } from "@communication/entrypoints/email-controller/mod.ts";
 import { ContactPublicController } from "@communication/entrypoints/contact-public-controller/mod.ts";
 import { DemoRequestController } from "@communication/entrypoints/demo-request-controller/mod.ts";
+import { LeadDraftController } from "@communication/entrypoints/lead-draft-controller/mod.ts"; // REQ-1188
+import { LeadDraftStore } from "@communication/domain/data/lead-draft-store/mod.ts"; // REQ-1188
+import { LeadDrafts } from "@communication/domain/coordinators/lead-drafts/mod.ts"; // REQ-1188
 import { VoiceStreamController } from "@communication/entrypoints/voice-stream-controller/mod.ts";
 import { OutboxController } from "@communication/entrypoints/outbox-controller/mod.ts"; // REQ-784
 import { ConversationStore } from "@communication/domain/data/conversation-store/mod.ts";
@@ -41,6 +44,7 @@ import { RateLimiter } from "@core/data/rate-limit/mod.ts";
     EmailController,
     ContactPublicController,
     DemoRequestController,
+    LeadDraftController,
     VoiceStreamController,
     OutboxController,
   ],
@@ -54,6 +58,8 @@ import { RateLimiter } from "@core/data/rate-limit/mod.ts";
     LogPaperworkMessage,
     EmailService,
     RateLimiter,
+    LeadDraftStore,
+    LeadDrafts,
   ],
 })
 export class CommunicationModule {}

@@ -21,6 +21,8 @@
  *    account reached /welcome), Subscribe (the receipt brought the person
  *    back with the plan active — with the plan's price).
  */
+import { isLandingPage, trimPath } from "../landing-pages/mod.ts";
+
 import { planById } from "../quote-flow/pricing-plans.ts";
 
 export const REAL_PIXEL_LOADER =
@@ -68,12 +70,13 @@ const PIXEL_PAGES = new Set([
 ]);
 const PIXEL_PREFIXES = ["/plan/", "/pay/"];
 
-/** the ad funnel's pages — the only ones that load the pixel */
+/**
+ * the ad funnel's pages — the only ones that load the pixel. REQ-1189: a landing page made later
+ * (/landing6 …) is one of them without being added here (shared/landing-pages).
+ */
 export function isPixelPage(pathname: string): boolean {
-  const p = pathname.length > 1 && pathname.endsWith("/")
-    ? pathname.slice(0, -1)
-    : pathname;
-  return PIXEL_PAGES.has(p) ||
+  const p = trimPath(pathname);
+  return PIXEL_PAGES.has(p) || isLandingPage(p) ||
     PIXEL_PREFIXES.some((prefix) => p.startsWith(prefix));
 }
 

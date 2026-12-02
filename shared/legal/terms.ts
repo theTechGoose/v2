@@ -578,7 +578,7 @@ export const PRIVACY_POLICY: LegalDoc = {
         ),
         labeled(
           "Device and Usage Information",
-          "When you use our websites or Services, we may automatically collect information such as IP address, browser type, device type, operating system, pages or features accessed, dates and times of access, referring pages, session information, error and diagnostic information, approximate location derived from IP address, and interactions with the Services. We may use cookies, pixels, software development kits, local storage, and similar technologies for authentication, security, analytics, preferences, performance, and marketing.",
+          "When you use our websites or Services, we may automatically collect information such as IP address, browser type, device type, operating system, pages or features accessed, dates and times of access, referring pages, session information, error and diagnostic information, approximate location derived from IP address, and interactions with the Services, including information you enter into a form on our websites as you enter it, before the form is submitted. We may use cookies, pixels, software development kits, local storage, and similar technologies for authentication, security, analytics, preferences, performance, and marketing.",
         ),
       ],
     },
