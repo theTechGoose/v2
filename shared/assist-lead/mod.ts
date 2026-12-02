@@ -11,12 +11,19 @@
  * the team's email words them in English from here. And the form's fit, as the brief counts it.
  * Shared: the island (front-end/islands/Landing4Lead.tsx) and the parser
  * (backend demo-request) both read this one file. Pure.
+ *
+ * REQ-1183 — Raphael, 2026-12-01: "landing 4 is currently for painters etc... we need to make it
+ * generic." The page is for every trade, so the question about what the business does lists the
+ * whole field instead of the brief's three trades (painting or drywall, remodeling, flooring or
+ * tile), and no answer to it counts against the lead: it tells the team who they are calling.
  */
 export const ASSIST_ROLES = ["owner", "admin", "other"] as const;
+/** REQ-1183 — construction or remodeling (painting, drywall and flooring with them), landscaping or
+ *  cleaning, plumbing with electrical and A/C, another service */
 export const ASSIST_TRADES = [
-  "painting",
-  "remodeling",
-  "flooring",
+  "construction",
+  "landscaping",
+  "plumbing",
   "other",
 ] as const;
 export const ASSIST_TIMINGS = ["week", "month", "later", "info"] as const;
@@ -25,6 +32,17 @@ export type AssistRole = typeof ASSIST_ROLES[number];
 export type AssistTrade = typeof ASSIST_TRADES[number];
 export type AssistTiming = typeof ASSIST_TIMINGS[number];
 export type AssistQuestionId = "role" | "trade" | "timing";
+
+/**
+ * REQ-1183 — the options the trade question had while the page was the painting campaign's. A page
+ * opened before the release still posts them; each is read as the option that holds it now, so a
+ * request sent from a tab left open is not refused.
+ */
+export const ASSIST_TRADES_BEFORE: Readonly<Record<string, AssistTrade>> = {
+  painting: "construction",
+  remodeling: "construction",
+  flooring: "construction",
+};
 
 /** one answer to each of the three questions */
 export interface AssistAnswers {
@@ -59,9 +77,9 @@ export const ASSIST_LABELS_EN: Record<
   trade: {
     q: "What the business does",
     options: {
-      painting: "Painting or drywall",
-      remodeling: "Remodeling",
-      flooring: "Flooring or tile installation",
+      construction: "Construction or remodeling",
+      landscaping: "Landscaping or cleaning",
+      plumbing: "Plumbing, electrical or HVAC",
       other: "Another service",
     },
   },
@@ -76,7 +94,10 @@ export const ASSIST_LABELS_EN: Record<
   },
 };
 
-/** an answer read strictly: one of the question's options, or undefined */
+/**
+ * An answer read strictly: one of the question's options, or undefined. REQ-1183 — an option the
+ * trade question used to have is read as the one that holds it now.
+ */
 export function assistOption(
   id: AssistQuestionId,
   value: unknown,
@@ -84,7 +105,11 @@ export function assistOption(
   if (typeof value !== "string") return undefined;
   const v = value.trim();
   const q = ASSIST_QUESTIONS.find((x) => x.id === id);
-  return q && q.options.includes(v) ? v : undefined;
+  if (!q) return undefined;
+  if (q.options.includes(v)) return v;
+  return id === "trade" && Object.hasOwn(ASSIST_TRADES_BEFORE, v)
+    ? ASSIST_TRADES_BEFORE[v]
+    : undefined;
 }
 
 /** the three answers out of a form's post; the first question without one of its options is named */
@@ -105,17 +130,15 @@ export function assistAnswersOf(
 
 /**
  * The form's fit, as the brief counts a qualified lead: an owner or an administrator (the person
- * who decides), a trade the campaign supports, a document needed within 30 days. `misses` names
- * every reason it is not. The form only identifies fit — "human follow-up confirms it".
+ * who decides) and a document needed within 30 days. `misses` names every reason it is not. The
+ * form only identifies fit — "human follow-up confirms it". REQ-1183 — what the business does is
+ * no part of it: the page is for every trade, so "another service" is as much a lead as a painter.
  */
 export function assistLeadFit(
   a: AssistAnswers,
 ): { fit: boolean; misses: string[] } {
   const misses: string[] = [];
   if (a.role === "other") misses.push("not an owner or administrator");
-  if (a.trade === "other") {
-    misses.push("a trade outside painting, remodeling and flooring");
-  }
   if (a.timing !== "week" && a.timing !== "month") {
     misses.push("no document needed in the next 30 days");
   }

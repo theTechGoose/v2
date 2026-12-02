@@ -284,7 +284,7 @@ Deno.test("REQ-1172 demo-request int — a Monster Assist demo request is a book
     lang: "es",
     consent: true,
     role: "admin",
-    trade: "remodeling",
+    trade: "construction",
     timing: "month",
     page: "/landing4",
     ad: "video1",
@@ -312,7 +312,7 @@ Deno.test("REQ-1172 demo-request int — a Monster Assist demo request is a book
     assertMatch(body, /Business:<\/strong> Pinturas García LLC/);
     assertMatch(body, /Email:<\/strong> jose\.garcia@gmail\.com/);
     assertMatch(body, /Role in the business:<\/strong> Handles the administration/);
-    assertMatch(body, /What the business does:<\/strong> Remodeling/);
+    assertMatch(body, /What the business does:<\/strong> Construction or remodeling/);
     assertMatch(body, /Next quote or invoice:<\/strong> In the next 30 days/);
     assertMatch(body, /Form fit:<\/strong> yes/);
     assertMatch(body, /Consent:<\/strong> yes/);
@@ -333,6 +333,73 @@ Deno.test("REQ-1172 demo-request int — a Monster Assist demo request is a book
     const { inbox, phone, leads, controller } = make();
     const res = await controller.submit(context().ctx, body) as unknown as Reply;
     assertEquals([res.ok, res.reason, res.field], [false, "invalid", named]);
+    assertEquals(inbox.sent.length + phone.sent.length + leads.calls.length, 0);
+  }
+});
+
+// REQ-1183 — Raphael, 2026-12-01: "landing 4 is currently for painters etc... we need to make it
+// generic." What the business does is asked of every trade and counts against none.
+Deno.test("REQ-1183 demo-request int — /landing4's demo request from a business of any service is taken and is a fit when the person and the 30 days are: the team's email names what it does in the generic options' words; a page opened before the release still posts one of the question's old options, which is taken and read as construction; what never was an option is refused by name and nothing is sent", async () => {
+  class OriginLeads {
+    calls: unknown[][] = [];
+    enqueue(...args: unknown[]): Promise<void> {
+      this.calls.push(args);
+      return Promise.resolve();
+    }
+  }
+  const assist = (trade: string) => ({
+    mode: "assist",
+    name: "Rosa Méndez",
+    business: "Limpieza Total LLC",
+    phone: "(512) 555-0183",
+    email: "rosa@limpiezatotal.com",
+    day: "",
+    time: "",
+    lang: "es",
+    consent: true,
+    role: "owner",
+    trade,
+    timing: "week",
+    page: "/landing4",
+    ad: "video1",
+  });
+  const make = () => {
+    const inbox = new CapturingInbox();
+    const phone = new CapturingPhone();
+    const leads = new OriginLeads();
+    const controller = new DemoRequestController(
+      inbox as unknown as EmailService,
+      phone as unknown as SmsService,
+      leads as unknown as CrmLeadCapture,
+      openGate,
+    );
+    return { inbox, phone, leads, controller };
+  };
+  for (
+    const [trade, row] of [
+      ["construction", "Construction or remodeling"],
+      ["landscaping", "Landscaping or cleaning"],
+      ["plumbing", "Plumbing, electrical or HVAC"],
+      ["other", "Another service"],
+      // the options the question had while the page was the painting campaign's
+      ["painting", "Construction or remodeling"],
+      ["remodeling", "Construction or remodeling"],
+      ["flooring", "Construction or remodeling"],
+    ] as const
+  ) {
+    const { inbox, phone, leads, controller } = make();
+    const res = await controller.submit(context().ctx, assist(trade)) as unknown as Reply;
+    assertEquals([trade, res.ok, res.mode, res.emailed, res.texted, res.lead], [trade, true, "assist", true, true, true]);
+    assertEquals(inbox.sent[0].subject, "[assist] Rosa Méndez · Limpieza Total LLC — form fit: yes", `${trade}: a fit`);
+    const body = inbox.sent[0].htmlBody ?? "";
+    assertEquals(body.includes(`What the business does:</strong> ${row}</p>`), true, `${trade}: read as "${row}"`);
+    assertMatch(body, /Form fit:<\/strong> yes — follow-up confirms it/);
+    assertEquals([phone.sent.length, leads.calls.length], [1, 1]);
+  }
+  for (const never of ["roofing", "toString", ""]) {
+    const { inbox, phone, leads, controller } = make();
+    const res = await controller.submit(context().ctx, assist(never)) as unknown as Reply;
+    assertEquals([never, res.ok, res.reason, res.field], [never, false, "invalid", "trade"]);
     assertEquals(inbox.sent.length + phone.sent.length + leads.calls.length, 0);
   }
 });

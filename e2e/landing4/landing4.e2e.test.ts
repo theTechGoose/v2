@@ -15,6 +15,11 @@
  *
  * The page: front-end/routes/landing4.tsx, its island Landing4Lead (→ POST /demo-request, mode
  * "assist") and front-end/static/landing4.css over landing2.css. The stories run on the fakes.
+ *
+ * REQ-1183 — Raphael, 2026-12-01: "landing 4 is currently for painters etc... we need to make it
+ * generic." The page is the same page for every trade: who it is for, the description, the sample
+ * and the business-name hint name none; the question about what the business does lists the whole
+ * field.
  */
 import { story, type StoryTools } from "#shots";
 import { PUBLIC_PLANS } from "../../shared/quote-flow/pricing-plans.ts";
@@ -141,7 +146,7 @@ Deno.test("REQ-1171: /landing4 is the Monster Assist page of the November 2026 b
     await page.setViewportSize(DESKTOP);
     await page.goto("/landing4");
     // Spanish first: the brief's lines, word for word
-    await expect.see("Para negocios de pintura y remodelación");
+    await expect.see("Para contratistas y negocios de servicios"); // REQ-1183
     await expect.see("Ayuda con tus cotizaciones,");
     await expect.see("contratos y facturas.");
     await expect.see(
@@ -161,9 +166,9 @@ Deno.test("REQ-1171: /landing4 is the Monster Assist page of the November 2026 b
     );
     // the sample: the Spanish message, the English quote, marked a sample, ready for review
     await expect.see(
-      "Pintar 3 habitaciones. Materiales y mano de obra: $1,800.",
+      "Trabajo para María López. Materiales y mano de obra: $1,800.",
     );
-    await expect.see("Interior painting, 3 rooms");
+    await expect.see("Job for María López");
     await expect.see("Muestra");
     await expect.see("Lista para que la revises");
     expect.eq(
@@ -355,7 +360,7 @@ Deno.test("REQ-1171: /landing4 is the Monster Assist page of the November 2026 b
       "the toggle keeps the ad",
     );
     // English on the toggle
-    await expect.see("For painting and remodeling businesses");
+    await expect.see("For contractors and service businesses"); // REQ-1183
     await expect.see("Help with your quotes,");
     await expect.see("contracts and invoices.");
     await expect.see("Support by phone, text and email.");
@@ -494,7 +499,7 @@ Deno.test("REQ-1172: the demo request on /landing4 asks the three qualifying que
     );
     expect.eq(
       await said("trade"),
-      "¿A qué se dedica tu negocio? / Pintura o drywall / Remodelación / Instalación de pisos o azulejos / Otro servicio",
+      "¿A qué se dedica tu negocio? / Construcción o remodelación / Jardinería o limpieza / Plomería, electricidad o A/C / Otro servicio",
       "the trade question",
     );
     expect.eq(
@@ -532,7 +537,7 @@ Deno.test("REQ-1172: the demo request on /landing4 asks the three qualifying que
       0,
       "the notice is gone",
     );
-    await question("trade").locator("input[value='remodeling']").check();
+    await question("trade").locator("input[value='construction']").check();
     await question("timing").waitFor({ state: "visible" });
     expect.eq(await stepLine(), "Paso 3 de 4", "the third step");
     await question("timing").locator("input[value='month']").check();
@@ -580,7 +585,7 @@ Deno.test("REQ-1172: the demo request on /landing4 asks the three qualifying que
       .evaluateAll((els: HTMLInputElement[]) => els.map((e) => e.value));
     expect.eq(
       chosen.join(","),
-      "admin,remodeling,month",
+      "admin,construction,month",
       "the answers are kept",
     );
     await next.click();
@@ -610,7 +615,7 @@ Deno.test("REQ-1172: the demo request on /landing4 asks the three qualifying que
     const body = posts[0];
     expect.eq(
       [body.mode, body.role, body.trade, body.timing].join(","),
-      "assist,admin,remodeling,month",
+      "assist,admin,construction,month",
       "an assist request with the three answers",
     );
     expect.eq(
@@ -639,4 +644,219 @@ Deno.test("REQ-1172: the demo request on /landing4 asks the three qualifying que
         .filter((c) => c[0] === "track" && c[1] === "Lead").length
     );
     expect.eq(lead, 1, "one Lead on the pixel");
+  }));
+
+/** REQ-1183 — what the page says to every trade, and the question that asks which one */
+const GENERIC = {
+  es: {
+    tag: "Para contratistas y negocios de servicios",
+    was: "Para negocios de pintura y remodelación",
+    description:
+      "Cotizaciones, contratos y facturas para contratistas y negocios de servicios. Comparte los detalles de tu trabajo en español y recibe ayuda de nuestro equipo con Monster Assist.",
+    trade:
+      "¿A qué se dedica tu negocio? / Construcción o remodelación / Jardinería o limpieza / Plomería, electricidad o A/C / Otro servicio",
+  },
+  en: {
+    tag: "For contractors and service businesses",
+    was: "For painting and remodeling businesses",
+    description:
+      "Quotes, contracts and invoices for contractors and service businesses. Share your job details in Spanish and get help from our team with Monster Assist.",
+    trade:
+      "What does your business do? / Construction or remodeling / Landscaping or cleaning / Plumbing, electrical or HVAC / Another service",
+  },
+} as const;
+/** what names one trade — the words the page carried while it was the painting campaign's */
+const TRADE_WORDS =
+  "pintur|pintar|pintor|paint|drywall|remodel|\\bpisos?\\b|azulejo|flooring|\\btile|habitaci|\\brooms?\\b";
+
+Deno.test("REQ-1183: /landing4 is generic — the same page for every trade: who it is for, the description, the sample and the business-name hint name no trade, in Spanish and in English; the only place one is named is the question that asks what the business does, which lists the whole field on one line each; and a business of another service goes through the form and is posted as it answered", (t) =>
+  story(t, async ({ page, expect }) => {
+    const posts = watchPosts(page, "/demo-request");
+    for (const lang of ["es", "en"] as const) {
+      const said = GENERIC[lang];
+      await page.setViewportSize(DESKTOP);
+      await page.goto(`/landing4?lang=${lang}`);
+      await expect.see(said.tag);
+      await expect.notSee(said.was);
+      // the sample: a job of no trade, the Spanish message and the English quote it became
+      await expect.see(
+        "Trabajo para María López. Materiales y mano de obra: $1,800.",
+      );
+      await expect.see("Job for María López");
+      await expect.notSee("Pintar 3 habitaciones");
+      await expect.notSee("Interior painting, 3 rooms");
+      // one read of the whole page: its head, every text on it, every hint in a field
+      const read = await page.evaluate((words: string) => {
+        const TRADE = new RegExp(words, "i");
+        const ASKS = "[data-cy='l4-lead-q'][data-q='trade']";
+        const named: string[] = [];
+        const walk = document.createTreeWalker(document.body, 4);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          const text = (n.textContent ?? "").trim();
+          const el = n.parentElement;
+          if (!text || !el || el.closest("script,style")) continue;
+          if (el.closest(ASKS)) continue;
+          if (TRADE.test(text)) named.push(text.slice(0, 70));
+        }
+        const hints = [
+          ...document.querySelectorAll<HTMLInputElement>("input[placeholder]"),
+        ].map((i) => i.placeholder);
+        const head = [
+          document.title,
+          ...[...document.querySelectorAll<HTMLMetaElement>(
+            "meta[name='description'],meta[property^='og:'],meta[name^='twitter:']",
+          )].map((m) => m.content),
+        ];
+        for (const s of [...hints, ...head]) {
+          if (TRADE.test(s)) named.push(s.slice(0, 70));
+        }
+        const q = document.querySelector<HTMLElement>(ASKS);
+        return {
+          named,
+          description: document.querySelector<HTMLMetaElement>(
+            "meta[name='description']",
+          )?.content ?? "",
+          hint: document.querySelector<HTMLInputElement>("#lead-business")
+            ?.placeholder ?? "",
+          trade: q
+            ? [
+              q.querySelector("legend")?.textContent ?? "",
+              ...[...q.querySelectorAll("label")].map((l) =>
+                l.textContent ?? ""
+              ),
+            ].map((s) => s.trim()).join(" / ")
+            : "",
+          values: q
+            ? [...q.querySelectorAll<HTMLInputElement>("input")].map((i) =>
+              i.value
+            ).join(",")
+            : "",
+        };
+      }, TRADE_WORDS);
+      expect.eq(
+        read.named.join(" | "),
+        "",
+        `${lang}: no trade is named outside the question that asks for one`,
+      );
+      expect.eq(read.description, said.description, `${lang}: the description`);
+      expect.eq(read.hint, "Servicios García", `${lang}: the business hint`);
+      expect.eq(read.trade, said.trade, `${lang}: the trade question`);
+      expect.eq(
+        read.values,
+        "construction,landscaping,plumbing,other",
+        `${lang}: its options`,
+      );
+      // the question on view: every option on one line on a laptop, a phone and a short phone;
+      // and where the first question's whole card is above the fold (REQ-1175: a laptop, a
+      // phone), this one's is too
+      for (const size of [LAPTOP, PHONE, SHORT_PHONE]) {
+        await page.setViewportSize(size);
+        await page.goto(`/landing4?lang=${lang}`);
+        const role = page.locator(
+          "[data-cy='l4-lead-q'][data-q='role'] input[value='owner']",
+        );
+        const trade = page.locator("[data-cy='l4-lead-q'][data-q='trade']");
+        await clickUntil(page, "[data-cy='l4-lead-next']", async () => {
+          if (await trade.isVisible()) return true;
+          if (!(await role.isChecked())) {
+            await role.check({ force: true }).catch(() => {});
+          }
+          return await trade.isVisible();
+        });
+        const laid = await page.evaluate(() => {
+          const q = document.querySelector<HTMLElement>(
+            "[data-cy='l4-lead-q'][data-q='trade']",
+          )!;
+          const rows = [...q.querySelectorAll<HTMLElement>("label span")].map(
+            (s) => {
+              const line = parseFloat(getComputedStyle(s).lineHeight);
+              const pad = parseFloat(getComputedStyle(s).paddingTop) +
+                parseFloat(getComputedStyle(s).paddingBottom);
+              return {
+                text: (s.textContent ?? "").trim(),
+                lines: Math.round(
+                  (s.getBoundingClientRect().height - pad) /
+                    line,
+                ),
+                clipped: s.scrollWidth > s.clientWidth + 1,
+              };
+            },
+          );
+          const bar = document.querySelector<HTMLElement>(
+            "[data-cy='l4-stickybar']",
+          );
+          const shown = bar && getComputedStyle(bar).display !== "none";
+          const fold = innerHeight -
+            (shown && bar ? bar.getBoundingClientRect().height : 0);
+          const card = document.querySelector<HTMLElement>(
+            "[data-cy='l4-lead']",
+          )!.getBoundingClientRect();
+          return {
+            rows,
+            fold,
+            card: card.bottom,
+            scrollY,
+            wide: document.documentElement.scrollWidth,
+          };
+        });
+        const at = `${lang} ${size.width}×${size.height}`;
+        expect.eq(
+          laid.rows.filter((r) => r.lines !== 1 || r.clipped).map((r) =>
+            `${r.text} (${r.lines} lines)`
+          ).join(" | "),
+          "",
+          `${at}: every option of the trade question is on one line, unclipped`,
+        );
+        if (size !== SHORT_PHONE) {
+          expect(
+            laid.scrollY === 0 && laid.card <= laid.fold,
+            `${at}: the whole card is above the fold with the trade question on view (${
+              Math.round(laid.card)
+            } ≤ ${Math.round(laid.fold)}, scrolled ${laid.scrollY})`,
+          );
+        }
+        expect(
+          laid.wide <= size.width,
+          `${at}: nothing wider than the window (${laid.wide})`,
+        );
+      }
+    }
+    // a business of another service: through the form like any other
+    await page.setViewportSize(DESKTOP);
+    await page.goto("/landing4?lang=es&ad=video1");
+    const form = page.locator("[data-cy='l4-lead-form']");
+    const question = (q: string) =>
+      form.locator(`[data-cy='l4-lead-q'][data-q='${q}']`);
+    await clickUntil(
+      page,
+      "[data-cy='l4-lead-q'][data-q='role'] input[value='owner']",
+      () => question("trade").isVisible(),
+    );
+    await question("trade").locator("input[value='other']").check();
+    await question("timing").waitFor({ state: "visible" });
+    await question("timing").locator("input[value='week']").check();
+    await page.locator("#lead-name").waitFor({ state: "visible" });
+    await page.locator("#lead-name").fill("Rosa Méndez");
+    await page.locator("#lead-business").fill("Limpieza Total LLC");
+    const cell = `512${digits()}`;
+    await page.locator("#lead-phone").fill(cell);
+    await page.locator("#lead-email").fill("rosa@limpiezatotal.com");
+    await page.locator("[data-cy='l4-lead-submit']").click();
+    await page.locator("[data-cy='l4-lead-done']").waitFor({
+      state: "visible",
+    });
+    await expect.see("Gracias por tu interés en Monster Assist");
+    expect.eq(posts.length, 1, "one POST /demo-request");
+    expect.eq(
+      [posts[0].mode, posts[0].role, posts[0].trade, posts[0].timing].join(
+        ",",
+      ),
+      "assist,owner,other,week",
+      "an assist request from a business of another service",
+    );
+    expect.eq(
+      [posts[0].business, posts[0].page, posts[0].ad].join(" | "),
+      "Limpieza Total LLC | /landing4 | video1",
+      "the business, the page and the ad",
+    );
   }));

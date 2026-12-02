@@ -52,16 +52,26 @@ import {
  * `?ad=` on the URL picks nothing: it is kept on the language toggle and rides the form's post as
  * the lead's origin (REQ-211). Spanish first (REQ-002), English on the one-link toggle, on the l2
  * design system with landing4.css for this page's own layouts. REQ-148 (the v4 mock) is superseded.
+ *
+ * REQ-1183 — Raphael, 2026-12-01: "landing 4 is currently for painters etc... we need to make it
+ * generic." The brief sold to two trades; the page is the same page for every one. Who it is for
+ * ("Para contratistas y negocios de servicios"), the description, the sample and the business-name
+ * hint name no trade; the only place one is named is the form's question about what the business
+ * does, whose options are the whole field (shared/assist-lead).
  */
 const PATH = "/landing4" as const;
 const EMAIL = "hello@documonster.com";
 const EMAIL_HREF = `mailto:${EMAIL}`;
 
-/** the sample: a contractor's message and the quote it became — fictional, the same on both pages */
-const SAMPLE_MSG = "Pintar 3 habitaciones. Materiales y mano de obra: $1,800.";
+/**
+ * The sample: a message and the quote it became — fictional, the same in both languages, and a
+ * job of no trade (REQ-1183): whoever reads it can put their own work in its place.
+ */
+const SAMPLE_MSG =
+  "Trabajo para María López. Materiales y mano de obra: $1,800.";
 const SAMPLE_DOC = {
   title: "QUOTE",
-  line1: "Interior painting, 3 rooms",
+  line1: "Job for María López",
   line2: "Materials & labor",
   total: "Total",
   amount: "$1,800",
