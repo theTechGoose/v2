@@ -103,7 +103,8 @@ function families(): Set<string> {
       keys.add(`landing3.plan.${p.id}.${part}`);
     }
   }
-  for (const id of ["terms", "refunds", "privacy", "sms"]) {
+  // REQ-1192: and the two company pages' links (about, clients)
+  for (const id of ["terms", "refunds", "privacy", "sms", "about", "clients"]) {
     keys.add(`landing3.footer.${id}`);
     keys.add(`landing5.footer.${id}`);
   }

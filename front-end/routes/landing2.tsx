@@ -26,6 +26,7 @@ import {
   SUPPORT_PHONE_HREF,
 } from "../../shared/legal/contact.ts";
 import { LEGAL_LINKS, type LegalDocId } from "../../shared/legal/terms.ts";
+import { COMPANY_PAGES } from "../../shared/site/company-pages.ts";
 
 /**
  * REQ-081 — /landing2, the "conversion-first" website, made real: Spanish first like the other
@@ -562,6 +563,12 @@ export default define.page(function Landing2(ctx) {
               </div>
             </div>
             <nav class="l2-footer__legal" aria-label={t("footerLegalAria")}>
+              {/* REQ-1192 — the two company pages, from the one list */}
+              {COMPANY_PAGES.map((l) => (
+                <a key={l.id} href={l.path} data-company-link={l.id}>
+                  {t(`footer.${l.id}`)}
+                </a>
+              ))}
               {LEGAL_LINKS.map((l) => (
                 <a
                   key={l.id}

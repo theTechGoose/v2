@@ -5,6 +5,7 @@ import {
   SUPPORT_PHONE_HREF,
 } from "../../shared/legal/contact.ts";
 import { LEGAL_LINKS } from "../../shared/legal/terms.ts";
+import { COMPANY_PAGES } from "../../shared/site/company-pages.ts";
 import { define } from "../utils.ts";
 import { loadUser } from "../lib/auth.ts";
 import { tFor } from "../lib/i18n.ts";
@@ -1316,6 +1317,17 @@ export default define.page(async function Landing(ctx) {
             <a href="/contact" data-i18n="footer.contact">
               {t("footer.contact")}
             </a>
+            {/* REQ-1192 — the two company pages, from the one list */}
+            {COMPANY_PAGES.map((l) => (
+              <a
+                key={l.id}
+                href={l.path}
+                data-company-link={l.id}
+                data-i18n={`footer.${l.id}`}
+              >
+                {t(`footer.${l.id}`)}
+              </a>
+            ))}
             {/* REQ-067/076 — the four policy links, broken out, from the one list */}
             {LEGAL_LINKS.map((l) => (
               <a

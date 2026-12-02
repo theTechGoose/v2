@@ -29,8 +29,17 @@ import {
   SUPPORT_PHONE_HREF,
 } from "../../shared/legal/contact.ts";
 import { LEGAL_LINKS, type LegalDocId } from "../../shared/legal/terms.ts";
+import {
+  COMPANY_PAGES,
+  type CompanyPageId,
+} from "../../shared/site/company-pages.ts";
 
 /** REQ-067/076 — this page's dictionary key for each policy link's label. */
+/** REQ-1192 — the company pages' labels in this page's dictionary */
+const PROMO_COMPANY_KEY: Record<CompanyPageId, string> = {
+  about: "footerAbout",
+  clients: "footerClients",
+};
 const PROMO_FOOTER_KEY: Record<LegalDocId, string> = {
   terms: "footerTerms",
   refunds: "footerRefunds",
@@ -379,6 +388,17 @@ export default define.page(function PromoLanding(ctx) {
             </div>
             {/* REQ-067/076 — the four policy links, broken out, from the one list */}
             <nav class="pm-footer__legal" aria-label={t("footerLegalAria")}>
+              {/* REQ-1192 — the two company pages, from the one list */}
+              {COMPANY_PAGES.map((l) => (
+                <a
+                  key={l.id}
+                  class="pm-footer__terms"
+                  href={l.path}
+                  data-company-link={l.id}
+                >
+                  {t(PROMO_COMPANY_KEY[l.id])}
+                </a>
+              ))}
               {LEGAL_LINKS.map((l) => (
                 <a
                   key={l.id}

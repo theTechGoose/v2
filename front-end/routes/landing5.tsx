@@ -19,6 +19,7 @@ import {
   SUPPORT_PHONE_HREF,
 } from "../../shared/legal/contact.ts";
 import { LEGAL_LINKS, type LegalDocId } from "../../shared/legal/terms.ts";
+import { COMPANY_PAGES } from "../../shared/site/company-pages.ts";
 import {
   Brand,
   langHref,
@@ -246,6 +247,12 @@ export default define.page(function Landing5(ctx) {
             </span>
             <nav class="l5-footer__links" aria-label={t("footerLegalAria")}>
               <a href={EMAIL_HREF}>{EMAIL}</a>
+              {/* REQ-1192 — the two company pages, from the one list */}
+              {COMPANY_PAGES.map((l) => (
+                <a key={l.id} href={l.path} data-company-link={l.id}>
+                  {t(`footer.${l.id}`)}
+                </a>
+              ))}
               {LEGAL_LINKS.map((l) => (
                 <a
                   key={l.id}

@@ -134,7 +134,8 @@ describe("REQ-081 /landing2 is wired to the site's one sources", () => {
         keys.add(`landing2.plan.${p.id}.${part}`);
       }
     }
-    for (const id of ["terms", "refunds", "privacy", "sms"]) {
+    // REQ-1192: and the two company pages' links (about, clients)
+    for (const id of ["terms", "refunds", "privacy", "sms", "about", "clients"]) {
       keys.add(`landing2.footer.${id}`);
     }
     expect(keys.size).toBeGreaterThan(80);

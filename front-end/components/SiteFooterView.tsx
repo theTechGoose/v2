@@ -1,4 +1,5 @@
 import type { LegalDocId } from "../../shared/legal/terms.ts";
+import type { CompanyPageId } from "../../shared/site/company-pages.ts";
 import {
   BUSINESS_ADDRESS,
   SUPPORT_PHONE_DISPLAY,
@@ -17,6 +18,10 @@ export interface SiteFooterCopy {
   /** REQ-509: "Powered by DocuMonster", the document footer's credit */
   poweredBy: string;
   links: { id: LegalDocId; path: string; label: string }[];
+  /** REQ-1192: the label of the company links' row */
+  companyAria: string;
+  /** REQ-1192: "Sobre nosotros" / "Nuestros clientes" — the full block's first row only */
+  company: { id: CompanyPageId; path: string; label: string }[];
 }
 
 /**
@@ -79,6 +84,26 @@ export default function SiteFooterView(
       data-site-footer
       style="display:flex;flex-direction:column;align-items:center;gap:8px;box-sizing:border-box;padding:18px 16px calc(18px + env(safe-area-inset-bottom, 0px));background:var(--brand-teal,#1a535c);color:rgba(255,255,255,0.82);text-align:center;font-size:12px;line-height:24px;flex-shrink:0;"
     >
+      {
+        /* REQ-1192 (Hans: "put them into the footer so it's not crowding up"): the two company
+          pages, one line above the policies; the compact and document footers do not carry them */
+      }
+      <nav
+        data-site-footer-company
+        aria-label={copy.companyAria}
+        style="display:flex;flex-wrap:wrap;justify-content:center;column-gap:18px;max-width:100%;"
+      >
+        {copy.company.map((l) => (
+          <a
+            key={l.id}
+            href={l.path}
+            data-company-link={l.id}
+            style={`${item}font-weight:700;color:#fff;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px`}
+          >
+            {l.label}
+          </a>
+        ))}
+      </nav>
       <nav
         data-site-footer-links
         aria-label={copy.policiesAria}

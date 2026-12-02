@@ -18,6 +18,7 @@ import {
   SUPPORT_PHONE_HREF,
 } from "../../shared/legal/contact.ts";
 import { LEGAL_LINKS, type LegalDocId } from "../../shared/legal/terms.ts";
+import { COMPANY_PAGES } from "../../shared/site/company-pages.ts";
 
 /**
  * REQ-147 — /landing3's sections (REQ-148's /landing4 shared them until REQ-1171 made that page
@@ -586,6 +587,12 @@ export function Footer({ t }: Pick<L3Ctx, "t">) {
           </div>
         </div>
         <nav class="l2-footer__legal" aria-label={t("footerLegalAria")}>
+          {/* REQ-1192 — the two company pages, from the one list */}
+          {COMPANY_PAGES.map((l) => (
+            <a key={l.id} href={l.path} data-company-link={l.id}>
+              {t(`footer.${l.id}`)}
+            </a>
+          ))}
           {LEGAL_LINKS.map((l) => (
             <a
               key={l.id}

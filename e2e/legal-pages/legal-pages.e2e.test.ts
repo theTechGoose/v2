@@ -313,7 +313,8 @@ Deno.test("REQ-067: the website's footer links wrap between links instead of run
     expect(over.scroll <= over.client, `the links do not overflow their row (${over.scroll} > ${over.client})`);
     expect(over.page <= over.vw, `the page does not scroll sideways (${over.page} > ${over.vw})`);
     const heights = await links.locator("a").evaluateAll((els: Element[]) => els.map((e) => (e as HTMLElement).getBoundingClientRect().height));
-    expect(heights.length === 8 && heights.every((h: number) => h <= 26), `each of the 8 links is one line (${heights.join(",")})`);
+    // REQ-1192: ten links now — the two company pages (About us, Who we serve) joined the eight
+    expect(heights.length === 10 && heights.every((h: number) => h <= 26), `each of the 10 links is one line (${heights.join(",")})`);
   }));
 
 // REQ-510 (demo-loop cycle 3, issue m35): "/terms says 'Log in' while signed in" — a signed-in
