@@ -24,6 +24,8 @@ import {
 import { LANDING_DICT } from "../lib/landing-dict.ts";
 import {
   absoluteUrl,
+  jsonLdScriptBody,
+  organizationJsonLd,
   socialMetaTags,
 } from "../../shared/quote-flow/site-meta.ts";
 import {
@@ -269,6 +271,17 @@ export default define.page(async function Landing(ctx) {
             ? <meta key={m.key} property={m.key} content={m.content} />
             : <meta key={m.key} name={m.key} content={m.content} />
         )}
+        {
+          /* REQ-1194: the business as Organization structured data — name, logo, the support
+            line, the address, Spanish and English, the United States (site-meta.ts) */
+        }
+        <script
+          type="application/ld+json"
+          // deno-lint-ignore react-no-danger
+          dangerouslySetInnerHTML={{
+            __html: jsonLdScriptBody(organizationJsonLd()),
+          }}
+        />
         <link rel="stylesheet" href={asset("/landing.css")} />
         {
           /* Single-source the offer numbers (P-08): counters and from-price

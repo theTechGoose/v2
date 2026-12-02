@@ -12,6 +12,12 @@
  * deploy, ngrok tunnel, localhost — happened to serve the bytes.
  */
 
+import {
+  BUSINESS_ADDRESS_PARTS,
+  SUPPORT_EMAIL,
+  SUPPORT_PHONE_E164,
+} from "../legal/contact.ts";
+
 /** Production origin. Must match static/sitemap.xml and static/robots.txt. */
 export const SITE_ORIGIN = "https://documonster.com";
 
@@ -88,4 +94,52 @@ export function socialMetaTags(input: SocialMetaInput): MetaTag[] {
     { kind: "name", key: "twitter:image", content: image },
     { kind: "name", key: "twitter:image:alt", content: OG_IMAGE.alt },
   ];
+}
+
+/**
+ * REQ-1194 — the business as schema.org Organization structured data (JSON-LD), for the head of
+ * "/" and /about. Hans: "right now Google and AI platforms aren't finding us." Every value comes
+ * from a source the site already prints: the name, the origin, the logo every email loads
+ * (static/logo.png), the support line, the team's inbox and the mailing address
+ * (shared/legal/contact.ts), the legal name the Terms of Service carry; Spanish and English; the
+ * United States. Nothing else — no founding date, no ratings, no counts.
+ */
+export function organizationJsonLd(): Record<string, unknown> {
+  const a = BUSINESS_ADDRESS_PARTS;
+  return {
+    "@context": "https://schema.org",
+    "@type": "Organization",
+    name: SITE_NAME,
+    legalName: "Paperwork Monster Inc.",
+    url: `${SITE_ORIGIN}/`,
+    logo: absoluteUrl("/logo.png"),
+    email: SUPPORT_EMAIL,
+    telephone: SUPPORT_PHONE_E164,
+    knowsLanguage: ["es", "en"],
+    areaServed: { "@type": "Country", name: "US" },
+    address: {
+      "@type": "PostalAddress",
+      streetAddress: a.street,
+      addressLocality: a.city,
+      addressRegion: a.region,
+      postalCode: a.postalCode,
+      addressCountry: a.country,
+    },
+    contactPoint: [
+      {
+        "@type": "ContactPoint",
+        telephone: SUPPORT_PHONE_E164,
+        contactType: "customer support",
+        email: SUPPORT_EMAIL,
+        areaServed: "US",
+        availableLanguage: ["es", "en"],
+      },
+    ],
+  };
+}
+
+/** The body of a `<script type="application/ld+json">`: JSON with every `<` escaped, so no
+ *  value can close the script element early. */
+export function jsonLdScriptBody(data: unknown): string {
+  return JSON.stringify(data).replace(/</g, "\\u003c");
 }

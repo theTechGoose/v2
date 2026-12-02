@@ -16,6 +16,21 @@ export const SUPPORT_PHONE_DISPLAY = "855-362-8666";
 /** The `href` of every "call us" link. */
 export const SUPPORT_PHONE_HREF = `tel:${SUPPORT_PHONE_E164}`;
 
+/** REQ-1194 — the mailing address in its parts, for the Organization structured
+ *  data (schema.org PostalAddress). BUSINESS_ADDRESS is built from these, so
+ *  the two can never say different things. */
+export const BUSINESS_ADDRESS_PARTS = {
+  street: "4505 Socastee Blvd",
+  city: "Myrtle Beach",
+  region: "SC",
+  postalCode: "29588",
+  country: "US",
+} as const;
+
 /** The business mailing address — the same one the legal documents carry
  *  (REQ-043 amendment). */
-export const BUSINESS_ADDRESS = "4505 Socastee Blvd, Myrtle Beach, SC 29588";
+export const BUSINESS_ADDRESS =
+  `${BUSINESS_ADDRESS_PARTS.street}, ${BUSINESS_ADDRESS_PARTS.city}, ${BUSINESS_ADDRESS_PARTS.region} ${BUSINESS_ADDRESS_PARTS.postalCode}`;
+
+/** REQ-1190 — the team's inbox, the address the landing pages print. */
+export const SUPPORT_EMAIL = "hello@documonster.com";

@@ -53,6 +53,11 @@ export default function LegalPage(
             not have to pick among duplicates. */
         }
         <link rel="canonical" href={absoluteUrl(path)} />
+        {/* REQ-1194: each document's own description, which the pages never had */}
+        <meta
+          name="description"
+          content={tFor(lang, `legalPage.metaDescription.${id}`)}
+        />
         <link rel="stylesheet" href={asset("/landing.css")} key="css-landing" />
         <link rel="stylesheet" href={asset("/legal.css")} key="css-legal" />
       </Head>

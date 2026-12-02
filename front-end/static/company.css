@@ -1,0 +1,186 @@
+/* The company pages — /about and /our-clients (REQ-1190 / REQ-1191): plain reading pages under
+   the website's own header (landing.css renders that and the .btn styles; this file styles
+   what is below it, and the toggle's two ?lang= links, as legal.css does for the legal pages).
+   No islands; linked from the page's <Head>, never a head <style>. */
+.lang-toggle a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+  color: var(--fg-muted);
+  text-decoration: none;
+  transition: all 200ms var(--ease-bounce);
+}
+.lang-toggle a.on {
+  background: var(--brand-teal);
+  color: #fff;
+}
+
+.company {
+  display: block;
+  min-height: 60dvh;
+  background: var(--bg);
+  color: var(--fg);
+  padding: 28px 20px 40px;
+}
+.company__wrap {
+  max-width: 720px;
+  margin: 0 auto;
+}
+.company h1 {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 36px;
+  line-height: 1.15;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  color: var(--brand-teal);
+}
+.company__lead {
+  margin: 12px 0 0;
+  font-size: 19px;
+  line-height: 1.55;
+  color: var(--fg);
+}
+.company section {
+  margin-top: 34px;
+}
+.company h2 {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 22px;
+  line-height: 1.25;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--brand-teal);
+}
+.company p {
+  margin: 12px 0 0;
+  font-size: 16px;
+  line-height: 1.65;
+}
+.company a:not(.btn) {
+  color: var(--brand-teal);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
+.company__hours {
+  font-weight: 700;
+  color: var(--fg-muted);
+}
+
+/* the team: four faces, a row on a laptop, two by two on a phone */
+.company__team {
+  list-style: none;
+  margin: 18px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+.company__team li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-heading);
+  font-weight: 800;
+  color: var(--brand-teal);
+}
+.company__team img {
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+}
+
+/* the trades: a two-column list on a laptop, one column on a narrow phone */
+.company__trades {
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 20px;
+}
+.company__trades li {
+  position: relative;
+  padding-left: 22px;
+  font-size: 16px;
+  line-height: 1.5;
+}
+.company__trades li::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 0.55em;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--brand-green);
+}
+
+/* how to reach us */
+.company__contact {
+  margin: 14px 0 0;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 12px;
+  font-size: 16px;
+  line-height: 1.5;
+}
+.company__contact dt {
+  font-weight: 800;
+}
+.company__contact dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.company__ctas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 20px;
+}
+.company__ctas .btn {
+  min-height: 44px;
+  justify-content: center;
+}
+
+@media (max-width: 560px) {
+  .company {
+    padding: 20px 16px 32px;
+  }
+  .company h1 {
+    font-size: 28px;
+  }
+  .company__lead {
+    font-size: 17px;
+  }
+  .company h2 {
+    font-size: 20px;
+  }
+  .company__team {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .company__ctas .btn {
+    flex: 1 1 100%;
+  }
+  .company__contact {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .company__contact dd + dt {
+    margin-top: 8px;
+  }
+}
+@media (max-width: 360px) {
+  .company__trades {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
