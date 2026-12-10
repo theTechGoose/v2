@@ -145,6 +145,7 @@ import {
   SEARCH_MODES,
   type SearchMode,
   searchModeOf,
+  writeSearchModeOnPage,
 } from "../../shared/search-mode/mod.ts"; // REQ-1225
 import {
   CardGridSkeleton,
@@ -3849,7 +3850,7 @@ function SearchModeCard(
         user: { ...snapshot.user, ...u } as typeof snapshot.user,
         ...(actor ? { actor } : {}),
       });
-      document.body.dataset.searchMode = mode;
+      writeSearchModeOnPage(document, mode);
       globalThis.dispatchEvent(
         new CustomEvent(SEARCH_MODE_EVENT, { detail: { mode } }),
       );

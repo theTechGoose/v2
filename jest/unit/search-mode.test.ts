@@ -106,14 +106,16 @@ describe("REQ-1225 wiring", () => {
   test("the top bar asks for names when the person chose simple, and reads the choice from the page", () => {
     const src = read("front-end/islands/GlobalSearch.tsx");
     expect(src).toMatch(/names:\s*true/);
-    expect(src).toMatch(/dataset\.searchMode/);
+    expect(src).toMatch(/searchModeOnPage\(document\)/);
     expect(src).toMatch(/SEARCH_MODE_EVENT/);
   });
 
-  test("the app shell writes the person's choice on <body>", () => {
+  test("the app shell writes the person's choice in a head meta, leaving <html> and <body> as older rules pin them", () => {
     const src = read("front-end/routes/_app.tsx");
-    expect(src).toMatch(/data-search-mode=\{/);
+    expect(src).toMatch(/name=\{SEARCH_MODE_META\}/);
     expect(src).toMatch(/searchModeOf\(ctx\.state\.user\)/);
+    expect(src).toMatch(/<html lang=\{lang\}>/); // REQ-812
+    expect(src).toMatch(/<body>/); // REQ-183
   });
 
   test("both languages carry the new strings", () => {

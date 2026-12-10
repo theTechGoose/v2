@@ -33,3 +33,27 @@ export function searchModeOf(
 
 /** window event Settings fires after a save, so the top bar follows without a reload */
 export const SEARCH_MODE_EVENT = "pm:search-mode";
+
+/**
+ * REQ-1225 — where the app shell writes the person's choice for the top-bar search to read on
+ * mount: `<meta name="pm-search-mode" content="simple|full">` in the head. (Not an attribute on
+ * `<html>`/`<body>`: REQ-812 and REQ-183 pin those two tags as they are.)
+ */
+export const SEARCH_MODE_META = "pm-search-mode";
+
+/** the choice the page was served with (undefined off a signed-in page) */
+export function searchModeOnPage(doc: Document): string | undefined {
+  return doc.querySelector(`meta[name="${SEARCH_MODE_META}"]`)?.getAttribute("content") ??
+    undefined;
+}
+
+/** Settings saved a new choice: the page's record follows, for islands that mount later */
+export function writeSearchModeOnPage(doc: Document, mode: SearchMode): void {
+  let meta = doc.querySelector(`meta[name="${SEARCH_MODE_META}"]`);
+  if (!meta) {
+    meta = doc.createElement("meta");
+    meta.setAttribute("name", SEARCH_MODE_META);
+    doc.head.appendChild(meta);
+  }
+  meta.setAttribute("content", mode);
+}

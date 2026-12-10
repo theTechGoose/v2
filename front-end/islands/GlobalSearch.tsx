@@ -27,6 +27,7 @@ import {
   isSearchMode,
   SEARCH_MODE_EVENT,
   type SearchMode,
+  searchModeOnPage,
   SIMPLE_SEARCH_LIMIT,
 } from "../../shared/search-mode/mod.ts"; // REQ-1225
 
@@ -57,7 +58,7 @@ const CSS = `
 .gsearch__scope button{border:0;background:rgba(255,255,255,.22);color:#fff;width:16px;height:16px;border-radius:50%;font-size:11px;line-height:1;display:grid;place-items:center;padding:0;cursor:pointer}
 .gsearch__foot{position:sticky;bottom:-6px;background:#fff;padding:8px 10px;margin-top:4px;border-top:1px solid var(--border);font-size:12px;color:var(--fg-muted)}
 .gsearch__foot a{margin-left:6px;color:var(--brand-teal);text-decoration:underline;white-space:nowrap}
-body[data-search-mode="simple"] .gsearch:not([data-mode]) input::placeholder{color:transparent}
+html:has(meta[name="pm-search-mode"][content="simple"]) .gsearch:not([data-mode]) input::placeholder{color:transparent}
 @media (max-width:720px){.topbar__search{max-width:none}.gsearch__panel{position:fixed;left:8px;right:8px;top:64px}}
 @media (max-width:640px){.gsearch__panel{position:absolute;left:0;right:0;top:calc(100% + 6px)}}
 `;
@@ -111,7 +112,7 @@ export default function GlobalSearch(
 
   useEffect(() => {
     setMounted(true);
-    const onPage = document.body?.dataset.searchMode;
+    const onPage = searchModeOnPage(document);
     if (isSearchMode(onPage)) setMode(onPage);
     // Settings saved a new choice: follow it without a reload
     const onMode = (e: Event) => {
