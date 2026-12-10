@@ -897,6 +897,7 @@ export class InvoiceController {
     // REQ-488: reject-claim / the next claim own these
     delete patch.claimRejectedAt;
     delete patch.claimRejectedMethod;
+    delete patch.claimAlertedAt; // REQ-1227: the claim route's own stamp
     // REQ-627: voiding has its own route and rules
     delete patch.voidedAt;
     delete patch.voidedBy;

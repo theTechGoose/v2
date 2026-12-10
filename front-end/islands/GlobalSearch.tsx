@@ -27,9 +27,9 @@ import {
   isSearchMode,
   SEARCH_MODE_EVENT,
   type SearchMode,
-  searchModeOnPage,
   SIMPLE_SEARCH_LIMIT,
 } from "../../shared/search-mode/mod.ts"; // REQ-1225
+import { searchModeOnPage } from "../lib/search-mode-page.ts"; // REQ-1225
 
 const DEBOUNCE_MS = 250;
 const PER_TYPE = 8;

@@ -6585,5 +6585,11 @@
   "comms.a2p.sys.pending": "En revisión",
   "comms.a2p.sys.registered": "Registrado",
   "comms.a2p.sys.failed": "Rechazado",
-  "comms.a2p.sys.house": "Registrado (de la casa)"
+  "comms.a2p.sys.house": "Registrado (de la casa)",
+  "claimAlert.sms": "{name} dice que pagó {amount} {method} — {doc}. Revisa que el dinero llegó y confírmalo: {url}",
+  "claimAlert.ref": "Referencia que dio: {reference}",
+  "claimAlert.email.subject": "{name} dice que pagó {amount} {method}",
+  "claimAlert.email.headline": "{name} dice que pagó {amount} {method}.",
+  "claimAlert.email.body": "DocuMonster no puede ver tu Venmo, tu Zelle ni tu cuenta de banco. Revisa que el dinero llegó, luego abre la factura y confirma el pago — o responde «No lo recibí» si no ha llegado.",
+  "claimAlert.email.cta": "Abrir la factura"
 }

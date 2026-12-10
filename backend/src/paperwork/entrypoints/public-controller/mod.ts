@@ -16,6 +16,8 @@ import { NotFoundError } from "@core/data/repository/mod.ts";
 import { SendSignedConfirmation } from "@paperwork/domain/coordinators/send-signed-confirmation/mod.ts";
 import { signedConfirmChannel } from "@paperwork/domain/business/customer-sms/mod.ts";
 import { SendAcceptedAlert } from "@paperwork/domain/coordinators/send-accepted-alert/mod.ts";
+import { SendClaimAlert } from "@paperwork/domain/coordinators/send-claim-alert/mod.ts"; // REQ-1227
+import { claimAlertDue } from "#payments/claim-alert.ts"; // REQ-1227
 import { QuoteSignedPort } from "@paperwork/domain/coordinators/quote-signed-port/mod.ts"; // REQ-563
 import { SendInquiryAlert } from "@paperwork/domain/coordinators/send-inquiry-alert/mod.ts";
 import { QuoteInquiryStore } from "@paperwork/domain/data/inquiry-store/mod.ts"; // REQ-701
@@ -241,6 +243,7 @@ export class PaperworkPublicController {
     private bus: EventBus,
     private signedConfirmation: SendSignedConfirmation,
     private acceptedAlert: SendAcceptedAlert,
+    private claimAlert: SendClaimAlert, // REQ-1227
     private inquiryAlert: SendInquiryAlert,
     private views: ViewStore,
     private stripe: ConnectStripe, // REQ-212
@@ -1474,18 +1477,31 @@ export class PaperworkPublicController {
           409,
         );
       }
+      // REQ-1227: is this claim news for the owner's phone and inbox? (A replay is not; a
+      // changed claim is, once per quiet window — anyone holding the link can post here.)
+      const claimedAt = new Date();
+      const tellOwner = claimAlertDue({
+        before: invoice,
+        claim: {
+          method: dto.method,
+          amountCents: balance.balanceCents,
+          reference: dto.reference,
+        },
+        now: claimedAt.getTime(),
+      });
       const updated = await this.invoices.update(id, invoice.userId, {
         status: "claimed",
         paymentIntent: {
           method: dto.method as PaymentMethod,
           amount: balance.balanceCents,
           ...(dto.reference ? { reference: dto.reference } : {}),
-          claimedAt: new Date().toISOString(),
+          claimedAt: claimedAt.toISOString(),
           ...(dto.claimedBy ? { claimedBy: dto.claimedBy } : {}),
         },
         // REQ-488: a new claim replaces any earlier "not received" note.
         claimRejectedAt: null,
         claimRejectedMethod: null,
+        ...(tellOwner ? { claimAlertedAt: claimedAt.toISOString() } : {}),
       });
       // Fire a domain event so the contractor's bell + activity feed
       // surface the claim ("you got a payment — confirm it"). customerName
@@ -1507,6 +1523,13 @@ export class PaperworkPublicController {
           ...(dto.claimedBy ? { claimedBy: dto.claimedBy } : {}),
         },
       });
+      // REQ-1227: "they want confirmation if they paid" — the owner's text + email. Awaited so
+      // it is on its way before the response (as the accepted alert is); never fails the claim.
+      if (tellOwner) {
+        await this.claimAlert.run(updated.id).catch((err) => {
+          console.error(`[invoices/${updated.id}/claim-payment] claim-alert failed:`, err);
+        });
+      }
       return ctx.json({ ok: true, invoiceId: updated.id });
     } catch (e) {
       return notFoundResponse(ctx, e);

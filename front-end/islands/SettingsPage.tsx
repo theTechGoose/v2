@@ -145,8 +145,8 @@ import {
   SEARCH_MODES,
   type SearchMode,
   searchModeOf,
-  writeSearchModeOnPage,
 } from "../../shared/search-mode/mod.ts"; // REQ-1225
+import { writeSearchModeOnPage } from "../lib/search-mode-page.ts"; // REQ-1225
 import {
   CardGridSkeleton,
   PageHeaderSkeleton,

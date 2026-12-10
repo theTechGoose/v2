@@ -6585,5 +6585,11 @@
   "comms.a2p.sys.pending": "In review",
   "comms.a2p.sys.registered": "Registered",
   "comms.a2p.sys.failed": "Failed",
-  "comms.a2p.sys.house": "Registered (house)"
+  "comms.a2p.sys.house": "Registered (house)",
+  "claimAlert.sms": "{name} says they paid {amount} {method} — {doc}. Check that the money arrived, then confirm it: {url}",
+  "claimAlert.ref": "Reference they gave: {reference}",
+  "claimAlert.email.subject": "{name} says they paid {amount} {method}",
+  "claimAlert.email.headline": "{name} says they paid {amount} {method}.",
+  "claimAlert.email.body": "DocuMonster can't see your Venmo, Zelle or bank account. Check that the money arrived, then open the invoice and confirm the payment — or answer “Didn't get it” if it hasn't.",
+  "claimAlert.email.cta": "Open the invoice"
 }

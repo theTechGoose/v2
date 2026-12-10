@@ -35,6 +35,7 @@ import { RenderInvoicePrintPdf } from "@paperwork/domain/coordinators/render-inv
 import { LoadBusinessLogo } from "@paperwork/domain/coordinators/load-business-logo/mod.ts";
 import { SendSignedConfirmation } from "@paperwork/domain/coordinators/send-signed-confirmation/mod.ts";
 import { SendAcceptedAlert } from "@paperwork/domain/coordinators/send-accepted-alert/mod.ts";
+import { SendClaimAlert } from "@paperwork/domain/coordinators/send-claim-alert/mod.ts"; // REQ-1227
 import { SendInquiryAlert } from "@paperwork/domain/coordinators/send-inquiry-alert/mod.ts";
 import { SendChangeOrderAlert } from "@paperwork/domain/coordinators/send-change-order-alert/mod.ts";
 import { ConfirmPayment } from "@paperwork/domain/coordinators/confirm-payment/mod.ts";
@@ -104,6 +105,7 @@ import {
     RenderInvoicePrintPdf, // REQ-629
     SendSignedConfirmation,
     SendAcceptedAlert,
+    SendClaimAlert, // REQ-1227
     SendInquiryAlert,
     SendChangeOrderAlert,
     ConfirmPayment,
