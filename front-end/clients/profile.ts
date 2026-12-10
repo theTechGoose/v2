@@ -135,6 +135,8 @@ export interface ActorView {
   language?: "en" | "es";
   /** REQ-929 — HER sign-out-after-inactivity minutes (PUT /me while acting writes hers) */
   idleLogoutMinutes?: number;
+  /** REQ-1225 — HER top-bar search mode */
+  searchMode?: "full" | "simple";
 }
 
 export interface ProfileUser {
@@ -145,6 +147,8 @@ export interface ProfileUser {
   language?: "en" | "es";
   /** REQ-929 — sign out after this many idle minutes (0/unset = Never) */
   idleLogoutMinutes?: number;
+  /** REQ-1225 — the top-bar search: "simple" (client names only) or "full" (unset = full) */
+  searchMode?: "full" | "simple";
   /** Super-admin flag — drives the sidebar Admin tab. Server-enforced. */
   superAdmin?: boolean;
   /** ISO timestamp of the first time the user reached the end of the /welcome

@@ -66,17 +66,28 @@ export function actorName(actor: { phoneNumber: string; name?: string }, inviteN
  * email (REQ-624) and, REQ-631, her language. Nothing reaches the account: the owner's record (his
  * language included) is his alone. Kept as a split so a future account-level field has a place.
  */
+/** what PUT /me may carry — all of it the person's own */
+export interface PersonPatch {
+  name?: string;
+  email?: string;
+  language?: Language;
+  idleLogoutMinutes?: number;
+  /** REQ-1225 */
+  searchMode?: "full" | "simple";
+}
+
 export function splitActingPatch(
-  patch: { name?: string; email?: string; language?: Language; idleLogoutMinutes?: number },
+  patch: PersonPatch,
 ): {
-  actor: { name?: string; email?: string; language?: Language; idleLogoutMinutes?: number };
+  actor: PersonPatch;
   account: Record<string, never>;
 } {
-  const actor: { name?: string; email?: string; language?: Language; idleLogoutMinutes?: number } = {};
+  const actor: PersonPatch = {};
   if (patch.name !== undefined) actor.name = patch.name;
   if (patch.email !== undefined) actor.email = patch.email;
   if (patch.language !== undefined) actor.language = patch.language;
   if (patch.idleLogoutMinutes !== undefined) actor.idleLogoutMinutes = patch.idleLogoutMinutes; // REQ-929 — hers
+  if (patch.searchMode !== undefined) actor.searchMode = patch.searchMode; // REQ-1225 — hers
   return { actor, account: {} };
 }
 

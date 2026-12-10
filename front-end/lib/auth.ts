@@ -31,9 +31,13 @@ export interface User {
     language?: "en" | "es";
     /** REQ-929 — HER sign-out-after-inactivity minutes */
     idleLogoutMinutes?: number;
+    /** REQ-1225 — HER top-bar search mode */
+    searchMode?: "full" | "simple";
   };
   /** REQ-929 — sign out after this many idle minutes (0/unset = Never) */
   idleLogoutMinutes?: number;
+  /** REQ-1225 — the top-bar search: "simple" or "full" (unset = full) */
+  searchMode?: "full" | "simple";
   createdAt: number;
   updatedAt: number;
 }

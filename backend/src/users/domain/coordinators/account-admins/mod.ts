@@ -50,6 +50,8 @@ export interface ActorView {
   language?: "en" | "es";
   /** REQ-929 — HER sign-out-after-inactivity minutes (her own record's; never the owner's) */
   idleLogoutMinutes?: number;
+  /** REQ-1225 — HER top-bar search mode (her own record's; never the owner's) */
+  searchMode?: "full" | "simple";
 }
 
 export interface AccountsView {
@@ -184,6 +186,7 @@ export class AccountAdmins {
       ...(actor.email ? { email: actor.email } : {}),
       ...(language ? { language } : {}),
       ...(actor.idleLogoutMinutes !== undefined ? { idleLogoutMinutes: actor.idleLogoutMinutes } : {}),
+      ...(actor.searchMode !== undefined ? { searchMode: actor.searchMode } : {}),
     };
   }
 

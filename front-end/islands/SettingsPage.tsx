@@ -134,6 +134,13 @@ import {
   idleMinutesOf,
 } from "../../shared/idle-logout/mod.ts"; // REQ-929
 import {
+  isSearchMode,
+  SEARCH_MODE_EVENT,
+  SEARCH_MODES,
+  type SearchMode,
+  searchModeOf,
+} from "../../shared/search-mode/mod.ts"; // REQ-1225
+import {
   CardGridSkeleton,
   PageHeaderSkeleton,
   ShimmerStyle,
@@ -3750,6 +3757,89 @@ function IdleLogoutCard(
 }
 
 /**
+ * REQ-1225 — the person's own top-bar search: "full" (numbers, customers, addresses, dates,
+ * every document) or "simple" (client names only; a click opens the client's page). Saved on
+ * HER record (PUT /me), and the top bar follows at once (SEARCH_MODE_EVENT + <body>).
+ */
+function SearchModeCard(
+  { snapshot, onSaved }: {
+    snapshot: ProfileSnapshot;
+    onSaved: (partial: Partial<ProfileSnapshot>) => void;
+  },
+) {
+  const lang: Lang = langSignal.value === "es" ? "es" : "en";
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const value = searchModeOf({
+    searchMode: snapshot.user.searchMode,
+    actor: snapshot.actor,
+  });
+
+  async function save(mode: SearchMode) {
+    setBusy(true);
+    setErr(null);
+    setSaved(false);
+    try {
+      const { actor, ...u } = await profileClient.updateUser({
+        searchMode: mode,
+      });
+      onSaved({
+        user: { ...snapshot.user, ...u } as typeof snapshot.user,
+        ...(actor ? { actor } : {}),
+      });
+      document.body.dataset.searchMode = mode;
+      globalThis.dispatchEvent(
+        new CustomEvent(SEARCH_MODE_EVENT, { detail: { mode } }),
+      );
+      setSaved(true);
+    } catch (e) {
+      setErr(
+        e instanceof Error ? e.message : tFor(lang, "settings.saveFailed"),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <EditPanel
+      title={tFor(lang, "settings.search.title")}
+      busy={busy}
+      err={err}
+      saved={saved}
+      saving={tFor(lang, "settings.saving")}
+      savedLabel={tFor(lang, "settings.saved")}
+      dataCy="settings-search"
+      id="search"
+    >
+      <label style="display:block">
+        <span style={labelStyle}>{tFor(lang, "settings.search.label")}</span>
+        <select
+          data-cy="settings-search-mode"
+          style={inputStyle}
+          value={value}
+          disabled={busy}
+          onChange={(e) => {
+            const next = (e.target as HTMLSelectElement).value;
+            if (isSearchMode(next)) save(next);
+          }}
+        >
+          {SEARCH_MODES.map((m) => (
+            <option key={m} value={m}>
+              {tFor(lang, `settings.search.${m}`)}
+            </option>
+          ))}
+        </select>
+        <span style="display:block;margin-top:4px;font-size:12px;color:var(--fg-muted)">
+          {tFor(lang, "settings.search.hint")}
+        </span>
+      </label>
+    </EditPanel>
+  );
+}
+
+/**
  * REQ-623 (demo cycle 4, M26) — the business's automatic payment reminders:
  * an on/off switch for every invoice and the cadence days (3 / 7 / 14 / 30)
  * as chips. Saves `identity.reminders` at once; the overdue sweep
@@ -4062,6 +4152,9 @@ export default function SettingsPage() {
 
           {/* REQ-929 — sign out after inactivity (the person's own) */}
           <IdleLogoutCard snapshot={p} onSaved={onSaved} />
+
+          {/* REQ-1225 — simple or full top-bar search (the person's own) */}
+          <SearchModeCard snapshot={p} onSaved={onSaved} />
 
           <div class="grid">
             <AddressEditCard snapshot={p} onSaved={onSaved} />

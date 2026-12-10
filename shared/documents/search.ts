@@ -25,6 +25,7 @@
 import { isSampleQuote } from "../quote-flow/pipeline-stats.ts";
 import {
   foldSearch,
+  foldWords,
   textsMatchAllWords,
 } from "../quote-flow/customer-search.ts";
 import { docNumberOf, matchesDocNumber } from "./numbering.ts";
@@ -210,6 +211,9 @@ export interface SearchOptions {
   limit?: number;
   /** only these types (default all) */
   types?: readonly SearchType[];
+  /** REQ-1225 — the simple search: customers only, matched by NAME (or business name) alone,
+   *  a name that starts with the query first then A to Z, each opening the customer's own page */
+  namesOnly?: boolean;
 }
 
 // ---- urls ----
@@ -385,6 +389,7 @@ export function searchRecords(
   const q = raw.toLowerCase();
   if (!q) return [];
   const limit = Math.max(1, opts.limit ?? 10);
+  if (opts.namesOnly) return searchCustomerNames(data.customers, q, limit);
   const types = new Set<SearchType>(opts.types ?? SEARCH_TYPES);
   // REQ-360: the onboarding sample is not the contractor's record.
   data = { ...data, quotes: data.quotes.filter((x) => !isSampleQuote(x)) };
@@ -773,6 +778,44 @@ export function searchHitLine(
   const title = h.customerName ?? h.label;
   return [h.label !== title ? h.label : undefined, second]
     .filter(Boolean).join(" · ") || undefined;
+}
+
+/** REQ-1225 — clients by name only (see `SearchOptions.namesOnly`). */
+function searchCustomerNames(
+  customers: readonly SearchCustomer[],
+  q: string,
+  limit: number,
+): SearchHit[] {
+  const starts = foldWords(q);
+  const rows = customers
+    .filter((c) => anyText(q, c.name, c.businessName))
+    .map((c) => ({
+      c,
+      first: starts !== "" && foldWords(c.name ?? "").startsWith(starts)
+        ? 0
+        : 1,
+    }))
+    .sort((a, b) =>
+      a.first - b.first ||
+      (a.c.name ?? "").localeCompare(b.c.name ?? "", undefined, {
+        sensitivity: "base",
+      }) ||
+      (a.c.number ?? "").localeCompare(b.c.number ?? "")
+    )
+    .slice(0, limit);
+  return rows.map(({ c, first }): SearchHit => ({
+    type: "customer",
+    id: c.id,
+    number: docNumberOf(c),
+    version: 1,
+    rank: first === 0 ? 1 : 2,
+    url: `/customers/${encodeURIComponent(c.id)}`,
+    label: c.name,
+    customerId: c.id,
+    customerName: c.name,
+    customerNumber: c.number,
+    related: [],
+  }));
 }
 
 function take(rows: SearchHit[], limit: number): SearchHit[] {

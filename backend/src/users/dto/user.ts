@@ -4,6 +4,7 @@ import { plainToInstance } from "#class-transformer";
 import type { Features } from "#features";
 import { accountEmailError } from "#quote-flow/settings-fields.ts"; // REQ-501
 import { IDLE_LOGOUT_CHOICES } from "#idle-logout/mod.ts"; // REQ-929
+import { SEARCH_MODES, type SearchMode } from "#search-mode/mod.ts"; // REQ-1225
 
 export type Language = "en" | "es";
 
@@ -24,6 +25,8 @@ export interface User {
   language?: Language;
   /** REQ-929 — the person's own "sign out after inactivity" minutes (0/unset = Never) */
   idleLogoutMinutes?: number;
+  /** REQ-1225 — the person's own top-bar search: "simple" (client names only) or "full" (unset = full) */
+  searchMode?: SearchMode;
   /**
    * Platform super-admin flag. Gates the /admin surface (user search,
    * grant/revoke, impersonation). NEVER part of UpdateUserDto — it can only
@@ -77,6 +80,11 @@ export class UpdateUserDto {
   @IsOptional()
   @IsIn([...IDLE_LOGOUT_CHOICES])
   idleLogoutMinutes?: number;
+
+  /** REQ-1225 — "full" or "simple" */
+  @IsOptional()
+  @IsIn([...SEARCH_MODES])
+  searchMode?: SearchMode;
 }
 
 /**
@@ -95,6 +103,10 @@ export function parseUpdateUser(input: unknown): UpdateUserDto {
   // REQ-929: @IsOptional lets a null through; "no setting" is 0, never null
   if ((input as { idleLogoutMinutes?: unknown } | null)?.idleLogoutMinutes === null) {
     throw new UserInputError("invalid user patch: idleLogoutMinutes");
+  }
+  // REQ-1225: same for the search mode — "no choice" is absent, never null
+  if ((input as { searchMode?: unknown } | null)?.searchMode === null) {
+    throw new UserInputError("invalid user patch: searchMode");
   }
   const dto = plainToInstance(UpdateUserDto, input);
   const errors = validateSync(dto);
