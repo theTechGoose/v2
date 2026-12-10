@@ -6,6 +6,8 @@ import { FilesModule } from "@files/mod-root.ts";
 import { QuoteController } from "@paperwork/entrypoints/quote-controller/mod.ts";
 import { InvoiceController } from "@paperwork/entrypoints/invoice-controller/mod.ts";
 import { ViewController } from "@paperwork/entrypoints/view-controller/mod.ts";
+import { InvoiceActivityController } from "@paperwork/entrypoints/invoice-activity-controller/mod.ts"; // REQ-1230
+import { InvoiceOpensStore } from "@paperwork/domain/data/invoice-opens-store/mod.ts"; // REQ-1230
 import { PaymentTermsController } from "@paperwork/entrypoints/payment-terms-controller/mod.ts";
 import { PaymentController } from "@paperwork/entrypoints/payment-controller/mod.ts";
 import { PaperworkPublicController } from "@paperwork/entrypoints/public-controller/mod.ts";
@@ -70,6 +72,7 @@ import {
     QuoteController,
     InvoiceController,
     ViewController,
+    InvoiceActivityController, // REQ-1230
     PaymentTermsController,
     PaymentController,
     PaperworkPublicController,
@@ -106,6 +109,7 @@ import {
     SendSignedConfirmation,
     SendAcceptedAlert,
     SendClaimAlert, // REQ-1227
+    InvoiceOpensStore, // REQ-1230
     SendInquiryAlert,
     SendChangeOrderAlert,
     ConfirmPayment,

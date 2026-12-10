@@ -31,6 +31,7 @@ import ServiceSelect from "../components/ServiceSelect.tsx"; // REQ-921
 import LineDetailsBox from "../components/LineDetailsBox.tsx"; // REQ-1221
 import InvoiceDetailLines from "../components/InvoiceDetailLines.tsx"; // REQ-1221
 import PayQrPanel from "../components/PayQrPanel.tsx"; // REQ-1222
+import InvoiceActivity from "../components/InvoiceActivity.tsx"; // REQ-1230
 import PrintLink from "../components/PrintLink.tsx"; // REQ-1222
 import PrintOffer, { rememberPrintOffer } from "../components/PrintOffer.tsx"; // REQ-1222
 import {
@@ -3285,6 +3286,15 @@ function InvoiceDetail(
       <div style="display:flex;justify-content:flex-end">
         <PaymentState inv={inv} lang={lang} />
       </div>
+      {
+        /* REQ-1230 — what happened on this invoice: sent, opened by the customer, says they
+          paid, payments */
+      }
+      <InvoiceActivity
+        invoiceId={inv.id}
+        lang={lang}
+        refreshKey={`${inv.stage}|${inv.status}|${inv.paidCents ?? 0}`}
+      />
     </section>
   );
 }

@@ -18,6 +18,7 @@ import { signedConfirmChannel } from "@paperwork/domain/business/customer-sms/mo
 import { SendAcceptedAlert } from "@paperwork/domain/coordinators/send-accepted-alert/mod.ts";
 import { SendClaimAlert } from "@paperwork/domain/coordinators/send-claim-alert/mod.ts"; // REQ-1227
 import { claimAlertDue } from "#payments/claim-alert.ts"; // REQ-1227
+import { InvoiceOpensStore } from "@paperwork/domain/data/invoice-opens-store/mod.ts"; // REQ-1230
 import { QuoteSignedPort } from "@paperwork/domain/coordinators/quote-signed-port/mod.ts"; // REQ-563
 import { SendInquiryAlert } from "@paperwork/domain/coordinators/send-inquiry-alert/mod.ts";
 import { QuoteInquiryStore } from "@paperwork/domain/data/inquiry-store/mod.ts"; // REQ-701
@@ -244,6 +245,7 @@ export class PaperworkPublicController {
     private signedConfirmation: SendSignedConfirmation,
     private acceptedAlert: SendAcceptedAlert,
     private claimAlert: SendClaimAlert, // REQ-1227
+    private invoiceOpens: InvoiceOpensStore, // REQ-1230
     private inquiryAlert: SendInquiryAlert,
     private views: ViewStore,
     private stripe: ConnectStripe, // REQ-212
@@ -1532,6 +1534,55 @@ export class PaperworkPublicController {
         });
       }
       return ctx.json({ ok: true, invoiceId: updated.id });
+    } catch (e) {
+      return notFoundResponse(ctx, e);
+    }
+  }
+
+  /**
+   * POST /invoices/:id/opened — REQ-1230 ("they want to know if their customer viewed their
+   * … invoice"). The customer's invoice page reports, from the browser, that it is on screen.
+   * Counted: at most once an hour, nothing inside a minute of the last (`nextOpens`). Not
+   * counted: the business's own session (owner, an invited person, staff — REQ-225's rule),
+   * and an invoice the customer does not have yet (a draft, a scheduled one). The first open
+   * raises an invoice `opened` event (the owner's bell). Always answers ok for an invoice that
+   * exists — the page has nothing to do with the result.
+   */
+  @Post("invoices/:id/opened")
+  async invoiceOpened(@Context() ctx: ExecutionContext, @Param("id") id: string) {
+    try {
+      const invoice = await this.invoices.get(id);
+      if (
+        !isInvoiceIssued(invoice) || invoice.status === "void" ||
+        await isInternalRequest(ctx, this.sessions, invoice.userId)
+      ) {
+        return ctx.json({ ok: true, counted: false });
+      }
+      const res = await this.invoiceOpens.record({
+        invoiceId: invoice.id,
+        userId: invoice.userId,
+        now: Date.now(),
+      });
+      if (res.first) {
+        const customerName = await lookupCustomerName(
+          this.customers,
+          invoice.customerId,
+          invoice.userId,
+        );
+        await this.bus.emit({
+          userId: invoice.userId,
+          entityType: "invoice",
+          entityId: invoice.id,
+          action: "opened",
+          data: {
+            doc: invoice.number ?? "",
+            ...(customerName ? { customerName } : {}),
+          },
+        }).catch((err) => {
+          console.warn(`[invoices/${id}/opened] event failed:`, err);
+        });
+      }
+      return ctx.json({ ok: true, counted: res.counted });
     } catch (e) {
       return notFoundResponse(ctx, e);
     }

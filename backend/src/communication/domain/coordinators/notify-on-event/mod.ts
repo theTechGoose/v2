@@ -214,6 +214,14 @@ export function notificationL10n(event: DomainEvent): NotificationL10n | null {
       bodyText: note || undefined,
     };
   }
+  // REQ-1230: the customer opened the invoice's link for the first time
+  if (event.entityType === "invoice" && event.action === "opened") {
+    return {
+      type: "generic",
+      titleKey: "notify.invoice.opened",
+      titleParams: { ...nameParams, doc: String(event.data?.doc ?? "") },
+    };
+  }
   if (event.entityType === "invoice" && event.action === "claimed") {
     const method = event.data?.method as string | undefined;
     const reference = event.data?.reference as string | undefined;
