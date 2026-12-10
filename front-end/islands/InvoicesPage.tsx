@@ -114,6 +114,7 @@ import { paymentRecordedText } from "../lib/payment-received.ts";
 import { CustomerFields } from "../components/CustomerForm.tsx"; // REQ-625
 import {
   customerCreatePayload,
+  customerFormContactErrorKey, // REQ-1220
   type CustomerFormValues,
   emptyCustomerForm,
   validateCustomerForm,
@@ -5643,16 +5644,12 @@ export function NewInvoiceModal(
       return;
     }
     if (clientSel === NEW_SENTINEL) {
-      const bad = validateCustomerForm(newClient);
-      if (bad.phone || bad.email) {
-        setError(
-          tFor(
-            lang,
-            bad.phone
-              ? "customerForm.err.phoneInvalid"
-              : "customerForm.err.emailInvalid",
-          ),
-        );
+      // REQ-1220: the second phone / email block the same way
+      const badKey = customerFormContactErrorKey(
+        validateCustomerForm(newClient),
+      );
+      if (badKey) {
+        setError(tFor(lang, badKey));
         return;
       }
     }

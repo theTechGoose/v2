@@ -8,6 +8,7 @@
  * hint, the customer step's known-customer card), so both sides agree on
  * what "the same customer" means: the phone's trailing 10 digits, the email
  * case-blind, or the whole name accent- and case-blind. Pure logic.
+ * REQ-1220: a customer's SECOND phone and email match exactly like the first.
  */
 import type { QuoteFacts } from "./quote-facts.ts";
 import { formatPhoneInput } from "./format-helpers.ts";
@@ -17,6 +18,9 @@ export interface DedupableCustomer {
   name: string;
   email?: string | null;
   phoneNumber?: string | null;
+  /** REQ-1220: a typed phone / email equal to the SECOND one is the same customer too */
+  email2?: string | null;
+  phoneNumber2?: string | null;
 }
 
 export interface CustomerContact {
@@ -51,12 +55,16 @@ export function findExistingCustomer<C extends DedupableCustomer>(
   if (list.length === 0) return null;
   const phone = phoneKey(contact.phoneNumber);
   if (phone.length === 10) {
-    const hit = list.find((c) => phoneKey(c.phoneNumber) === phone);
+    const hit = list.find((c) =>
+      phoneKey(c.phoneNumber) === phone || phoneKey(c.phoneNumber2) === phone
+    );
     if (hit) return hit;
   }
   const email = emailKey(contact.email);
   if (email) {
-    const hit = list.find((c) => emailKey(c.email) === email);
+    const hit = list.find((c) =>
+      emailKey(c.email) === email || emailKey(c.email2) === email
+    );
     if (hit) return hit;
   }
   const name = foldName(contact.name);
@@ -168,9 +176,13 @@ export function duplicateNotice(
   }
   const typedPhone = phoneKey(typed.phoneNumber);
   const typedEmail = emailKey(typed.email);
+  // REQ-1220: the second phone / email is the same person too
   const samePhone = typedPhone.length === 10 &&
-    phoneKey(existing.phoneNumber) === typedPhone;
-  const sameEmail = !!typedEmail && emailKey(existing.email) === typedEmail;
+    (phoneKey(existing.phoneNumber) === typedPhone ||
+      phoneKey(existing.phoneNumber2) === typedPhone);
+  const sameEmail = !!typedEmail &&
+    (emailKey(existing.email) === typedEmail ||
+      emailKey(existing.email2) === typedEmail);
   const typedOther = (typedPhone.length > 0 || !!typedEmail) && !samePhone &&
     !sameEmail;
   return {

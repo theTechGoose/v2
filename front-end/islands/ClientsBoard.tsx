@@ -145,6 +145,8 @@ interface EditRowProps {
   customerId: string;
   onSaved: () => void;
   lang: "en" | "es";
+  /** REQ-1220: a second phone / email row — the first, which it must not repeat */
+  primary?: string;
 }
 
 /**
@@ -166,6 +168,7 @@ function EditRow(
     customerId,
     onSaved,
     lang,
+    primary,
   }: EditRowProps,
 ) {
   const [editing, setEditing] = useState(false);
@@ -185,7 +188,7 @@ function EditRow(
   async function save(e: Event) {
     e.preventDefault();
     if (saving) return;
-    const r = cardFieldPatch(field, draft);
+    const r = cardFieldPatch(field, draft, primary);
     if ("error" in r) {
       setErrKey(r.error);
       return;
@@ -631,6 +634,23 @@ function ClientCard(
             onSaved={onSaved}
             lang={lang}
           />
+          {/* REQ-1220: the second phone under the first */}
+          {c.phoneNumber2 && (
+            <EditRow
+              field="phone2"
+              icon={ICN.phone}
+              label={tFor(lang, "customerForm.phone2")}
+              addLabel={tFor(lang, "customerForm.addPhone2")}
+              value={c.phoneNumber2}
+              display={formatPhoneDisplay(c.phoneNumber2)}
+              href={telHref(c.phoneNumber2)}
+              inputType="tel"
+              customerId={c.id}
+              onSaved={onSaved}
+              lang={lang}
+              primary={c.phoneNumber}
+            />
+          )}
           <EditRow
             field="email"
             icon={ICN.mail}
@@ -644,6 +664,27 @@ function ClientCard(
             onSaved={onSaved}
             lang={lang}
           />
+          {
+            /* REQ-1220: the second email (and, above, the second phone),
+              when the customer has them — tap to write / call, edit in place
+              like the first */
+          }
+          {c.email2 && (
+            <EditRow
+              field="email2"
+              icon={ICN.mail}
+              label={tFor(lang, "customerForm.email2")}
+              addLabel={tFor(lang, "customerForm.addEmail2")}
+              value={c.email2}
+              display={c.email2}
+              href={`mailto:${c.email2}`}
+              inputType="email"
+              customerId={c.id}
+              onSaved={onSaved}
+              lang={lang}
+              primary={c.email}
+            />
+          )}
           <EditRow
             field="address"
             icon={ICN.pin}

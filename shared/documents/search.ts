@@ -107,6 +107,9 @@ export interface SearchCustomer {
   businessName?: string;
   email?: string;
   phoneNumber?: string;
+  /** REQ-1220: a customer's second email and phone — found like the first */
+  email2?: string;
+  phoneNumber2?: string;
   address?: string;
   notes?: string;
   createdAt?: string;
@@ -341,11 +344,18 @@ export function matchesDate(value: string | undefined, query: string): boolean {
   return day === null || Number(d.slice(8, 10)) === day;
 }
 
-function hasPhone(phone: string | undefined, q: string): boolean {
-  if (!phone) return false;
+/** REQ-1220: any of the customer's phones (the first, the second) */
+function hasPhone(
+  phone: string | undefined | Array<string | undefined>,
+  q: string,
+): boolean {
+  const phones = (Array.isArray(phone) ? phone : [phone]).filter((
+    p,
+  ): p is string => !!p);
+  if (phones.length === 0) return false;
   const qd = q.replace(/\D/g, "");
   if (qd.length < 3 || /[a-z]/i.test(q)) return false;
-  return phone.replace(/\D/g, "").includes(qd);
+  return phones.some((p) => p.replace(/\D/g, "").includes(qd));
 }
 
 /** A row written before numbering is still found by the start of its id (at least four characters). */
@@ -436,6 +446,7 @@ export function searchRecords(
         c?.businessName,
         c?.address,
         c?.email,
+        c?.email2, // REQ-1220
         doc.customerSnapshot?.name,
         doc.customerSnapshot?.businessName,
         doc.customerSnapshot?.address,
@@ -444,7 +455,7 @@ export function searchRecords(
         doc.billTo?.address,
       ],
       numbers: [c?.number, doc.customerSnapshot?.number, doc.billTo?.number],
-      phone: c?.phoneNumber,
+      phone: [c?.phoneNumber, c?.phoneNumber2], // REQ-1220
     };
   };
   const customerHit = (cust: ReturnType<typeof customerOf>) =>
@@ -461,8 +472,16 @@ export function searchRecords(
       const rank = rankOf(
         c.number,
         raw,
-        anyText(q, c.name, c.businessName, c.email, c.address, c.notes),
-        hasPhone(c.phoneNumber, q),
+        anyText(
+          q,
+          c.name,
+          c.businessName,
+          c.email,
+          c.email2,
+          c.address,
+          c.notes,
+        ),
+        hasPhone([c.phoneNumber, c.phoneNumber2], q), // REQ-1220
         anyDate(q, c.createdAt),
       );
       if (rank === null) continue;

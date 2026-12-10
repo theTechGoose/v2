@@ -8,7 +8,10 @@ import {
 } from "#class-validator";
 import { plainToInstance } from "#class-transformer";
 import type { NumberedFields } from "@core/data/numbered-store/mod.ts";
-import { customerContactError } from "#quote-flow/customer-contact.ts"; // REQ-278
+import {
+  customerContactError, // REQ-278
+  secondContactClash, // REQ-1220
+} from "#quote-flow/customer-contact.ts";
 
 /**
  * REQ-715 (demo-loop cycle 5, m31 + c2-M29 + c3-m43 + c4-M34): the language
@@ -38,6 +41,18 @@ export class CreateCustomerDto {
   @IsOptional()
   @IsString()
   phoneNumber?: string;
+
+  /** REQ-1220: a second email — shown and searched; every send still goes
+   *  to `email`, the primary. Checked like the first; never equal to it. */
+  @IsOptional()
+  @IsString()
+  email2?: string;
+
+  /** REQ-1220: a second phone — shown and searched; every text still goes
+   *  to `phoneNumber`, the primary. Checked like the first; never equal to it. */
+  @IsOptional()
+  @IsString()
+  phoneNumber2?: string;
 
   @IsOptional()
   @IsString()
@@ -98,6 +113,18 @@ export class UpdateCustomerDto {
   @IsOptional()
   @IsString()
   phoneNumber?: string;
+
+  /** REQ-1220: a second email — shown and searched; every send still goes
+   *  to `email`, the primary. Checked like the first; never equal to it. */
+  @IsOptional()
+  @IsString()
+  email2?: string;
+
+  /** REQ-1220: a second phone — shown and searched; every text still goes
+   *  to `phoneNumber`, the primary. Checked like the first; never equal to it. */
+  @IsOptional()
+  @IsString()
+  phoneNumber2?: string;
 
   @IsOptional()
   @IsString()
@@ -241,9 +268,46 @@ export class CustomerInputError extends Error {
 }
 
 /** REQ-278: a contact is checked when the customer is SAVED, not at send. */
-function assertContact(dto: { email?: string; phoneNumber?: string }): void {
+function assertContact(
+  dto: {
+    email?: string;
+    phoneNumber?: string;
+    email2?: string;
+    phoneNumber2?: string;
+  },
+): void {
   const key = customerContactError(dto);
   if (key) throw new CustomerInputError(key);
+}
+
+/**
+ * REQ-1220 — the customer as it WILL be stored (an update merged over the
+ * stored record) must not carry a second phone / email equal to its own
+ * primary: `{phoneNumber2}` alone is checked against the stored phone.
+ */
+export function assertSecondContact(
+  merged: {
+    email?: string;
+    phoneNumber?: string;
+    email2?: string;
+    phoneNumber2?: string;
+  },
+): void {
+  const key = secondContactClash(merged);
+  if (key) throw new CustomerInputError(key);
+}
+
+/** REQ-1220: the second values are stored trimmed; `dropBlank` (a create)
+ *  leaves a blank one out, an update keeps "" (the store clears it). */
+function trimSecond(
+  dto: { email2?: string; phoneNumber2?: string },
+  dropBlank: boolean,
+): void {
+  for (const k of ["email2", "phoneNumber2"] as const) {
+    if (typeof dto[k] !== "string") continue;
+    dto[k] = dto[k]!.trim();
+    if (dropBlank && !dto[k]) delete dto[k];
+  }
 }
 
 export function parseCreateCustomer(input: unknown): CreateCustomerDto {
@@ -253,6 +317,7 @@ export function parseCreateCustomer(input: unknown): CreateCustomerDto {
     throw new CustomerInputError(`invalid customer: ${JSON.stringify(errors)}`);
   }
   assertContact(dto);
+  trimSecond(dto, true);
   // REQ-715: "Not set" is no language at all, never a stored ""
   if ((dto.language as string | undefined) === "") delete dto.language;
   return dto;
@@ -267,5 +332,6 @@ export function parseUpdateCustomer(input: unknown): UpdateCustomerDto {
     );
   }
   assertContact(dto);
+  trimSecond(dto, false);
   return dto;
 }

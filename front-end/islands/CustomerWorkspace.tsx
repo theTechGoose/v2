@@ -355,9 +355,22 @@ export default function CustomerWorkspace(
                 {formatPhoneDisplay(c.phoneNumber)}
               </a>
             )}
+            {/* REQ-1220: the second phone, next to the first */}
+            {c.phoneNumber2 && (
+              <a href={telHref(c.phoneNumber2)} data-cy="cws-phone2">
+                <I d={ICN.phone} size={13} />{" "}
+                {formatPhoneDisplay(c.phoneNumber2)}
+              </a>
+            )}
             {c.email && (
               <a href={`mailto:${c.email}`}>
                 <I d={ICN.mail} size={13} /> {c.email}
+              </a>
+            )}
+            {/* REQ-1220: the second email, like the first */}
+            {c.email2 && (
+              <a href={`mailto:${c.email2}`} data-cy="cws-email2">
+                <I d={ICN.mail} size={13} /> {c.email2}
               </a>
             )}
             {c.address && <span>📍 {c.address}</span>}
@@ -697,6 +710,19 @@ export default function CustomerWorkspace(
                   </dd>
                   <dt>{tFor(lang, "customerForm.email")}</dt>
                   <dd>{c.email || "—"}</dd>
+                  {/* REQ-1220 */}
+                  {c.phoneNumber2 && (
+                    <>
+                      <dt>{tFor(lang, "customerForm.phone2")}</dt>
+                      <dd>{formatPhoneDisplay(c.phoneNumber2)}</dd>
+                    </>
+                  )}
+                  {c.email2 && (
+                    <>
+                      <dt>{tFor(lang, "customerForm.email2")}</dt>
+                      <dd>{c.email2}</dd>
+                    </>
+                  )}
                   <dt>{tFor(lang, "customerWs.ov.address")}</dt>
                   <dd>{c.address || "—"}</dd>
                   <dt>{tFor(lang, "customerWs.ov.language")}</dt>

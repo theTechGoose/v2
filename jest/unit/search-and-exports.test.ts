@@ -539,6 +539,9 @@ describe("REQ-208 customer export — the columns and one row", () => {
       "Quotes",
       "Invoices",
       "Open balance",
+      // REQ-208 AMENDMENT (REQ-1220): the second email and phone, last
+      "Email 2",
+      "Phone 2",
     ]);
   });
   it("REQ-208 a row lists the customer's quote and invoice numbers and sums the open balance of its unpaid invoices", () => {
@@ -558,6 +561,8 @@ describe("REQ-208 customer export — the columns and one row", () => {
       "Q-001",
       "INV-001 INV-002",
       "1000.00",
+      "", // REQ-1220: Email 2
+      "", // REQ-1220: Phone 2
     ]);
   });
   it("REQ-208 customerExportCsv: header + one line per customer, a customer with nothing shows 0.00", () => {
@@ -576,9 +581,9 @@ describe("REQ-208 customer export — the columns and one row", () => {
     expect(lines.length).toBe(4);
     expect(lines[0].startsWith("﻿Customer #,")).toBe(true);
     expect(lines[2]).toBe(
-      "C-002,Ann Lee,Lee Roofing LLC,,,,2026-10-01,Q-002,INV-020 INV-5000,8.00",
+      "C-002,Ann Lee,Lee Roofing LLC,,,,2026-10-01,Q-002,INV-020 INV-5000,8.00,,",
     );
-    expect(lines[3]).toBe("C-003,Nobody,,,,,2026-01-01,,,0.00");
+    expect(lines[3]).toBe("C-003,Nobody,,,,,2026-01-01,,,0.00,,");
   });
 });
 

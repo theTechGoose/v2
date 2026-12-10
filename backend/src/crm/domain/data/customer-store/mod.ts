@@ -123,6 +123,9 @@ export class CustomerStore {
     // REQ-715: "" (or null) clears the customer's language — the field is
     // gone, never a stored ""
     if (!updated.language) delete updated.language;
+    // REQ-1220: a cleared second phone / email is gone, never a stored ""
+    if (!updated.email2) delete updated.email2;
+    if (!updated.phoneNumber2) delete updated.phoneNumber2;
     const kv = await getKv();
     await kv.set([PREFIX, id], updated);
     return updated;

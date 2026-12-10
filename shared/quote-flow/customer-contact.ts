@@ -40,20 +40,54 @@ export function isValidCustomerEmail(raw: string): boolean {
 
 export type CustomerContactErrorKey =
   | "customer.invalidPhone"
-  | "customer.invalidEmail";
+  | "customer.invalidEmail"
+  | "customer.samePhone"
+  | "customer.sameEmail";
 
 /**
  * The dictionary key naming the first malformed field, or null when every
  * non-blank field is well-formed. Phone is checked first (the form shows it
- * first).
+ * first). REQ-1220: the SECOND phone and email are checked with the same
+ * rules and the same keys, and refused when equal to their own primary.
  */
 export function customerContactError(
-  contact: { email?: string | null; phoneNumber?: string | null },
+  contact: {
+    email?: string | null;
+    phoneNumber?: string | null;
+    email2?: string | null;
+    phoneNumber2?: string | null;
+  },
 ): CustomerContactErrorKey | null {
   const phone = (contact.phoneNumber ?? "").trim();
   const email = (contact.email ?? "").trim();
+  const phone2 = (contact.phoneNumber2 ?? "").trim();
+  const email2 = (contact.email2 ?? "").trim();
   if (phone && !isValidCustomerPhone(phone)) return "customer.invalidPhone";
   if (email && !isValidCustomerEmail(email)) return "customer.invalidEmail";
+  if (phone2 && !isValidCustomerPhone(phone2)) return "customer.invalidPhone";
+  if (email2 && !isValidCustomerEmail(email2)) return "customer.invalidEmail";
+  return secondContactClash(contact);
+}
+
+/**
+ * REQ-1220 — a second phone / email that is the primary again: the phone by
+ * its trailing ten digits (`phoneKey`, the duplicate rule), the email
+ * trimmed and case-blind. null when either side is blank.
+ */
+export function secondContactClash(
+  c: {
+    email?: string | null;
+    phoneNumber?: string | null;
+    email2?: string | null;
+    phoneNumber2?: string | null;
+  },
+): "customer.samePhone" | "customer.sameEmail" | null {
+  const p1 = phoneKey(c.phoneNumber);
+  if (p1 && p1 === phoneKey(c.phoneNumber2)) return "customer.samePhone";
+  const e1 = (c.email ?? "").trim().toLowerCase();
+  if (e1 && e1 === (c.email2 ?? "").trim().toLowerCase()) {
+    return "customer.sameEmail";
+  }
   return null;
 }
 
