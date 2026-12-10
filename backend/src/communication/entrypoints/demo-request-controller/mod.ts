@@ -6,6 +6,16 @@ import { CrmLeadCapture } from "@users/domain/coordinators/crm-lead-capture/mod.
 import { RateLimiter } from "@core/data/rate-limit/mod.ts";
 import { LeadDrafts } from "@communication/domain/coordinators/lead-drafts/mod.ts";
 import { teamInbox } from "@communication/domain/business/team-inbox/mod.ts";
+import { MetaCapi } from "@communication/domain/data/meta-capi/mod.ts";
+import {
+  clientIpOf,
+  cookieValue,
+  fbcOf,
+  fbpOf,
+} from "@communication/domain/business/meta-capi/mod.ts";
+import { leadEvent } from "#meta-pixel/pixel.ts";
+import { absoluteUrl, SITE_ORIGIN } from "#quote-flow/site-meta.ts";
+import { UTM_KEYS } from "#lead-origin/mod.ts";
 import {
   demoConfirmationSms,
   DemoRequestInvalid,
@@ -32,6 +42,12 @@ const WINDOW_MS = 60 * 60 * 1000;
  * REQ-1188 — a request that names the draft the page saved while it was typed (`draft`) marks that
  * draft sent.
  *
+ * REQ-1211 — a request that was taken is the campaign's conversion: the server reports the Lead to
+ * Meta's Conversions API with the event id the page's pixel fires the same Lead with (one per
+ * phone — shared/meta-pixel leadEvent), and answers that id (`eventId`) so the browser uses the
+ * very one; `capi` says whether the server's copy went. Only after everything above succeeded —
+ * a refused or rate-limited request reports nothing — and never a reason to fail the lead.
+ *
  * Rate-limited per phone at 5 an hour; a malformed body answers `{ ok:false, reason:"invalid",
  * field }` in the 200 envelope the other public forms use (ContactPublicController).
  */
@@ -43,6 +59,7 @@ export class DemoRequestController {
     private leads: CrmLeadCapture,
     private rateLimiter: RateLimiter,
     private drafts: LeadDrafts,
+    private capi: MetaCapi,
   ) {}
 
   @Post()
@@ -87,6 +104,42 @@ export class DemoRequestController {
     // draft reads "sent" and the team is not told about an unsent form
     await this.drafts.sent((body as Record<string, unknown> | null)?.draft);
 
+    // REQ-1211 — the conversion, server side: the Lead the page's pixel fires, with the same id
+    const eventId = leadEvent(req.phone).eventId;
+    const now = Date.now();
+    // the request's headers, when there is a request to read (a direct call in a test has none)
+    const header = (name: string): string | undefined =>
+      (ctx as unknown as { req?: { header?: (n: string) => string | undefined } }).req
+        ?.header?.(name) ?? undefined;
+    const page = req.origin?.page ?? "/";
+    const referer = header("referer") ?? "";
+    const utm = req.origin?.utm;
+    const reported = await this.capi.lead({
+      eventId,
+      eventTimeMs: now,
+      // the page the form was on, with the tags it was opened with — when the browser says so and
+      // it is this site's; else the page the form named
+      sourceUrl: referer.startsWith(`${SITE_ORIGIN}/`) ? referer : absoluteUrl(page),
+      phone: req.phone,
+      email: req.email,
+      name: req.name,
+      clientIp: clientIpOf(header),
+      userAgent: header("user-agent"),
+      fbp: fbpOf(cookieValue(header("cookie"), "_fbp")),
+      fbc: fbcOf({
+        cookie: cookieValue(header("cookie"), "_fbc"),
+        fbclid: utm?.fbclid,
+        nowMs: now,
+      }),
+      custom: {
+        lead_mode: req.mode,
+        ...(req.origin?.page ? { page: req.origin.page } : {}),
+        ...Object.fromEntries(
+          UTM_KEYS.filter((k) => utm?.[k]).map((k) => [k, utm![k] as string]),
+        ),
+      },
+    });
+
     return ctx.json({
       ok: true,
       mode: req.mode, // REQ-117 — a demo on a day and a time, or a call as soon as possible; REQ-1172 — or an assist request
@@ -95,6 +148,8 @@ export class DemoRequestController {
       emailed: emailed.ok,
       texted: texted.ok,
       lead: true,
+      eventId, // REQ-1211 — the browser fires its Lead with this id
+      capi: reported.ok,
     });
   }
 }

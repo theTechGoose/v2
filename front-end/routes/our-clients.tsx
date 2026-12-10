@@ -14,6 +14,7 @@ export default define.page<typeof handler>(function OurClients(ctx) {
       id="clients"
       lang={ctx.data.lang}
       signedIn={ctx.data.signedIn}
+      back={ctx.data.back}
     />
   );
 });

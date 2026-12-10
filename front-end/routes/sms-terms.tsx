@@ -8,6 +8,11 @@ export const handler = publicPageHandler;
 
 export default define.page<typeof handler>(function LegalRoute(ctx) {
   return (
-    <LegalPage id="sms" lang={ctx.data.lang} signedIn={ctx.data.signedIn} />
+    <LegalPage
+      id="sms"
+      lang={ctx.data.lang}
+      signedIn={ctx.data.signedIn}
+      back={ctx.data.back}
+    />
   );
 });

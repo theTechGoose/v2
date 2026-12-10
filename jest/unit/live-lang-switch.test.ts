@@ -69,6 +69,8 @@ const TITLE_EXEMPT: Record<string, string> = {
     "a marketing landing with its own dictionary and switch",
   "front-end/routes/landing5.tsx":
     "a marketing landing with its own dictionary and switch",
+  "front-end/routes/try-monster-assist.tsx":
+    "a marketing landing with its own dictionary and switch (REQ-1202)",
   "front-end/routes/dev/money-input.tsx": "a dev-only page",
   "front-end/routes/dev/search-select.tsx": "a dev-only page",
 };
@@ -80,8 +82,8 @@ describe("REQ-367 the footer follows the EN/ES switch on every page", () => {
       /import SiteFooterLive from "\.\.\/islands\/SiteFooterLive\.tsx"/,
     );
     expect(footer).toMatch(/<SiteFooterLive\b/);
-    expect(footer).toMatch(/siteFooterCopy\("en"\)/);
-    expect(footer).toMatch(/siteFooterCopy\("es"\)/);
+    expect(footer).toMatch(/siteFooterCopy\("en"(, from)?\)/);
+    expect(footer).toMatch(/siteFooterCopy\("es"(, from)?\)/);
     // the island picks the language it shows with the live-language hook, and paints the view
     const island = code(read("front-end/islands/SiteFooterLive.tsx"));
     expect(island).toMatch(/useLiveLang\(/);

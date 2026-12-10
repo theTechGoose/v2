@@ -104,7 +104,8 @@ describe("REQ-079 the block is the page's actual footer", () => {
       ]
     ) {
       expect(read(`front-end/routes/${route}.tsx`)).toMatch(
-        /<\/div>\s*<SiteFooter lang=\{lang\} \/>\s*<\/div>\s*<\/>/,
+        // REQ-1206: /contact's footer carries on the landing page the visitor came from
+        /<\/div>\s*<SiteFooter lang=\{lang\}( from=\{back\})? \/>\s*<\/div>\s*<\/>/,
       );
     }
     // no page dresses the footer
