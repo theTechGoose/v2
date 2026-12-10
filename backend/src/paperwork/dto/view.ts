@@ -20,6 +20,11 @@ export class CreateViewDto {
   @IsString()
   viewedAt!: string;
 
+  /** REQ-1229: the account whose document was opened (every record is user-owned). Set by the
+   *  server from the document; never taken from a request. Absent on older records. */
+  @IsOptional() @IsString()
+  userId?: string;
+
   @IsOptional() @IsString()
   viewerId?: string;
   @IsOptional() @IsString()

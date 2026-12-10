@@ -123,7 +123,8 @@ Deno.test("quotes e2e: GET /quotes/:id/opens happy path", async () => {
       method: "POST", headers: auth, body: JSON.stringify({ summary: "Roof", lineItems: [] }),
     }).then((r) => r.json());
 
-    // Public POST /views
+    // REQ-1229 AMENDMENT: this view used to be POSTed with no session ("Public POST /views") —
+    // the hole REQ-1229 closes; the quote's own account adds it now.
     const vBody = {
       paperworkType: "quote",
       paperworkId:   q.id,
@@ -132,7 +133,7 @@ Deno.test("quotes e2e: GET /quotes/:id/opens happy path", async () => {
       durationMs:    8_500,
     };
     await fetch(`http://localhost:${port}/views`, {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(vBody),
+      method: "POST", headers: auth, body: JSON.stringify(vBody),
     }).then(drain);
 
     const out = await fetch(`http://localhost:${port}/quotes/${q.id}/opens`, {

@@ -733,6 +733,7 @@ export class PaperworkPublicController {
             paperworkType: "quote",
             paperworkId: q.id,
             viewedAt: new Date().toISOString(),
+            userId: q.userId, // REQ-1229: the open belongs to the quote's account
           });
         } catch (err) {
           console.warn(`[quotes/${id}/public] view record failed:`, err);
