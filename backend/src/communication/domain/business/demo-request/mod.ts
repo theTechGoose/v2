@@ -19,7 +19,7 @@
  * does the sending.
  */
 import { normalizePhone } from "@users/domain/business/normalize-phone/mod.ts";
-import { type LeadOrigin, leadOriginLabel, leadOriginOf } from "#lead-origin/mod.ts";
+import { attributionLabel, type LeadOrigin, leadOriginLabel, leadOriginOf } from "#lead-origin/mod.ts";
 import { SUPPORT_PHONE_DISPLAY } from "#legal/contact.ts";
 import { ASSIST_LABELS_EN, ASSIST_QUESTIONS, type AssistAnswers, assistAnswersOf, assistLeadFit } from "#assist-lead/mod.ts";
 import {
@@ -247,6 +247,7 @@ export function demoTeamEmail(
     `<p><strong>${label}:</strong> ${value ? escapeHtml(value) : "—"}</p>`;
   const time = `${demoTime(req.time)?.label ?? req.time} Eastern`;
   const from = leadOriginLabel(req.origin); // REQ-211 — the page it came from, when known
+  const campaign = attributionLabel(req.origin?.utm); // REQ-1210 — the campaign the visit was tagged with, when it was
   const heading = `<h2>New ${MODE_LABEL.en[req.mode]} request${from ? ` from ${escapeHtml(from)}` : ""}</h2>`;
   // REQ-1172 — an assist request: nothing scheduled; the business, the three answers and the form's fit
   if (req.mode === "assist" && req.qualify) {
@@ -257,6 +258,7 @@ export function demoTeamEmail(
       htmlBody: [
         heading,
         row("Page", from),
+        row("Campaign", campaign),
         row("When", "not scheduled — the team contacts them"),
         row("Name", req.name),
         row("Business", req.business ?? ""),
@@ -274,6 +276,7 @@ export function demoTeamEmail(
   const htmlBody = [
     heading,
     row("Page", from),
+    row("Campaign", campaign),
     row("When", when),
     row("Name", req.name),
     row("Phone", req.phone),

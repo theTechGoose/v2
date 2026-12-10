@@ -3,6 +3,7 @@ import { type Lang, tFor } from "../lib/i18n.ts";
 import { LANDING_DICT } from "../lib/landing-dict.ts";
 import SiteFooter from "./SiteFooter.tsx";
 import DocTitle from "./DocTitle.tsx";
+import BackToLanding, { backHref, withFrom } from "./BackToLanding.tsx";
 import {
   type LegalBlock,
   legalDocFor,
@@ -29,11 +30,13 @@ import { absoluteUrl } from "../../shared/quote-flow/site-meta.ts";
  * rendered whole, so a request with the language is the whole toggle.
  */
 export default function LegalPage(
-  { id, lang, signedIn = false }: {
+  { id, lang, signedIn = false, back = null }: {
     id: LegalDocId;
     lang: Lang;
     /** REQ-510: a signed-in visitor gets "Back to app" → /dashboard, not Log in */
     signedIn?: boolean;
+    /** REQ-1206: the landing page the visitor came from — a link back to it under the header */
+    back?: string | null;
   },
 ) {
   const doc = legalDocFor(lang, id);
@@ -65,7 +68,8 @@ export default function LegalPage(
       {/* the website's header, as on "/" */}
       <div class="nav-wrap">
         <div class="container nav">
-          <a href="/" class="brand">
+          {/* REQ-1206: a visitor from a landing page goes back to it by the logo too */}
+          <a href={back ? backHref(back, lang) : "/"} class="brand">
             <img src="/logo-monster.png" alt="DocuMonster" />
             <span>
               {site.brand1}
@@ -76,7 +80,7 @@ export default function LegalPage(
           </a>
           <div class="lang-toggle" role="group" aria-label="Language">
             <a
-              href={`${path}?lang=es`}
+              href={withFrom(`${path}?lang=es`, back)}
               data-legal-lang="es"
               class={lang === "es" ? "on" : ""}
               aria-current={lang === "es" ? "true" : undefined}
@@ -86,7 +90,7 @@ export default function LegalPage(
               <span class="lang-toggle__abbr" aria-hidden="true">ES</span>
             </a>
             <a
-              href={`${path}?lang=en`}
+              href={withFrom(`${path}?lang=en`, back)}
               data-legal-lang="en"
               class={lang === "en" ? "on" : ""}
               aria-current={lang === "en" ? "true" : undefined}
@@ -109,6 +113,7 @@ export default function LegalPage(
             )
             : <a href="/login" class="btn btn-outline">{site["nav.login"]}</a>}
         </div>
+        <BackToLanding back={back} lang={lang} />
       </div>
 
       <div class="legal">
@@ -134,7 +139,7 @@ export default function LegalPage(
           </article>
         </div>
       </div>
-      <SiteFooter lang={lang} />
+      <SiteFooter lang={lang} from={back} />
     </>
   );
 }

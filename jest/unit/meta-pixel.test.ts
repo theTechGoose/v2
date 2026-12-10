@@ -33,7 +33,7 @@ const ROOT = path.resolve(__dirname, "../..");
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 
 describe("REQ-080 a Meta Pixel on the ad funnel, behind META_PIXEL_ID", () => {
-  it("REQ-080 the real loader only on the real deploy with the id set; the fake on the gate and a dev box; nothing on the real deploy without an id", () => {
+  it("REQ-080 / REQ-1211 the real loader only on the real deploy — META_PIXEL_ID when set, else the production data set; the fake on the gate and a dev box", () => {
     const real = pixelConfig({
       META_PIXEL_ID: "123456789012345",
       DENO_DEPLOY: "true",
@@ -46,10 +46,15 @@ describe("REQ-080 a Meta Pixel on the ad funnel, behind META_PIXEL_ID", () => {
     expect(REAL_PIXEL_LOADER).toBe(
       "https://connect.facebook.net/en_US/fbevents.js",
     );
-    // no id on the real deploy: the site runs, nothing is loaded — ads tracking never takes the site down
-    expect(pixelConfig({ DENO_DEPLOY: "true" })).toBeNull();
-    expect(pixelConfig({ META_PIXEL_ID: "   ", DENO_DEPLOY: "true" }))
-      .toBeNull();
+    // REQ-1211 (REQ-080 AMENDMENT) — no id on the real deploy: the production data set, as the
+    // Tag Manager container's id is the code's own default (REQ-183 AMENDMENT)
+    expect(pixelConfig({ DENO_DEPLOY: "true" })).toEqual({
+      mode: "real",
+      id: "1464713341904619",
+      loader: REAL_PIXEL_LOADER,
+    });
+    expect(pixelConfig({ META_PIXEL_ID: "   ", DENO_DEPLOY: "true" })?.id)
+      .toBe("1464713341904619");
     // DENO_DEPLOY unset (REQ-318: the fakes): the fake loader, whatever the id says
     expect(pixelConfig({})).toEqual({
       mode: "fake",

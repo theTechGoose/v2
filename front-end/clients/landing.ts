@@ -6,7 +6,11 @@
  */
 import { api, type ApiOptions } from "../lib/api.ts";
 import type { Lang } from "../lib/lang.ts";
-import { leadOriginHere } from "../../shared/lead-origin/mod.ts";
+import {
+  type Attribution,
+  leadOriginHere,
+} from "../../shared/lead-origin/mod.ts";
+import { readAttribution } from "../lib/attribution.ts";
 import type {
   AssistRole,
   AssistTiming,
@@ -15,11 +19,13 @@ import type {
 import type { LeadDraftSave } from "../../shared/lead-draft/mod.ts";
 
 /** REQ-211 — every landing post also says the page it was made on and the ad on its URL (`?ad=`),
- *  read from the browser's location; on the server (no location) the input goes as it is */
+ *  read from the browser's location; on the server (no location) the input goes as it is.
+ *  REQ-1210 — and the campaign the visit was tagged with (`utm`): what the page kept on arrival
+ *  (lib/attribution.ts), else what the URL says now; nothing when the visit had none. */
 export function withLeadOrigin<T extends object>(
   input: T,
-): T & { page?: string; ad?: string } {
-  return { ...input, ...leadOriginHere() };
+): T & { page?: string; ad?: string; utm?: Attribution } {
+  return { ...input, ...leadOriginHere(undefined, readAttribution()) };
 }
 
 export interface SendOtpInput {
@@ -99,6 +105,9 @@ export type DemoRequestResult =
     emailed: boolean;
     texted: boolean;
     lead: boolean;
+    /** REQ-1211 — the conversion's event id: the one the server's Conversions API copy carries,
+     *  for the browser's pixel to fire the same Lead with (Meta counts the two as one) */
+    eventId?: string;
   }
   | { ok: false; reason: "invalid"; field: string }
   | { ok: false; reason: "too_many_attempts"; retryAfterMs: number }

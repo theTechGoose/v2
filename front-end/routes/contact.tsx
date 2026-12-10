@@ -2,6 +2,7 @@ import { asset, Head } from "fresh/runtime";
 import { define } from "../utils.ts";
 import DocTitle from "../components/DocTitle.tsx";
 import SiteFooter from "../components/SiteFooter.tsx";
+import BackToLanding, { backHref } from "../components/BackToLanding.tsx";
 import type { Lang } from "../lib/lang.ts";
 import { tFor } from "../lib/i18n.ts";
 import { publicPageHandler } from "../lib/public-page.ts";
@@ -30,6 +31,8 @@ export const handler = publicPageHandler;
  */
 export default define.page<typeof handler>(function Contact(ctx) {
   const lang: Lang = ctx.data.lang;
+  // REQ-1206: the landing page the visitor came from (null from anywhere else)
+  const back = ctx.data.back;
 
   const labels = {
     name: tFor(lang, "contactPage.name"),
@@ -83,8 +86,9 @@ export default define.page<typeof handler>(function Contact(ctx) {
       </Head>
       <div class="verify-shell">
         <div class="verify-card" style="max-width:480px;text-align:left">
+          <BackToLanding back={back} lang={lang} card />
           <a
-            href="/"
+            href={back ? backHref(back, lang) : "/"}
             class="brand"
             style="margin:0 auto 4px;justify-content:center"
           >
@@ -124,14 +128,17 @@ export default define.page<typeof handler>(function Contact(ctx) {
               {SUPPORT_PHONE_DISPLAY}
             </a>
           </p>
-          <a
-            href="/"
-            style="color:var(--fg-muted);font-size:14px;text-align:center;text-decoration:none"
-          >
-            {tFor(lang, "contactPage.back")}
-          </a>
+          {/* REQ-1206: a visitor from a landing page has the named link at the top instead */}
+          {back ? null : (
+            <a
+              href="/"
+              style="color:var(--fg-muted);font-size:14px;text-align:center;text-decoration:none"
+            >
+              {tFor(lang, "contactPage.back")}
+            </a>
+          )}
         </div>
-        <SiteFooter lang={lang} />
+        <SiteFooter lang={lang} from={back} />
       </div>
     </>
   );

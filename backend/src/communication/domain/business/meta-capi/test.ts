@@ -1,0 +1,138 @@
+/**
+ * REQ-1211 — the launch task list of 2026-12-05, "Configure Meta Pixel and Conversions API":
+ * "Configure server-side tracking through the Conversions API. Send the agreed conversion events
+ * through both browser and server tracking. Configure event deduplication so conversions are not
+ * counted twice. Send Lead events only after successful form submission." The pure half: the event
+ * Meta is sent, what identifies the person (hashed), and where it goes.
+ */
+import { assertEquals, assertMatch } from "#std/assert";
+import {
+  capiEventsUrl,
+  capiLeadEvent,
+  clientIpOf,
+  cookieValue,
+  fbcOf,
+  sha256Hex,
+} from "./mod.ts";
+
+Deno.test("REQ-1211 meta-capi — SHA-256 as lowercase hex, as Meta asks for every identifier", async () => {
+  assertEquals(
+    await sha256Hex("abc"),
+    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+  );
+});
+
+Deno.test("REQ-1211 meta-capi — the Lead: the browser's event name and id, the page it was made on, the person hashed, the browser's own marks in the clear", async () => {
+  const ev = await capiLeadEvent({
+    eventId: "lead:0a1b2c3d",
+    eventTimeMs: 1_797_000_000_123,
+    sourceUrl: "https://documonster.com/try-monster-assist?utm_source=facebook",
+    phone: "+1 (512) 555-0199",
+    email: "  Jose@TuNegocio.com ",
+    name: "José  García López",
+    clientIp: "203.0.113.9",
+    userAgent: "Mozilla/5.0 (iPhone)",
+    fbp: "fb.1.1796999999999.1234567890",
+    fbc: "fb.1.1796999999999.IwAR0abc",
+    custom: { lead_mode: "assist", utm_source: "facebook" },
+  });
+  assertEquals(ev.event_name, "Lead");
+  assertEquals(ev.event_id, "lead:0a1b2c3d");
+  // seconds, not milliseconds
+  assertEquals(ev.event_time, 1_797_000_000);
+  assertEquals(ev.action_source, "website");
+  assertEquals(
+    ev.event_source_url,
+    "https://documonster.com/try-monster-assist?utm_source=facebook",
+  );
+  // the identifiers are normalized, then hashed: the address lowercased and trimmed, the phone
+  // as digits with the country code, the names lowercased
+  assertEquals(ev.user_data.em, [await sha256Hex("jose@tunegocio.com")]);
+  assertEquals(ev.user_data.ph, [await sha256Hex("15125550199")]);
+  assertEquals(ev.user_data.fn, [await sha256Hex("josé")]);
+  assertEquals(ev.user_data.ln, [await sha256Hex("lópez")]);
+  // what the browser already tells Meta itself goes unhashed, as Meta requires
+  assertEquals(ev.user_data.client_ip_address, "203.0.113.9");
+  assertEquals(ev.user_data.client_user_agent, "Mozilla/5.0 (iPhone)");
+  assertEquals(ev.user_data.fbp, "fb.1.1796999999999.1234567890");
+  assertEquals(ev.user_data.fbc, "fb.1.1796999999999.IwAR0abc");
+  assertEquals(ev.custom_data, { lead_mode: "assist", utm_source: "facebook" });
+  // nothing readable about the person is in it
+  const wire = JSON.stringify(ev);
+  for (const clear of ["jose@", "Jose@", "5125550199", "García", "José"]) {
+    assertEquals([clear, wire.includes(clear)], [clear, false]);
+  }
+});
+
+Deno.test("REQ-1211 meta-capi — what is not known is left out, never sent empty: no email, one name, no address, no marks", async () => {
+  const ev = await capiLeadEvent({
+    eventId: "lead:0a1b2c3d",
+    eventTimeMs: 1_797_000_000_999,
+    sourceUrl: "https://documonster.com/try-monster-assist",
+    phone: "+15125550199",
+    email: "",
+    name: "Cher",
+    clientIp: "127.0.0.1",
+  });
+  assertEquals(Object.keys(ev.user_data).sort(), ["fn", "ph"]);
+  assertEquals("custom_data" in ev, false);
+});
+
+Deno.test("REQ-1211 meta-capi — the click id: the pixel's own cookie when the browser has one, else built from the link's fbclid, else nothing", () => {
+  assertEquals(
+    fbcOf({ cookie: "fb.1.1700000000000.AbC", fbclid: "IwAR0zzz", nowMs: 5 }),
+    "fb.1.1700000000000.AbC",
+  );
+  assertEquals(
+    fbcOf({ cookie: undefined, fbclid: "IwAR0zzz", nowMs: 1_797_000_000_123 }),
+    "fb.1.1797000000123.IwAR0zzz",
+  );
+  assertEquals(fbcOf({ cookie: "", fbclid: "", nowMs: 5 }), undefined);
+  // a cookie that is not the pixel's shape is not passed on
+  assertEquals(
+    fbcOf({ cookie: "junk value", fbclid: undefined, nowMs: 5 }),
+    undefined,
+  );
+});
+
+Deno.test("REQ-1211 meta-capi — a cookie read off the request's header", () => {
+  const header = "pm_lang=es; _fbp=fb.1.1796999999999.1234567890; _fbc=fb.1.1.Ab";
+  assertEquals(cookieValue(header, "_fbp"), "fb.1.1796999999999.1234567890");
+  assertEquals(cookieValue(header, "_fbc"), "fb.1.1.Ab");
+  assertEquals(cookieValue(header, "_fb"), undefined);
+  assertEquals(cookieValue(null, "_fbp"), undefined);
+});
+
+Deno.test("REQ-1211 meta-capi — the visitor's address: the one the site's own proxy saw, else the first of the forwarded chain; never a private or loopback one", () => {
+  const h = (o: Record<string, string>) => (k: string) => o[k.toLowerCase()];
+  assertEquals(
+    clientIpOf(h({ "x-pm-client-ip": "198.51.100.7", "x-forwarded-for": "203.0.113.9" })),
+    "198.51.100.7",
+  );
+  assertEquals(
+    clientIpOf(h({ "x-forwarded-for": "203.0.113.9, 10.0.0.2" })),
+    "203.0.113.9",
+  );
+  assertEquals(clientIpOf(h({ "x-forwarded-for": "2001:db8::1" })), "2001:db8::1");
+  for (const ip of ["127.0.0.1", "10.1.2.3", "192.168.1.9", "172.16.0.4", "::1", "localhost", "not an ip"]) {
+    assertEquals([ip, clientIpOf(h({ "x-pm-client-ip": ip }))], [ip, undefined]);
+  }
+  assertEquals(clientIpOf(h({})), undefined);
+});
+
+Deno.test("REQ-1211 meta-capi — where it goes: the data set's events edge of the Graph API, versioned only when a version is named", () => {
+  assertEquals(
+    capiEventsUrl("1464713341904619"),
+    "https://graph.facebook.com/1464713341904619/events",
+  );
+  assertEquals(
+    capiEventsUrl("1464713341904619", "v21.0"),
+    "https://graph.facebook.com/v21.0/1464713341904619/events",
+  );
+  // a version that is not one, or a data set id that is not digits, never shapes the URL
+  assertEquals(
+    capiEventsUrl("1464713341904619", "../../x"),
+    "https://graph.facebook.com/1464713341904619/events",
+  );
+  assertMatch(String(capiEventsUrl("12/../3")), /^$/);
+});

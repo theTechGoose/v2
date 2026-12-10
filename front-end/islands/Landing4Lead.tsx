@@ -11,6 +11,12 @@ import {
   newDraftId,
 } from "../../shared/lead-draft/mod.ts";
 import { firePixelEvent, leadEvent } from "../../shared/meta-pixel/pixel.ts";
+import {
+  type CampaignEventId,
+  type EventParams,
+  trackCampaignEvent,
+  type TrackTarget,
+} from "../../shared/campaign-events/mod.ts";
 import { landingClient, type LeadDraftInput } from "../clients/landing.ts";
 import type { Lang } from "../lib/lang.ts";
 
@@ -34,6 +40,14 @@ import type { Lang } from "../lib/lang.ts";
  * moment after each change, and at once when the tab is hidden or closed, so a request that is
  * never sent still tells the team who started it and where they stopped. The draft has an id of
  * its own, kept for the tab; the request names it when it is sent, and nothing is saved after.
+ *
+ * REQ-1209 — on the campaign's page (`track`, /try-monster-assist) the form reports itself
+ * (shared/campaign-events): `form_start` at the first answer or typed character, `form_step` as it
+ * moves forward to a step, `form_error` when the send button was pressed and no lead resulted (a
+ * field, the server's refusal, the network), and the primary conversion, `lead`, only once the
+ * server has answered ok — with the event id the server's own Conversions API copy carries
+ * (REQ-1211), so Meta counts the two as one. Without `track` (/landing4, as it was tested) nothing
+ * but the pixel's Lead is sent, as before.
  *
  * Every step stays in the form (the ones not on view are `hidden`), so going back and forth keeps
  * every entry. The answers are plain radios read off the form when they are needed, never state:
@@ -111,13 +125,15 @@ function toE164(raw: string): string {
 }
 
 export default function Landing4Lead(
-  { lang, labels, questions, smsTermsPath }: {
+  { lang, labels, questions, smsTermsPath, track: tracked }: {
     lang: Lang;
     labels: Landing4LeadLabels;
     /** the three questions, worded in the page's language, in the brief's order */
     questions: Landing4LeadQuestion[];
     /** the SMS terms the consent line links to (LEGAL_LINKS, REQ-076) */
     smsTermsPath: string;
+    /** REQ-1209 — the campaign page's events: what every one says it came from */
+    track?: { variant: string };
   },
 ) {
   /** the contact details come after the last question */
@@ -148,6 +164,33 @@ export default function Landing4Lead(
   );
   const draftSaved = useRef("");
   const sent = useRef(false);
+  /** REQ-1209 — what this page view already reported: the start, and each step reached */
+  const reported = useRef({ start: false, steps: new Set<number>() });
+  /** REQ-1209 — one event of the form, on the campaign's page only; never a reason to fail */
+  function track(
+    id: CampaignEventId,
+    params: EventParams = {},
+    eventId?: string,
+  ): boolean {
+    if (!tracked) return false;
+    return trackCampaignEvent(
+      id,
+      { form_id: "monster-assist", ...params },
+      globalThis as unknown as TrackTarget,
+      { page_variant: tracked.variant, page_lang: lang },
+      eventId ? { eventId } : {},
+    );
+  }
+  /** the first answer or typed character of this page view */
+  function started() {
+    if (reported.current.start) return;
+    reported.current.start = true;
+    track("form_start");
+  }
+  /** the send button was pressed and no lead resulted */
+  function failed(kind: string, field?: string) {
+    track("form_error", { error_type: kind, ...(field ? { field } : {}) });
+  }
   /** what the fields hold now — a save made by a timer or as the tab hides reads the latest */
   const held = useRef({ step, name, business, phone, email, consent });
   held.current = { step, name, business, phone, email, consent };
@@ -240,7 +283,16 @@ export default function Landing4Lead(
     clearTimeout(timer.current);
     setErr(null);
     moved.current = true;
-    setStep(Math.max(0, Math.min(last, to)));
+    const next = Math.max(0, Math.min(last, to));
+    // REQ-1209 — forward to a step, once per step: "2 of 4" … "4 of 4"
+    if (next > step && !reported.current.steps.has(next)) {
+      reported.current.steps.add(next);
+      track("form_step", {
+        step: next + 1,
+        step_name: next === last ? "contact" : questions[next].id,
+      });
+    }
+    setStep(next);
   }
 
   /** Continue: only with an answer to the question on view */
@@ -253,6 +305,7 @@ export default function Landing4Lead(
   function picked(i: number) {
     setErr(null);
     draftSoon(); // REQ-1188 — an answer is a change of the draft (the radios are not state)
+    started(); // REQ-1209 — and, the first time, the form's start
     if (byKey.current) return;
     clearTimeout(timer.current);
     timer.current = setTimeout(() => go(i + 1), MOVE_ON_MS);
@@ -260,20 +313,27 @@ export default function Landing4Lead(
 
   async function send() {
     setErr(null);
-    if (!name.trim()) return setErr(labels.errName);
-    if (!business.trim()) return setErr(labels.errBusiness);
+    /** a field stopped the request: the person is told, and the campaign page reports it (REQ-1209) */
+    const refuse = (label: string, field: string) => {
+      failed("validation", field);
+      setErr(label);
+    };
+    if (!name.trim()) return refuse(labels.errName, "name");
+    if (!business.trim()) return refuse(labels.errBusiness, "business");
     const e164 = toE164(phone);
-    if (e164.replace(/\D/g, "").length < 10) return setErr(labels.errPhone);
+    if (e164.replace(/\D/g, "").length < 10) {
+      return refuse(labels.errPhone, "phone");
+    }
     const mail = email.trim();
-    if (!mail) return setErr(labels.errEmailReq);
-    if (!EMAIL_RE.test(mail)) return setErr(labels.errEmailBad);
-    if (!consent) return setErr(labels.errConsent);
+    if (!mail) return refuse(labels.errEmailReq, "email");
+    if (!EMAIL_RE.test(mail)) return refuse(labels.errEmailBad, "email");
+    if (!consent) return refuse(labels.errConsent, "consent");
     const read = assistAnswersOf(
       Object.fromEntries(questions.map((q, i) => [q.id, answerOf(i) ?? ""])),
     );
     if (!read.ok) {
       go(questions.findIndex((q) => q.id === read.field));
-      return setErr(labels.errAnswers);
+      return refuse(labels.errAnswers, read.field);
     }
     // REQ-1188 — what the form holds as it is sent, so the draft is whole when it is marked sent
     saveDraft();
@@ -303,25 +363,37 @@ export default function Landing4Lead(
           // no storage: the id lived in this page only
         }
         // the ad funnel's conversion: one Lead per phone, the id a code request from it would carry
-        firePixelEvent(
-          leadEvent(e164),
-          globalThis as unknown as Parameters<typeof firePixelEvent>[1],
-        );
+        // — REQ-1211: the id the server answered is the one its Conversions API copy was sent with
+        const lead = leadEvent(e164);
+        if (tracked) {
+          // REQ-1209 — the primary conversion, to GA4, Tag Manager and the pixel, once per id
+          track("lead", {}, res.eventId || lead.eventId);
+        } else {
+          firePixelEvent(
+            lead,
+            globalThis as unknown as Parameters<typeof firePixelEvent>[1],
+          );
+        }
         setDone(true);
       } else if (res.reason === "too_many_attempts") {
+        failed("rate_limited");
         setErr(labels.errRate);
       } else if (
         res.reason === "invalid" && "field" in res && res.field === "phone"
       ) {
+        failed("server_invalid", "phone");
         setErr(labels.errPhone);
       } else if (
         res.reason === "invalid" && "field" in res && res.field === "email"
       ) {
+        failed("server_invalid", "email");
         setErr(labels.errEmailBad);
       } else {
+        failed("server");
         setErr(labels.errSubmit);
       }
     } catch {
+      failed("network");
       setErr(labels.errSubmit);
     } finally {
       setBusy(false);
@@ -439,7 +511,10 @@ export default function Landing4Lead(
               autoComplete="name"
               placeholder={labels.namePh}
               value={name}
-              onInput={(e) => setName((e.target as HTMLInputElement).value)}
+              onInput={(e) => {
+                started();
+                setName((e.target as HTMLInputElement).value);
+              }}
             />
           </div>
           <div>
@@ -451,7 +526,10 @@ export default function Landing4Lead(
               autoComplete="organization"
               placeholder={labels.businessPh}
               value={business}
-              onInput={(e) => setBusiness((e.target as HTMLInputElement).value)}
+              onInput={(e) => {
+                started();
+                setBusiness((e.target as HTMLInputElement).value);
+              }}
             />
           </div>
         </div>
@@ -466,7 +544,10 @@ export default function Landing4Lead(
               autoComplete="tel"
               placeholder={labels.phonePh}
               value={formatPhoneInput(phone)}
-              onInput={(e) => setPhone((e.target as HTMLInputElement).value)}
+              onInput={(e) => {
+                started();
+                setPhone((e.target as HTMLInputElement).value);
+              }}
             />
           </div>
           <div>
@@ -479,7 +560,10 @@ export default function Landing4Lead(
               autoComplete="email"
               placeholder={labels.emailPh}
               value={email}
-              onInput={(e) => setEmail((e.target as HTMLInputElement).value)}
+              onInput={(e) => {
+                started();
+                setEmail((e.target as HTMLInputElement).value);
+              }}
             />
           </div>
         </div>
