@@ -4,7 +4,8 @@
  * settings card, the buttons on /i/:id):
  *
  * - deep links with the amount prefilled where the platform allows it — Venmo
- *   (`venmo.com/<user>?txn=pay&amount=&note=`), Cash App (`cash.app/$tag/<amount>`), PayPal.me
+ *   (`venmo.com/<user>?txn=pay&amount=&note=`; REQ-1219: a phone or email through
+ *   `account.venmo.com/?txn=pay&recipients=`), Cash App (`cash.app/$tag/<amount>`), PayPal.me
  *   (`paypal.me/<handle>/<amount>USD`); Zelle has no link, so it is a value to copy;
  * - "other payment links" the business adds by NAME + URL (any platform — "Extra Pay", Square,
  *   a bank portal), https only;
@@ -95,11 +96,53 @@ function lastSegment(raw: string, hosts: RegExp): string {
   return m ? decodeURIComponent(m[1]) : s;
 }
 
-/** "@Hans-Hansen" / "venmo.com/u/hans" → "Hans-Hansen"; null when it cannot be a username. */
+/**
+ * REQ-1219 — who a saved Venmo names. A business gives its Venmo as an @username, or as the
+ * phone number or email on the account (the sign-up wizard asks for any of the three), or
+ * pastes its profile link. Venmo reads `venmo.com/<x>` as a USERNAME, so a phone number put
+ * there is a 404; a phone or an email is paid through `recipients=` instead (`venmoPayUrl`).
+ */
+export interface VenmoRecipient {
+  kind: "user" | "phone" | "email";
+  /** the username without "@", the ten digits of the phone, or the email */
+  value: string;
+}
+
+const VENMO_USER = /^[A-Za-z0-9_-]{1,30}$/;
+const VENMO_HOSTS = /(?:account\.)?venmo\.com/;
+
+export function venmoRecipient(handle?: string): VenmoRecipient | null {
+  const raw = (handle ?? "").trim();
+  if (!raw) return null;
+  // the app's "My QR code" share link names an account id, not someone a link can pay
+  if (/^(?:https?:\/\/)?(?:www\.|account\.)?venmo\.com\/code(?:[/?#]|$)/i.test(raw)) {
+    return null;
+  }
+  const s = lastSegment(raw, VENMO_HOSTS).trim();
+  if (s.startsWith("@")) {
+    const user = s.slice(1);
+    return VENMO_USER.test(user) ? { kind: "user", value: user } : null;
+  }
+  if (s.includes("@")) {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)
+      ? { kind: "email", value: s }
+      : null;
+  }
+  // only digits and phone punctuation: a phone number or nothing — never a username
+  if (/^[\d\s().+-]+$/.test(s)) {
+    const digits = s.replace(/\D/g, "");
+    const ten = digits.length === 11 && digits[0] === "1"
+      ? digits.slice(1)
+      : digits;
+    return /^[2-9]\d{9}$/.test(ten) ? { kind: "phone", value: ten } : null;
+  }
+  return VENMO_USER.test(s) ? { kind: "user", value: s } : null;
+}
+
+/** "@Hans-Hansen" / "venmo.com/u/hans" → "Hans-Hansen"; null when it is not a username. */
 export function venmoUsername(handle?: string): string | null {
-  if (!handle) return null;
-  const s = lastSegment(handle, /venmo\.com/).replace(/^@/, "");
-  return /^[A-Za-z0-9_-]{1,30}$/.test(s) ? s : null;
+  const r = venmoRecipient(handle);
+  return r?.kind === "user" ? r.value : null;
 }
 
 /** "$AcmeRoof" / "cash.app/$acme" → "AcmeRoof"; a cashtag starts with a letter. */
@@ -123,13 +166,20 @@ export function venmoPayUrl(
   amountCents?: number,
   note?: string,
 ): string | null {
-  const user = venmoUsername(handle);
-  if (!user) return null;
+  const to = venmoRecipient(handle);
+  if (!to) return null;
   const amt = amountString(amountCents);
   const n = note?.trim();
-  return `https://venmo.com/${encodeURIComponent(user)}?txn=pay${
-    amt ? `&amount=${amt}` : ""
-  }${n ? `&note=${encodeURIComponent(n)}` : ""}`;
+  const tail = `${amt ? `&amount=${amt}` : ""}${
+    n ? `&note=${encodeURIComponent(n)}` : ""
+  }`;
+  // REQ-1219: a phone number or an email is not a path on venmo.com (404) — Venmo's router
+  // takes it as `recipients=` and opens the app on a phone, the web payment page on a desktop
+  return to.kind === "user"
+    ? `https://venmo.com/${encodeURIComponent(to.value)}?txn=pay${tail}`
+    : `https://account.venmo.com/?txn=pay&recipients=${
+      encodeURIComponent(to.value)
+    }${tail}`;
 }
 
 export function cashAppPayUrl(

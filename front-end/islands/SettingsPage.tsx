@@ -80,7 +80,8 @@ import {
   checkPayLinks,
   hasCardPayLink,
   projectPayMethods,
-} from "../../shared/payments/pay-links.ts"; // REQ-630, REQ-782, REQ-808
+  venmoRecipient,
+} from "../../shared/payments/pay-links.ts"; // REQ-630, REQ-782, REQ-808, REQ-1219
 import {
   CARD_SECTION_ANCHOR,
   CARD_TAB_ANCHOR,
@@ -1650,10 +1651,19 @@ function PaymentsEditCard(
     return apmPatch;
   }
 
+  /** REQ-1219 — Venmo is on and what is typed names no one a customer could pay (a
+   *  business name, a short number, a QR share link): not an @username, a phone or an email. */
+  const venmoBad = (cur: Record<string, PayState>): boolean => {
+    const st = cur.venmo;
+    return !!st && st.enabled && st.value.trim() !== "" &&
+      venmoRecipient(st.value) === null;
+  };
+
   /** Every enabled required-handle method is complete + confirmed — the gate
    *  for a SILENT instant-save (incomplete rows wait for the explicit Save,
    *  which surfaces the validation copy). */
   function autosaveReady(cur: Record<string, PayState>): boolean {
+    if (venmoBad(cur)) return false; // REQ-1219: never save a Venmo no one can pay
     return PAYMENT_METHOD_CATALOG.every((r) => {
       const st = cur[r.id];
       if (!st.enabled || r.handleField === null || r.optional) return true;
@@ -1703,6 +1713,10 @@ function PaymentsEditCard(
         setErr(t.handleMismatch(label));
         return;
       }
+    }
+    if (venmoBad(rows)) {
+      setErr(tFor(lang, "settings.pay.venmoInvalid"));
+      return;
     }
     setBusy(true);
     setErr(null);
@@ -1813,6 +1827,19 @@ function PaymentsEditCard(
                   {bad && (
                     <div style="grid-column:1 / -1;color:#a83b3b;font-size:12px">
                       {t.noMatch}
+                    </div>
+                  )}
+                  {
+                    /* REQ-1219 — a confirmed Venmo that names no one: say what a Venmo is */
+                  }
+                  {r.id === "venmo" && !bad && venmoBad(rows) &&
+                    st.confirm.trim() !== "" && (
+                    <div
+                      data-cy="pay-venmo-invalid"
+                      role="alert"
+                      style="grid-column:1 / -1;color:#a83b3b;font-size:12px;line-height:1.45"
+                    >
+                      {tFor(lang, "settings.pay.venmoInvalid")}
                     </div>
                   )}
                 </div>
