@@ -125,6 +125,10 @@ import {
   reminderSettingsOf,
   toggleReminderDay,
 } from "../../shared/quote-flow/reminder-settings.ts"; // REQ-623
+import {
+  type WorkerNotices,
+  workerNoticesOf,
+} from "../../shared/field/worker-notices.ts"; // REQ-1224
 import { Icon } from "../components/ui/Icon.tsx";
 import AddressAutocomplete from "../components/AddressAutocomplete.tsx"; // REQ-861
 import { addressPick, type AddressSuggestion } from "../lib/mapbox.ts"; // REQ-861
@@ -4024,6 +4028,93 @@ function RemindersEditCard(
   );
 }
 
+/**
+ * REQ-1224 — "Tell workers about new assignments": two independent switches, by text and by email,
+ * saved on the business identity (`workerNotices`) at once. Both on when never set. The backend's
+ * worker digest reads the same setting (shared/field/worker-notices.ts) when it sends.
+ */
+function WorkerNoticesCard(
+  { snapshot, onSaved }: {
+    snapshot: ProfileSnapshot;
+    onSaved: (partial: Partial<ProfileSnapshot>) => void;
+  },
+) {
+  const lang: Lang = langSignal.value === "es" ? "es" : "en";
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const settings: WorkerNotices = workerNoticesOf(snapshot.identity);
+
+  async function save(next: WorkerNotices) {
+    setBusy(true);
+    setErr(null);
+    setSaved(false);
+    try {
+      const id = await profileClient.updateIdentity({ workerNotices: next });
+      onSaved({
+        identity: {
+          ...(snapshot.identity ?? {} as never),
+          ...id,
+        } as typeof snapshot.identity,
+      });
+      setSaved(true);
+    } catch (e) {
+      setErr(
+        e instanceof Error ? e.message : tFor(lang, "settings.saveFailed"),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const row = (key: keyof WorkerNotices, label: string) => (
+    <label style="display:flex;align-items:center;gap:10px;cursor:pointer;margin-top:6px">
+      <input
+        type="checkbox"
+        role="switch"
+        data-cy={`settings-worker-notices-${key}`}
+        checked={settings[key]}
+        disabled={busy}
+        onChange={(e) =>
+          save({
+            ...settings,
+            [key]: (e.target as HTMLInputElement).checked,
+          })}
+      />
+      <span style="font-weight:700;font-size:13.5px;color:var(--fg)">
+        {label}
+      </span>
+    </label>
+  );
+
+  return (
+    <EditPanel
+      title={tFor(lang, "settings.workerNotices.title")}
+      busy={busy}
+      err={err}
+      saved={saved}
+      saving={tFor(lang, "settings.saving")}
+      savedLabel={tFor(lang, "settings.saved")}
+      dataCy="settings-worker-notices"
+      id="worker-notices"
+    >
+      {row("text", tFor(lang, "settings.workerNotices.text"))}
+      {row("email", tFor(lang, "settings.workerNotices.email"))}
+      <span style="display:block;margin-top:8px;font-size:12px;color:var(--fg-muted,#6b7560)">
+        {tFor(lang, "settings.workerNotices.hint")}
+      </span>
+      {!settings.text && !settings.email && (
+        <p
+          data-cy="settings-worker-notices-off"
+          style="margin:10px 0 0;font-size:12.5px;color:var(--fg-muted,#6b7560)"
+        >
+          {tFor(lang, "settings.workerNotices.offNote")}
+        </p>
+      )}
+    </EditPanel>
+  );
+}
+
 export default function SettingsPage() {
   const [s, setS] = useState<State>(INITIAL);
   // REQ-146: an admin acting for the account never sees the danger zone (the
@@ -4234,6 +4325,9 @@ export default function SettingsPage() {
 
           {/* REQ-623 (demo cycle 4, M26): automatic payment reminders */}
           <RemindersEditCard snapshot={p} onSaved={onSaved} />
+
+          {/* REQ-1224: tell workers about new assignments — by text, by email */}
+          <WorkerNoticesCard snapshot={p} onSaved={onSaved} />
 
           {!acting && (
             <DangerZoneCard

@@ -1,6 +1,8 @@
 /**
- * REQ-171/172 — the field's texts, through the existing SmsService: a worker's new job today,
- * a customer's canceled or deferred service, and the 9 am "you're on today's schedule" sweep.
+ * REQ-171/172 — the field's texts, through the existing SmsService: a customer's canceled or
+ * deferred service, and the 9 am "you're on today's schedule" sweep. REQ-1224 — a worker's news
+ * about new assignments is WorkerDigest's (one text + email per burst, the business's own switches,
+ * not this account flag); the minute tick here drains it.
  * Every text is recorded in KV first (by kind and task, or by account + day + customer), so a
  * retry, a second click or a restarted isolate never sends it twice. Nothing here throws into a
  * route: a failed text is a log line and `false`.
@@ -34,10 +36,10 @@ import {
   type NoticeLang,
   scheduleDue,
   servicesLine,
-  workerNewTaskText,
 } from "@field/domain/business/notices/mod.ts";
 import { todayIn } from "@field/domain/business/schedule/mod.ts";
-import { covers, lastDayOf } from "@field/domain/business/job-span/mod.ts";
+import { lastDayOf } from "@field/domain/business/job-span/mod.ts";
+import { WorkerDigest } from "@field/domain/coordinators/worker-digest/mod.ts"; // REQ-1224
 import type { FieldTask } from "@field/dto/field.ts";
 
 const EVERY_MINUTE_MS = 60_000;
@@ -84,6 +86,7 @@ export class FieldNotices {
     private day: FieldDay,
     private sms: SmsService,
     private addresses: BusinessAddressStore = new BusinessAddressStore(),
+    private digest?: WorkerDigest, // REQ-1224: the minute tick drains the workers' assignment digests
   ) {}
 
   /** REQ-172/255 — the zone the 9 am texts follow: the one picked, else the address's state's, else New York */
@@ -157,50 +160,6 @@ export class FieldNotices {
       log(`${what}: text to ${phone} failed: ${(e as Error).message}`);
       return false;
     }
-  }
-
-  /**
-   * REQ-171: a worker hears about a job added to (or moved onto) their list TODAY.
-   * REQ-785: a job of several days is on today's list on any of its days, and every worker on it hears — once each.
-   */
-  async workerNewTask(userId: string, task: FieldTask): Promise<boolean> {
-    const s = await this.sender(userId);
-    if (!s) return false;
-    if (!covers(task, todayIn(s.tz))) return false;
-    let texted = false;
-    for (const workerId of [task.workerId, ...(task.crewIds ?? [])]) {
-      if (await this.workerNewTaskTo(userId, s, task, workerId)) texted = true;
-    }
-    return texted;
-  }
-
-  private async workerNewTaskTo(
-    userId: string,
-    s: Sender,
-    task: FieldTask,
-    workerId: string,
-  ): Promise<boolean> {
-    if (
-      !await this.once(["field_notice", "worker-new", task.id, workerId])
-    ) return false;
-    const [w, types, customer] = await Promise.all([
-      this.workers.find(workerId),
-      this.types.listByUser(userId),
-      this.customers.get(task.customerId).catch(() => null),
-    ]);
-    if (!w || w.userId !== userId) return false;
-    const body = workerNewTaskText(s.ownerLang, {
-      owner: s.owner,
-      type: types.find((x) => x.id === task.taskTypeId)?.name ?? "—",
-      customer: customer?.name ?? "—",
-      address: task.address ?? "",
-    });
-    return this.text(
-      userId,
-      w.phoneNumber,
-      body,
-      `worker ${w.name} new task ${task.id}`,
-    );
   }
 
   /** REQ-171: a customer hears that a service on or after today was canceled (REQ-785: a job still running counts) */
@@ -338,6 +297,7 @@ export class FieldNotices {
     try {
       const id = timer(() => {
         void this.sweep();
+        void this.digest?.flush(); // REQ-1224 — never rejects
       }, EVERY_MINUTE_MS);
       unref(id);
       return true;

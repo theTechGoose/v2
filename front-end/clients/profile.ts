@@ -45,6 +45,9 @@ export interface BusinessIdentity {
   /** REQ-623: automatic payment reminders — unset → on, day 3/7/14/30
    *  (shared/quote-flow/reminder-settings.ts) */
   reminders?: { enabled: boolean; days: number[] };
+  /** REQ-1224: Settings → "Tell workers about new assignments" — unset → both on
+   *  (shared/field/worker-notices.ts) */
+  workerNotices?: { text: boolean; email: boolean };
   /** Per-method enable flags + handles (Venmo @, Zelle email, etc.).
    *  Shape mirrors backend AcceptedPaymentMethods but kept permissive so
    *  consumers only need the .enabled flag for gating logic. */
