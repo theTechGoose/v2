@@ -20,12 +20,15 @@ import {
   type ReportPreset,
   type ReportSliceId,
 } from "../lib/reports-export.ts";
+import SalesByMonth from "../components/SalesByMonth.tsx"; // REQ-1216
 
 interface Props {
   initialLang?: Lang;
+  /** REQ-1216: `?month=YYYY-MM`, the month "Sales by month" highlights */
+  initialMonth?: string | null;
 }
 
-export default function ReportsPage({ initialLang }: Props) {
+export default function ReportsPage({ initialLang, initialMonth }: Props) {
   const [, force] = useState(0);
   useEffect(() => {
     // SSR-resolved language wins over the defaulted localStorage seed
@@ -75,6 +78,8 @@ export default function ReportsPage({ initialLang }: Props) {
           <p class="qph__sub">{tFor(lang, "reportsPage.intro")}</p>
         </div>
       </header>
+
+      <SalesByMonth lang={lang} initialMonth={initialMonth} />
 
       <section class="rp__step">
         <div class="rp__head">
