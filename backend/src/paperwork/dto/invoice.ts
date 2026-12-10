@@ -63,6 +63,12 @@ export class PaymentIntentDto {
    *  customer's name on the invoice). */
   @IsOptional() @IsString()
   claimedBy?: string;
+  /** REQ-1228: a card charge's fee on top of `amount` (server-set by
+   *  RecordCardPayment, never from the public claim). INTEGER CENTS. */
+  @IsOptional() @IsNumber()
+  surchargeCents?: number;
+  @IsOptional() @IsNumber()
+  surchargePercentTenths?: number;
 }
 
 /** One row in the past-due reminder cadence history. Recorded after each

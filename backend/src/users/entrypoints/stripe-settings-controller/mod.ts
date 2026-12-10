@@ -4,6 +4,9 @@
  *   PUT    { publishableKey, secretKey } → checked, sealed, stored; 422 with the reason otherwise
  *          (REQ-803: 409 square_connected while the business's Square is connected)
  *   DELETE → forgotten
+ *   GET/PUT /me/stripe/fee — REQ-1228: the card fee added to CREDIT-card payments
+ *          `{ enabled, percent? }` → `{ enabled, percentTenths, percent }`; 422 with the reason
+ *          (`too_high` above 3%, `too_low` under 0.1%, `not_tenth`, `invalid`)
  */
 import { Body, Context, Controller, Delete, Get, Put } from "#danet/core";
 import type { ExecutionContext } from "#danet/core";
@@ -16,6 +19,27 @@ import {
   ConnectStripe,
   StripeConnectError,
 } from "@users/domain/coordinators/connect-stripe/mod.ts";
+import {
+  type CardFeeSetting,
+  parseCardFeeSetting,
+} from "#payments/card-fee.ts"; // REQ-1228
+
+/** REQ-1228 — what the settings card reads back */
+function feeView(s: CardFeeSetting) {
+  return {
+    enabled: s.enabled,
+    percentTenths: s.percentTenths,
+    percent: s.percentTenths / 10,
+  };
+}
+
+const FEE_MESSAGES: Record<string, string> = {
+  too_high:
+    "The card fee can be at most 3% — the most the card networks allow in the US.",
+  too_low: "The card fee must be at least 0.1%.",
+  not_tenth: "Use a percent in tenths, like 2.5 or 3.",
+  invalid: "Send { enabled: true|false, percent?: number }.",
+};
 
 class ConnectStripeDto {
   @IsString()
@@ -55,6 +79,35 @@ export class StripeSettingsController {
       }
       throw e;
     }
+  }
+
+  /** REQ-1228 — the card fee (declared before nothing that could shadow it: no :param routes) */
+  @Get("fee")
+  async fee(@Context() ctx: ExecutionContext) {
+    const user = await requireUser(ctx, this.sessions, this.users);
+    return ctx.json(feeView(await this.stripe.cardFee(user.id)));
+  }
+
+  @Put("fee")
+  async setFee(@Context() ctx: ExecutionContext, @Body() body: unknown) {
+    const user = await requireUser(ctx, this.sessions, this.users);
+    const parsed = parseCardFeeSetting(body);
+    if (!parsed.ok) {
+      return ctx.json(
+        { error: parsed.reason, message: FEE_MESSAGES[parsed.reason] },
+        422,
+      );
+    }
+    // no percent in the body: the switch alone moves, the stored percent (3% until chosen) stays
+    const b = (body ?? {}) as { percent?: unknown };
+    const setting = b.percent === undefined || b.percent === null ||
+        b.percent === ""
+      ? {
+        ...parsed.setting,
+        percentTenths: (await this.stripe.cardFee(user.id)).percentTenths,
+      }
+      : parsed.setting;
+    return ctx.json(feeView(await this.stripe.setCardFee(user.id, setting)));
   }
 
   @Delete()

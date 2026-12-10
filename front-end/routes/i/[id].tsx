@@ -969,6 +969,7 @@ function InvoiceDoc(
                   internal={invoice.internal === true}
                   invoiceId={invoice.id}
                   version={square?.version ?? invoice.version}
+                  cardFeeTenths={card?.cardFee?.percentTenths} // REQ-1228
                 />
                 <div data-claim-wrap>
                   <PublicInvoiceClaim

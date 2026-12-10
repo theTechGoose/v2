@@ -28,6 +28,8 @@ import type { SquareConfig } from "../../../../shared/payments/square.ts"; // RE
 
 interface InvoiceHead {
   id: string;
+  /** REQ-1228 — the business's other ways to pay (no card fee) */
+  acceptedMethods?: Array<{ method: string; name?: string }>;
   number?: string;
   docLang?: string;
   contractor?: {
@@ -36,6 +38,32 @@ interface InvoiceHead {
     commsLanguage?: string;
     sendLanguages?: string[]; // REQ-925
   };
+}
+
+/** REQ-1228 — the other ways this business takes money, labelled: they carry no card fee */
+const METHOD_KEY: Record<string, string> = {
+  venmo: "paymentMethod.venmo",
+  zelle: "paymentMethod.zelle",
+  check: "paymentMethod.check",
+  cashapp: "paymentMethod.cashApp",
+  paypal: "paymentMethod.paypal",
+  cash: "paymentMethod.cash",
+  ach: "paymentMethod.ach",
+};
+function noFeeMethodsOf(
+  lang: Lang,
+  methods: InvoiceHead["acceptedMethods"],
+): string[] {
+  const out: string[] = [];
+  for (const m of methods ?? []) {
+    const label = METHOD_KEY[m.method]
+      ? tFor(lang, METHOD_KEY[m.method])
+      : m.method === "link" && m.name?.trim()
+      ? m.name.trim()
+      : "";
+    if (label && !out.includes(label)) out.push(label);
+  }
+  return out;
 }
 
 export default define.page(async function CardPortal(ctx) {
@@ -130,7 +158,14 @@ export default define.page(async function CardPortal(ctx) {
                     {fmtMoneyExact(card.amountCents ?? 0)}
                   </strong>
                 </div>
-                <PublicCardPay invoiceId={id} config={card} lang={lang} />
+                <PublicCardPay
+                  invoiceId={id}
+                  config={card}
+                  lang={lang}
+                  noFeeMethods={card.cardFee
+                    ? noFeeMethodsOf(lang, invoice?.acceptedMethods)
+                    : []}
+                />
               </>
             )
             : square

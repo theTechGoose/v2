@@ -63,7 +63,16 @@ import {
   isLogoImageType,
   LOGO_IMAGE_ACCEPT,
 } from "../../shared/quote-flow/logo-image.ts"; // REQ-252
-import { stripeClient, type StripeStatus } from "../clients/stripe.ts"; // REQ-212
+import {
+  type CardFeeView,
+  stripeClient,
+  type StripeStatus,
+} from "../clients/stripe.ts"; // REQ-212
+import {
+  cardFeeCents,
+  parseCardFeeSetting,
+  percentLabel,
+} from "../../shared/payments/card-fee.ts"; // REQ-1228
 import { checkKeyPair, maskSecret } from "../../shared/payments/stripe-keys.ts"; // REQ-212
 import { squareClient, type SquareStatus } from "../clients/square.ts"; // REQ-803
 import { squareTokenInfo } from "../../shared/payments/square.ts"; // REQ-803
@@ -93,7 +102,7 @@ import {
   openingCardTab,
 } from "../lib/card-pay-tabs.ts"; // REQ-808
 import { ApiError } from "../lib/api.ts";
-import { fmtPhone } from "../lib/format.ts";
+import { fmtMoneyExact, fmtPhone } from "../lib/format.ts";
 import { TransferAccount } from "../components/TransferAccount.tsx"; // REQ-220
 import {
   accountLanguage,
@@ -2250,6 +2259,8 @@ function CardPaymentsCard(
                 {tFor(lang, "settings.stripe.disconnect")}
               </button>
             </div>
+            {/* REQ-1228 — the card fee, on the business's own Stripe only */}
+            <CardFeeSection lang={lang} />
           </div>
         )
         : squareOn
@@ -2342,6 +2353,163 @@ function CardPaymentsCard(
         </div>
       </div>
     </EditPanel>
+  );
+}
+
+/** CardFeeSection (REQ-1228) — "Add the 3% they got charged. charge it to the customer. with
+ *  CC payments." A switch and a percent (0.1%–3% in tenths; 3% when first turned on), saved to
+ *  /me/stripe/fee. The note says it plainly: credit cards only — never debit or prepaid — at
+ *  most 3%, the business follows its state's surcharge rules, and it applies to Stripe only. */
+function CardFeeSection({ lang }: { lang: Lang }) {
+  const [fee, setFee] = useState<CardFeeView | null>(null);
+  const [percent, setPercent] = useState("3");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    stripeClient.fee()
+      .then((f) => {
+        if (!alive) return;
+        setFee(f);
+        setPercent(percentLabel(f.percentTenths));
+      })
+      .catch(() => alive && setFee(null));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  function errorFor(e: unknown): string {
+    const code = e instanceof ApiError && e.body && typeof e.body === "object"
+      ? (e.body as { error?: string }).error ?? ""
+      : "";
+    return ["too_high", "too_low", "not_tenth", "invalid"].includes(code)
+      ? tFor(lang, `settings.cardFee.err.${code}`)
+      : tFor(lang, "settings.cardFee.err.failed");
+  }
+
+  async function save(enabled: boolean, typed: string) {
+    // the same rule the server applies, so a wrong percent is said before any request
+    const check = parseCardFeeSetting({ enabled, percent: typed });
+    if (!check.ok) {
+      setErr(tFor(lang, `settings.cardFee.err.${check.reason}`));
+      setSaved(false);
+      return;
+    }
+    setBusy(true);
+    setErr(null);
+    setSaved(false);
+    try {
+      const f = await stripeClient.setFee({ enabled, percent: typed });
+      setFee(f);
+      setPercent(percentLabel(f.percentTenths));
+      setSaved(true);
+    } catch (e) {
+      setErr(errorFor(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!fee) return null;
+  const check = parseCardFeeSetting({ enabled: true, percent });
+  const example = check.ok
+    ? 10000 + cardFeeCents(10000, check.setting.percentTenths)
+    : null;
+  return (
+    <div
+      data-cy="card-fee"
+      style="margin-top:8px;border-top:1px solid var(--border,#d8dcd5);padding-top:12px;display:grid;gap:8px"
+    >
+      <label style="display:flex;align-items:center;gap:10px;cursor:pointer">
+        <input
+          type="checkbox"
+          role="switch"
+          data-cy="card-fee-toggle"
+          checked={fee.enabled}
+          disabled={busy}
+          onChange={(e) =>
+            save((e.target as HTMLInputElement).checked, percent)}
+        />
+        <span style="font-weight:700;font-size:13.5px;color:var(--fg)">
+          {tFor(lang, "settings.cardFee.title")}
+        </span>
+      </label>
+      {fee.enabled
+        ? (
+          <div style="display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap">
+            <label style="display:block;width:120px">
+              <span style={labelStyle}>
+                {tFor(lang, "settings.cardFee.percent")}
+              </span>
+              <input
+                type="text"
+                inputMode="decimal"
+                style={inputStyle}
+                value={percent}
+                data-cy="card-fee-percent"
+                aria-invalid={err ? "true" : "false"}
+                onInput={(e) => {
+                  setPercent((e.target as HTMLInputElement).value);
+                  setSaved(false);
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              style={btnSecondary}
+              disabled={busy}
+              data-cy="card-fee-save"
+              onClick={() => save(true, percent)}
+            >
+              {tFor(lang, "settings.cardFee.save")}
+            </button>
+            {saved
+              ? (
+                <span
+                  data-cy="card-fee-saved"
+                  style="font-size:12.5px;font-weight:700;color:var(--brand-green,#519843);padding-bottom:9px"
+                >
+                  {tFor(lang, "settings.saved")}
+                </span>
+              )
+              : null}
+          </div>
+        )
+        : null}
+      {err
+        ? (
+          <p
+            role="alert"
+            data-cy="card-fee-error"
+            style="margin:0;font-size:12.5px;font-weight:700;color:#b3261e"
+          >
+            {err}
+          </p>
+        )
+        : null}
+      {fee.enabled && example !== null
+        ? (
+          <p
+            data-cy="card-fee-example"
+            style="margin:0;font-size:12.5px;color:var(--fg)"
+          >
+            {tFor(lang, "settings.cardFee.example", {
+              total: fmtMoneyExact(example),
+            })}
+          </p>
+        )
+        : null}
+      <p
+        data-cy="card-fee-note"
+        style="margin:0;font-size:12px;line-height:1.5;color:var(--fg-muted,#6b7560)"
+      >
+        {tFor(lang, "settings.cardFee.note")}{" "}
+        {tFor(lang, "settings.cardFee.stripeOnly")}
+      </p>
+    </div>
   );
 }
 

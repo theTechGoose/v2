@@ -15,8 +15,12 @@ import { invoiceBalance } from "#documents/versions.ts";
 export interface CardCharge {
   /** the Stripe PaymentIntent id (REQ-803: or the Square payment id) — the payment's reference */
   id: string;
-  /** INTEGER CENTS */
+  /** INTEGER CENTS — the INVOICE money (REQ-1228: the charge less its card fee) */
   amount: number;
+  /** REQ-1228: the card fee charged on top of `amount`, INTEGER CENTS (0/absent: none) */
+  surchargeCents?: number;
+  /** REQ-1228: its percent, in tenths */
+  surchargePercentTenths?: number;
   payerName?: string;
   /** REQ-1215: who moved it — stamped on the payment (default Stripe) */
   processor?: "stripe" | "square";
@@ -58,6 +62,15 @@ export class RecordCardPayment {
         claimedAt: new Date().toISOString(),
         ...(charge.payerName?.trim()
           ? { claimedBy: charge.payerName.trim() }
+          : {}),
+        // REQ-1228: the fee rides the claim to the payment, apart from the invoice money
+        ...((charge.surchargeCents ?? 0) > 0
+          ? {
+            surchargeCents: Math.round(charge.surchargeCents!),
+            ...(charge.surchargePercentTenths
+              ? { surchargePercentTenths: charge.surchargePercentTenths }
+              : {}),
+          }
           : {}),
       },
     });

@@ -173,6 +173,10 @@ export class PaymentController {
     const user = await requireUser(ctx, this.sessions, this.users);
     const override = takeOverride(body); // REQ-551
     const dto = parseCreatePayment(body);
+    // REQ-1228: a card fee is RecordCardPayment's alone — never from a body
+    for (const k of ["surchargeCents", "surchargePercentTenths"]) {
+      delete (dto as unknown as Record<string, unknown>)[k];
+    }
     const invoice = await this.invoices.getOwned(dto.invoiceId, user.id);
     const refused = await refuseOverpayment(
       this.store,

@@ -39,6 +39,10 @@ export interface Payment {
   reversedFeeCents?: number;
   /** REQ-1215: a processor's card payment — amount, method, invoice stay */
   processor?: "stripe" | "square";
+  /** REQ-1228: the card fee the customer paid on top of `amount` (cents) —
+   *  not invoice money; the card was charged amount + surchargeCents */
+  surchargeCents?: number;
+  surchargePercentTenths?: number;
   /** REQ-1215: when the owner last corrected it */
   editedAt?: string;
 }
