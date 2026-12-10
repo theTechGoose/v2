@@ -16,6 +16,7 @@ import { resetKv } from "@core/data/kv/mod.ts";
 import { OtpStore } from "@users/domain/data/otp-store/mod.ts";
 import { UserStore } from "@users/domain/data/user-store/mod.ts";
 import { type SendSmsInput, SmsService } from "@users/domain/data/sms/mod.ts";
+import { WorkerDigest } from "@field/domain/coordinators/worker-digest/mod.ts"; // REQ-1224
 import { fieldToday, shiftDate } from "@field/domain/business/schedule/mod.ts";
 
 @Module({ imports: [FieldModule] })
@@ -43,7 +44,11 @@ function ok(r: Res): Res {
 }
 
 async function withServer(
-  fn: (call: Call, texts: SendSmsInput[]) => Promise<void>,
+  fn: (
+    call: Call,
+    texts: SendSmsInput[],
+    app: DanetApplication,
+  ) => Promise<void>,
 ) {
   Deno.env.set("KV_PATH", ":memory:");
   Deno.env.delete("TWILIO_ACCOUNT_SID");
@@ -71,7 +76,7 @@ async function withServer(
     return { status: r.status, body: parsed, headers: r.headers };
   };
   try {
-    await fn(call, texts);
+    await fn(call, texts, app);
   } finally {
     await app.close();
     await resetKv();
@@ -423,8 +428,9 @@ Deno.test("REQ-785 done once for the whole job: Pedro (crew) checks it off on da
   });
 });
 
-Deno.test("REQ-785 a plain worker may check off a job that started 4 days ago and ends today (the window counts from its last day); a job on today texts every worker on it, once; a note stays on its own job", async () => {
-  await withServer(async (call, texts) => {
+// REQ-785 AMENDMENT (REQ-1224): the job's workers hear it in their assignment digest (one text each after the quiet period), not at once
+Deno.test("REQ-785 a plain worker may check off a job that started 4 days ago and ends today (the window counts from its last day); a job on today texts every worker on it, once (REQ-1224: in their digest); a note stays on its own job", async () => {
+  await withServer(async (call, texts, app) => {
     const { H, customer, luis, pedro, today } = await crew(
       call,
       "+15125557854",
@@ -456,7 +462,9 @@ Deno.test("REQ-785 a plain worker may check off a job that started 4 days ago an
       }),
       H,
     );
-    assertEquals(crewJob.body.texted, true);
+    assertEquals(crewJob.body.queued, true);
+    assertEquals(texts.length, before, "REQ-1224: nothing at assignment time");
+    await app.get(WorkerDigest).flush(new Date(Date.now() + 3 * 60_000));
     const sent = texts.slice(before).map((x) => x.to).sort();
     assertEquals(
       sent,

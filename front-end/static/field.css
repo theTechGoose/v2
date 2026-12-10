@@ -941,3 +941,48 @@
   font-size: 13px;
   white-space: nowrap;
 }
+
+/* REQ-1224 — the worker row's email, its own line under the cell: the address (breaks after the @,
+   never clipped) and its Add/Edit; or the edit box with Save + Cancel */
+.wk-email-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.wk-email__value {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.wk-email__value--none {
+  color: var(--fg-muted);
+}
+.wk-email__btn {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+.wk-email-edit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.wk-email-edit input {
+  flex: 1 1 160px;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--fg);
+}
+.wk-email-edit__actions {
+  display: inline-flex;
+  gap: 6px;
+  margin-left: auto;
+}

@@ -25,6 +25,8 @@ export interface FieldWorker {
   /** REQ-840 — the ONE crew the worker is in, and its name */
   crewId?: string;
   crewName?: string;
+  /** REQ-1224 — where the worker's assignment digest email goes (optional) */
+  email?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -440,6 +442,8 @@ export const fieldClient = {
       role?: "worker" | "foreman";
       /** REQ-155 — Spanish when absent */
       language?: "en" | "es";
+      /** REQ-1224 — optional */
+      email?: string;
     },
     opts?: ApiOptions,
   ) =>
@@ -449,6 +453,9 @@ export const fieldClient = {
   /** REQ-155 — the worker's language, changed from the row */
   setWorkerLanguage: (id: string, language: "en" | "es", opts?: ApiOptions) =>
     api.put<FieldWorker>(`/field/workers/${id}`, { language }, opts),
+  /** REQ-1224 — the worker's email, from the row ("" clears it) */
+  setWorkerEmail: (id: string, email: string, opts?: ApiOptions) =>
+    api.put<FieldWorker>(`/field/workers/${id}`, { email }, opts),
   /** REQ-840 — the worker's crew, from the row (null = none) */
   setWorkerCrew: (id: string, crewId: string | null, opts?: ApiOptions) =>
     api.put<FieldWorker>(`/field/workers/${id}`, { crewId }, opts),

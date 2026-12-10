@@ -79,6 +79,9 @@ import { FieldDay } from "@field/domain/coordinators/field-day/mod.ts";
 import { FieldMapCenter } from "@field/domain/coordinators/field-map-center/mod.ts";
 import { FieldBatches } from "@field/domain/coordinators/field-batches/mod.ts";
 import { FieldNotices } from "@field/domain/coordinators/field-notices/mod.ts";
+import { WorkerDigest } from "@field/domain/coordinators/worker-digest/mod.ts"; // REQ-1224
+import { newcomers } from "@field/domain/business/worker-digest/mod.ts"; // REQ-1224
+import { isEmailLike } from "../../../../../shared/customer-form/mod.ts"; // REQ-1224: the app's email check
 import { FieldActivity } from "@field/domain/coordinators/field-activity/mod.ts";
 import {
   FieldViews,
@@ -136,6 +139,24 @@ async function ownCrew(
     throw new FieldError("crew not found", 404, undefined, "crew_not_found");
   }
   return c;
+}
+
+/**
+ * REQ-1224 — a worker's email off a body: undefined when absent, "" when cleared (null / blank),
+ * the trimmed address when it looks like one (the customer form's check), else a 400 `email_invalid`.
+ */
+function parseWorkerEmail(raw: unknown): string | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return "";
+  if (typeof raw !== "string") {
+    throw new FieldError("email must be text", 400, undefined, "email_invalid");
+  }
+  const v = raw.trim();
+  if (!v) return "";
+  if (v.length > CAP.text || !isEmailLike(v)) {
+    throw new FieldError("email is not valid", 400, undefined, "email_invalid");
+  }
+  return v;
 }
 
 /** a list of ids from a body, or null when it is not one */
@@ -330,6 +351,7 @@ export class FieldWorkersController {
         "language_invalid",
       );
     }
+    const email = parseWorkerEmail(b.email); // REQ-1224
     const now = new Date().toISOString();
     const w: FieldWorker = {
       id: newId(),
@@ -337,6 +359,7 @@ export class FieldWorkersController {
       name,
       phoneNumber: phone,
       pin,
+      ...(email ? { email } : {}),
       createdAt: now,
       updatedAt: now,
     };
@@ -420,7 +443,7 @@ export class FieldWorkersController {
     };
   }
 
-  /** REQ-155 — the owner changes a worker's language; REQ-840 — or the worker's crew (`crewId`, null = none) */
+  /** REQ-155 — the owner changes a worker's language; REQ-840 — or the worker's crew (`crewId`, null = none); REQ-1224 — or their email ("" / null clears it) */
   @Put(":id")
   async update(
     @Context() ctx: ExecutionContext,
@@ -430,7 +453,8 @@ export class FieldWorkersController {
     const user = await requireUser(ctx, this.sessions, this.users);
     const w = await this.workers.getOwned(id, user.id);
     const b = body(raw);
-    if ("language" in b || !("crewId" in b)) {
+    const email = parseWorkerEmail(b.email); // REQ-1224 — checked before anything changes
+    if ("language" in b || !("crewId" in b || "email" in b)) {
       const language = parseLang(b.language);
       if (!language) {
         throw new FieldError(
@@ -467,6 +491,10 @@ export class FieldWorkersController {
             (!!w.crewId && t.crewId === w.crewId),
         );
       }
+    }
+    if (email !== undefined) {
+      if (email) w.email = email;
+      else delete w.email;
     }
     w.updatedAt = new Date().toISOString();
     await this.workers.put(w);
@@ -1798,6 +1826,7 @@ export class FieldRegionsController {
     private mapCenter: FieldMapCenter,
     private crews: CrewStore, // REQ-841
     private day: FieldDay,
+    private digest: WorkerDigest, // REQ-1224
   ) {}
 
   @Get()
@@ -1826,6 +1855,7 @@ export class FieldRegionsController {
    * REQ-140: staff a zone; today's and later open tasks of the zone move to that worker.
    * REQ-841: `crewIds` — the crews staffing it, in order (replaces the list; [] clears it);
    * the zone's open round from today re-derives on them.
+   * REQ-1224: whoever the change puts on the zone's open work from today hears it in their digest.
    */
   @Put(":id/worker")
   async staff(
@@ -1836,6 +1866,18 @@ export class FieldRegionsController {
     const user = await requireUser(ctx, this.sessions, this.users);
     const r = await this.regions.getOwned(id, user.id);
     const b = body(raw);
+    const today = fieldToday();
+    const zoneOpen = async () =>
+      (await this.tasks.listByRange(user.id, today, "9999-12-31")).filter((t) =>
+        t.regionId === r.id && t.status === "assigned" && !t.invoiceId
+      );
+    const staffOf = () => JSON.stringify([r.workerId ?? null, r.crewIds ?? []]);
+    const staffBefore = staffOf();
+    const before = new Map((await zoneOpen()).map((t) => [t.id, t]));
+    const told = async () => {
+      if (staffOf() === staffBefore) return; // the same staff again is not news
+      await tellZone(this.day, this.digest, user.id, today, before, zoneOpen);
+    };
     if ("crewIds" in b) {
       const ids = idList(b.crewIds);
       if (!ids) throw new FieldError("crewIds must be a list of crew ids");
@@ -1848,7 +1890,10 @@ export class FieldRegionsController {
         fieldToday(),
         (t) => t.regionId === r.id && !!t.subscriptionId,
       );
-      if (!("workerId" in b)) return r;
+      if (!("workerId" in b)) {
+        await told();
+        return r;
+      }
     }
     const workerId = str(b.workerId);
     if (workerId) {
@@ -1866,7 +1911,34 @@ export class FieldRegionsController {
       await this.tasks.putMany(open.map((t) => ledBy(t, workerId))); // REQ-785: off the crew it now leads
     } else delete r.workerId;
     await this.regions.put(r);
+    await told();
     return r;
+  }
+}
+
+/**
+ * REQ-1224 — a zone's staff changed: today's round is made now (so the visit the new staff takes
+ * today exists to be told about), then every worker newly on one of the zone's open tasks from today
+ * hears it in their digest. Later days' visits are made when they are read — the round, not a
+ * person, puts them on a list, so they are not news (the REQ-1224 rule for generated visits).
+ * Never throws: the staffing already happened.
+ */
+async function tellZone(
+  day: FieldDay,
+  digest: WorkerDigest,
+  userId: string,
+  today: string,
+  before: Map<string, FieldTask>,
+  zoneOpen: () => Promise<FieldTask[]>,
+): Promise<void> {
+  try {
+    await day.generate(userId, today);
+    for (const t of await zoneOpen()) {
+      const fresh = newcomers(before.get(t.id), t);
+      if (fresh.length) await digest.assigned(userId, t, fresh);
+    }
+  } catch (e) {
+    console.log(`[field/regions] telling the zone's staff failed: ${(e as Error).message}`);
   }
 }
 
@@ -1988,6 +2060,7 @@ export class FieldTasksController {
     private notices: FieldNotices,
     private activity: FieldActivity,
     private crews: CrewStore, // REQ-842
+    private digest: WorkerDigest, // REQ-1224
   ) {}
 
   /**
@@ -2043,7 +2116,11 @@ export class FieldTasksController {
         return { ...rest, ...to } as FieldTask;
       });
     await this.tasks.putMany(moved);
-    for (const t of moved) await this.notices.workerNewTask(user.id, t); // REQ-171
+    // REQ-1224: whoever now has the day's work hears it, in their digest
+    const was = new Map(day.map((t) => [t.id, t]));
+    for (const t of moved) {
+      await this.digest.assigned(user.id, t, newcomers(was.get(t.id), t));
+    }
     return { moved: moved.length };
   }
 
@@ -2101,9 +2178,9 @@ export class FieldTasksController {
     if (typed && !customer.address?.trim()) {
       await this.customers.update(customer.id, user.id, { address: typed });
     }
-    const texted = await this.notices.workerNewTask(user.id, t); // REQ-171: today's news reaches the worker
+    const queued = await this.digest.assigned(user.id, t); // REQ-1224: the worker(s) hear it in their digest
     return ctx.json(
-      { ...this.views.task(t, await this.views.names(user.id)), texted },
+      { ...this.views.task(t, await this.views.names(user.id)), queued },
       201,
     );
   }
@@ -2143,10 +2220,10 @@ export class FieldTasksController {
       );
     }
     await this.tasks.put(r.task);
-    const texted = await this.notices.workerNewTask(user.id, r.task); // REQ-171
+    const queued = await this.digest.assigned(user.id, r.task); // REQ-1224
     const n = await this.views.names(user.id);
     return ctx.json(
-      { ...this.views.task(r.task, n), texted },
+      { ...this.views.task(r.task, n), queued },
       r.restored ? 200 : 201,
     );
   }
@@ -2229,6 +2306,7 @@ export class FieldTasksController {
   ) {
     const user = await requireUser(ctx, this.sessions, this.users);
     let t = await this.tasks.getOwned(id, user.id);
+    const was = { ...t }; // REQ-1224: who was on it before this change
     const b = body(raw);
     if (tooLong(b.adminNote, CAP.note)) {
       throw new FieldError(`note too long (max ${CAP.note})`);
@@ -2286,7 +2364,6 @@ export class FieldTasksController {
       if (wid !== t.workerId) {
         t = ledBy(t, wid); // REQ-785: the new lead is no longer also on the crew
         await this.tasks.put(t);
-        await this.notices.workerNewTask(user.id, t); // REQ-171: the new worker hears, when it is today
       }
     }
     if ("priceCents" in b) {
@@ -2303,8 +2380,6 @@ export class FieldTasksController {
       t.priceCents = p;
     }
     // REQ-785 — a one-off's days (first and last) and the job's other workers
-    const moved = !!days &&
-      (days.date !== t.date || days.endDate !== t.endDate);
     if (days) {
       t.date = days.date;
       if (days.endDate) t.endDate = days.endDate;
@@ -2316,7 +2391,9 @@ export class FieldTasksController {
     }
     await this.tasks.put(t);
     if (completedNow) await this.activity.taskCompleted(t); // REQ-566
-    if (moved || crew) await this.notices.workerNewTask(user.id, t); // REQ-171: moved onto today, the crew hears
+    // REQ-1224: a new lead or a new crew member hears it in their digest; a moved day is not news
+    const fresh = newcomers(was, t);
+    if (fresh.length) await this.digest.assigned(user.id, t, fresh);
     return this.views.task(t, await this.views.names(user.id));
   }
 }

@@ -156,6 +156,14 @@ export class ReminderSettingsDto {
   days!: ReminderDay[];
 }
 
+/** REQ-1224: Settings → "Tell workers about new assignments" — by text, by email (unset → both on, workerNoticesOf) */
+export class WorkerNoticesDto {
+  @IsBoolean()
+  text!: boolean;
+  @IsBoolean()
+  email!: boolean;
+}
+
 export interface BusinessIdentity {
   userId: string;
   businessName?: string;
@@ -196,6 +204,8 @@ export interface BusinessIdentity {
   timezone?: string;
   /** REQ-623: automatic payment reminders — see ReminderSettingsDto */
   reminders?: { enabled: boolean; days: ReminderDay[] };
+  /** REQ-1224: the worker assignment digest's two switches — see WorkerNoticesDto */
+  workerNotices?: { text: boolean; email: boolean };
   createdAt: string;
   updatedAt: string;
 }
@@ -273,6 +283,12 @@ export class UpdateBusinessIdentityDto {
   @ValidateNested()
   @Type(() => ReminderSettingsDto)
   reminders?: ReminderSettingsDto;
+
+  /** REQ-1224 */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => WorkerNoticesDto)
+  workerNotices?: WorkerNoticesDto;
 }
 
 /** A PUT body the DTO refuses is the caller's mistake — a 400, not a 500 (REQ-623). */

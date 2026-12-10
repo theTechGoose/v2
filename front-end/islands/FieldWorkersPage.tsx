@@ -50,6 +50,8 @@ interface AddForm {
    * picked, which means the app's language (an English account → English), never a hard Spanish.
    */
   language: "en" | "es" | null;
+  /** REQ-1224 — optional: where the assignment digest's email goes */
+  email: string;
 }
 
 const BLANK: AddForm = {
@@ -58,6 +60,7 @@ const BLANK: AddForm = {
   pin: "",
   foreman: false,
   language: null,
+  email: "",
 };
 
 /** REQ-421 (demo m42) — the server's refusal code, worded in the page's language (never its English) */
@@ -161,6 +164,12 @@ export default function FieldWorkersPage(
   const [rowErr, setRowErr] = useState<{ id: string; err: WorkerErr } | null>(
     null,
   );
+  /** REQ-1224 — the row whose email is being edited, and what is typed */
+  const [emailEdit, setEmailEdit] = useState<
+    { id: string; value: string } | null
+  >(
+    null,
+  );
 
   const readAll = () =>
     Promise.all([
@@ -217,6 +226,7 @@ export default function FieldWorkersPage(
   const nameErr = boxErr("name");
   const phoneErr = boxErr("phone");
   const pinErr = boxErr("pin");
+  const emailErr = boxErr("email"); // REQ-1224
 
   /** REQ-774 — the language the picker shows and the add sends: the picked one, else the app's */
   const pickedLang: "en" | "es" = form.language ?? langSignal.value;
@@ -239,6 +249,7 @@ export default function FieldWorkersPage(
         pin: form.pin,
         role: form.foreman ? "foreman" : "worker",
         language: pickedLang,
+        ...(form.email.trim() ? { email: form.email.trim() } : {}), // REQ-1224
       });
       setAdded({
         name: made.name,
@@ -269,6 +280,37 @@ export default function FieldWorkersPage(
           x.id === w.id ? { ...x, language: saved.language } : x
         )
       );
+    } catch (err) {
+      setRowErr({ id: w.id, err: workerError(err, langSignal.value) });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  /** REQ-1224 — the row's email, saved with Save ("" clears it); a bad one is worded under the row */
+  async function saveEmail(w: FieldWorker, value: string) {
+    const email = value.trim();
+    if (
+      email &&
+      addFormProblems({ name: "x", phone: "0000000000", pin: "0000", email })
+        .email
+    ) {
+      setRowErr({
+        id: w.id,
+        err: { key: "field.wk.err.email", field: "email" },
+      });
+      return;
+    }
+    setBusyId(w.id);
+    setRowErr(null);
+    try {
+      const saved = await fieldClient.setWorkerEmail(w.id, email);
+      setWorkers((list) =>
+        (list ?? []).map((x) =>
+          x.id === w.id ? { ...x, email: saved.email } : x
+        )
+      );
+      setEmailEdit(null);
     } catch (err) {
       setRowErr({ id: w.id, err: workerError(err, langSignal.value) });
     } finally {
@@ -587,6 +629,38 @@ export default function FieldWorkersPage(
               <option value="es">{t("field.wk.langEs")}</option>
               <option value="en">{t("field.wk.langEn")}</option>
             </select>
+          </label>
+          {/* REQ-1224 — optional: the worker's assignment digest is emailed here */}
+          <label class="field" style="flex:1 1 220px;min-width:200px">
+            {t("field.wk.email")}
+            <input
+              name="email"
+              type="email"
+              data-cy="wk-email"
+              autocomplete="off"
+              placeholder="name@example.com"
+              aria-invalid={emailErr ? "true" : undefined}
+              aria-describedby={emailErr ? "wk-email-error" : undefined}
+              onBlur={() => touch("email")}
+              value={form.email}
+              onInput={(e) => {
+                setForm({
+                  ...form,
+                  email: (e.currentTarget as HTMLInputElement).value,
+                });
+                if (addErr?.field === "email") setAddErr(null);
+              }}
+            />
+            {emailErr && (
+              <span
+                id="wk-email-error"
+                class="field-error"
+                role="alert"
+                data-cy="wk-email-error"
+              >
+                {emailErr}
+              </span>
+            )}
           </label>
         </div>
         <p class="hint" style="margin:6px 0 0" data-cy="wk-lang-note">
@@ -1005,6 +1079,94 @@ export default function FieldWorkersPage(
                         );
                       })}
                     </span>
+                  </div>
+                  {/* REQ-1224 — the worker's email, under the cell: shown, added, changed or cleared here */}
+                  <div class="sub__addr wk-email-line" data-cy="wk-row-email">
+                    <I d={ICN.mail} size={12} />
+                    {emailEdit?.id === w.id
+                      ? (
+                        <form
+                          class="wk-email-edit"
+                          noValidate
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            saveEmail(w, emailEdit.value);
+                          }}
+                        >
+                          <input
+                            type="email"
+                            data-cy="wk-row-email-input"
+                            aria-label={t("field.wk.emailLabel")}
+                            placeholder="name@example.com"
+                            value={emailEdit.value}
+                            disabled={busy}
+                            onInput={(e) =>
+                              setEmailEdit({
+                                id: w.id,
+                                value: (e.currentTarget as HTMLInputElement)
+                                  .value,
+                              })}
+                          />
+                          <span class="wk-email-edit__actions">
+                            <button
+                              type="submit"
+                              class="btn btn--pink btn--sm"
+                              data-cy="wk-row-email-save"
+                              disabled={busy}
+                            >
+                              {t("field.common.save")}
+                            </button>
+                            <button
+                              type="button"
+                              class="btn btn--ghost btn--sm"
+                              data-cy="wk-row-email-cancel"
+                              disabled={busy}
+                              onClick={() => {
+                                setEmailEdit(null);
+                                if (rowErr?.id === w.id) setRowErr(null);
+                              }}
+                            >
+                              {t("field.common.cancel")}
+                            </button>
+                          </span>
+                        </form>
+                      )
+                      : (
+                        <>
+                          <span
+                            data-cy="wk-row-email-value"
+                            class={w.email
+                              ? "wk-email__value"
+                              : "wk-email__value wk-email__value--none"}
+                          >
+                            {w.email
+                              ? (
+                                <>
+                                  {w.email.slice(0, w.email.indexOf("@") + 1)}
+                                  <wbr />
+                                  {w.email.slice(w.email.indexOf("@") + 1)}
+                                </>
+                              )
+                              : t("field.wk.emailNone")}
+                          </span>
+                          <button
+                            type="button"
+                            class="btn btn--ghost btn--sm wk-email__btn"
+                            data-cy="wk-row-email-edit"
+                            disabled={busy}
+                            onClick={() => {
+                              setRowErr(null);
+                              setEmailEdit({ id: w.id, value: w.email ?? "" });
+                            }}
+                          >
+                            {t(
+                              w.email
+                                ? "field.wk.emailEdit"
+                                : "field.wk.emailAdd",
+                            )}
+                          </button>
+                        </>
+                      )}
                   </div>
                   <div class="sub__items">
                     <div>

@@ -15,6 +15,7 @@ import { FieldViews } from "@field/domain/coordinators/field-views/mod.ts";
 import { FieldNotices } from "@field/domain/coordinators/field-notices/mod.ts";
 import { FieldMapCenter } from "@field/domain/coordinators/field-map-center/mod.ts";
 import { FieldActivity } from "@field/domain/coordinators/field-activity/mod.ts";
+import { WorkerDigest } from "@field/domain/coordinators/worker-digest/mod.ts"; // REQ-1224
 import { FieldQuoteSubscriptions } from "@field/domain/coordinators/field-quote-subscriptions/mod.ts"; // REQ-699
 
 /** REQ-137 — field tasks: workers, subscriptions, zones, the day's round, batch invoicing — on the account's customers and invoices. */
@@ -54,6 +55,7 @@ import { FieldQuoteSubscriptions } from "@field/domain/coordinators/field-quote-
     FieldNotices,
     FieldMapCenter,
     FieldActivity,
+    WorkerDigest, // REQ-1224 — the worker's assignment digest (before FieldNotices, whose sweep drains it)
     FieldQuoteSubscriptions, // REQ-699 — registers itself on paperwork's QuoteSubscriptionPort
   ],
 })
