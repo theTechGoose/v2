@@ -668,3 +668,39 @@ describe("REQ-1213 the complete lead journey is a story of its own", () => {
     }
   });
 });
+
+describe("REQ-1223 one visit is one PageView: an in-page link is not a second page", () => {
+  const { pixelBootScript, REAL_PIXEL_LOADER, FAKE_PIXEL_LOADER, PROD_PIXEL_ID, FAKE_PIXEL_ID } = jest.requireActual(
+    "../../shared/meta-pixel/pixel",
+  );
+
+  it("REQ-1223 the snippet turns off Meta's history tracking before the pixel starts, for the real loader and the fake", () => {
+    for (const cfg of [{ id: PROD_PIXEL_ID, loader: REAL_PIXEL_LOADER }, { id: FAKE_PIXEL_ID, loader: FAKE_PIXEL_LOADER }]) {
+      const boot: string = pixelBootScript(cfg);
+      const off = boot.indexOf("fbq.disablePushState=true");
+      const init = boot.indexOf(`fbq('init','${cfg.id}')`);
+      const made = boot.indexOf(`'${cfg.loader}');`);
+      // set on the page's fbq once the snippet has made it, and before init reads it
+      expect([off > made && made > 0, off < init]).toEqual([true, true]);
+      // still exactly one PageView of the snippet's own
+      expect(boot.split("fbq('track','PageView')").length - 1).toBe(1);
+    }
+  });
+
+  it("REQ-1223 no page of the site moves between pages without a full load, so nothing else relied on it", () => {
+    const walk = (dir: string): string[] =>
+      fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+        e.name === "node_modules" || e.name === "_fresh"
+          ? []
+          : e.isDirectory()
+          ? walk(path.join(dir, e.name))
+          : /\.(tsx?|js)$/.test(e.name) && !/\.test\.tsx?$/.test(e.name)
+          ? [path.join(dir, e.name)]
+          : []
+      );
+    const clientNav = ["routes", "components", "islands"].flatMap((d) => walk(path.join(ROOT, "front-end", d)))
+      .filter((f) => /f-client-nav/.test(fs.readFileSync(f, "utf8")))
+      .map((f) => path.relative(ROOT, f));
+    expect(clientNav).toEqual([]);
+  });
+});
