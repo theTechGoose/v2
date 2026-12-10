@@ -69,7 +69,7 @@ const SOFT = rgb(0.33, 0.33, 0.33);
 const RULE = rgb(0.6, 0.6, 0.6);
 const M = 54;
 
-function fmtUSD(cents: number | undefined): string {
+export function fmtUSD(cents: number | undefined): string {
   const c = typeof cents === "number" && Number.isFinite(cents) ? cents : 0;
   const s = (Math.abs(c) / 100).toLocaleString("en-US", {
     minimumFractionDigits: 2,
@@ -78,7 +78,7 @@ function fmtUSD(cents: number | undefined): string {
   return `${c < 0 ? "-" : ""}$${s}`;
 }
 
-function fmtDate(iso: string | undefined, lang: Lang): string {
+export function fmtDate(iso: string | undefined, lang: Lang): string {
   if (!iso) return "";
   const d = new Date(
     /^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T12:00:00Z` : iso,
@@ -92,7 +92,7 @@ function fmtDate(iso: string | undefined, lang: Lang): string {
   });
 }
 
-function wrap(
+export function wrap(
   text: string,
   font: PDFFont,
   size: number,
@@ -115,7 +115,7 @@ function wrap(
 }
 
 /** "+18435550100" → "(843) 555-0100"; anything else as given. */
-function fmtPhone(p: string | undefined): string | undefined {
+export function fmtPhone(p: string | undefined): string | undefined {
   const m = p?.replace(/[^\d]/g, "").match(/^1?(\d{3})(\d{3})(\d{4})$/);
   return m ? `(${m[1]}) ${m[2]}-${m[3]}` : p;
 }
@@ -128,12 +128,131 @@ export function mailingLines(address: string | undefined): string[] {
   return i < 0 ? [a] : [a.slice(0, i).trim(), a.slice(i + 1).trim()];
 }
 
-interface Biz {
+export interface Biz {
   name: string;
   lines: string[];
   image?: PDFImage;
   lang: Lang;
   pay: { label: string; value: string }[];
+}
+
+/** What a printed document needs of the business: the stores it reads. */
+export interface PrintBusinessDeps {
+  users: UserStore;
+  identity: BusinessIdentityStore;
+  addresses: BusinessAddressStore;
+  logos: LoadBusinessLogo;
+}
+
+type Identity = Awaited<ReturnType<BusinessIdentityStore["get"]>> | null;
+
+/**
+ * The business on paper — its name (or the fallback), return address, phone,
+ * e-mail, payment handles and logo, embedded once in `pdf` — in the language
+ * `langOf` picks from its identity. Sets the PDF's title (from `titleOf`),
+ * author, producer and creator to the business. Shared by the print invoice
+ * (REQ-629) and the account statement (REQ-1214).
+ */
+export async function loadPrintBusiness(
+  deps: PrintBusinessDeps,
+  userId: string,
+  pdf: PDFDocument,
+  langOf: (ident: Identity) => Lang,
+  titleOf: (lang: Lang) => string,
+): Promise<{ biz: Biz; ident: Identity }> {
+  const [contractor, ident, addr, logo] = await Promise.all([
+    deps.users.get(userId).catch(() => undefined),
+    deps.identity.get(userId).catch(() => null),
+    deps.addresses.get(userId).catch(() => null),
+    deps.logos.run(userId),
+  ]);
+  const lang = langOf(ident);
+  const name = ident?.businessName?.trim() || ident?.legalName?.trim() ||
+    contractor?.name?.trim() || t(lang, "printPdf.contractorFallback");
+  const street = [addr?.street].filter(Boolean).join(" ");
+  const cityLine = [
+    addr?.city,
+    [addr?.state, addr?.postal].filter(Boolean).join(" "),
+  ].filter((v) => v && String(v).trim()).join(", ");
+  pdf.setTitle(titleOf(lang));
+  pdf.setAuthor(winAnsiSafeDeep(name));
+  pdf.setProducer(winAnsiSafeDeep(name));
+  pdf.setCreator(winAnsiSafeDeep(name));
+  const biz: Biz = winAnsiSafeDeep({
+    name,
+    lines: [
+      street,
+      cityLine,
+      fmtPhone(contractor?.phoneNumber),
+      contractor?.email,
+    ].filter((v): v is string => !!v && v.trim().length > 0),
+    lang,
+    pay: payOptionLines(
+      ident?.acceptedPaymentMethods,
+      lang,
+      businessAddressLine(addr), // REQ-923: checks "Send to" it
+    ),
+  });
+  biz.image = await embedLogo(pdf, logo);
+  return { biz, ident };
+}
+
+/** Top left: the logo (or the name as a wordmark) and the return address under it. */
+export function drawLetterhead(
+  page: PDFPage,
+  biz: Biz,
+  reg: PDFFont,
+  bold: PDFFont,
+): void {
+  const { H } = PAGE;
+  drawBrandMark(page, {
+    image: biz.image,
+    name: biz.name,
+    x: M,
+    top: H - 36,
+    boxW: 220,
+    boxH: 44,
+    font: bold,
+    color: INK,
+    maxTextSize: 18,
+  });
+  let ry = H - 92;
+  const line = (s: string, f: PDFFont, color = INK) => {
+    page.drawText(s, { x: M, y: ry, size: 9, font: f, color });
+    ry -= 11;
+  };
+  if (biz.image) line(biz.name, bold);
+  for (const l of biz.lines.slice(0, 4)) line(l, reg, SOFT);
+}
+
+/** The customer's mailing block where a #10 window envelope shows it. */
+export function drawWindowAddress(
+  page: PDFPage,
+  customer:
+    | { name?: string; businessName?: string; address?: string }
+    | undefined,
+  reg: PDFFont,
+  bold: PDFFont,
+): void {
+  const lines = [
+    customer?.name ?? customer?.businessName,
+    customer?.name && customer?.businessName &&
+      customer.name !== customer.businessName
+      ? customer.businessName
+      : undefined,
+    ...mailingLines(customer?.address),
+  ].filter((v): v is string => !!v && v.trim().length > 0).slice(0, 5);
+  let wy = WINDOW.top - 11;
+  for (const [i, l] of lines.entries()) {
+    const size = 11;
+    let s = l;
+    const f = i === 0 ? bold : reg;
+    while (s.length > 4 && f.widthOfTextAtSize(s, size) > WINDOW.width) {
+      s = s.slice(0, -2);
+    }
+    page.drawText(s, { x: WINDOW.x, y: wy, size, font: f, color: INK });
+    wy -= 13;
+  }
 }
 
 @Injectable()
@@ -151,51 +270,28 @@ export class RenderInvoicePrintPdf {
 
   async run(userId: string, ids: string[]): Promise<Uint8Array> {
     // owner-scoped: getOwned throws NotFound / Forbidden for anything else
+    const pdf = await PDFDocument.create();
     const invoices = winAnsiSafeDeep(
       await fillPaidMethods(
         this.payments,
         await Promise.all(ids.map((id) => this.invoices.getOwned(id, userId))),
       ),
     );
-    const [contractor, ident, addr, logo] = await Promise.all([
-      this.users.get(userId).catch(() => undefined),
-      this.identity.get(userId).catch(() => null),
-      this.addresses.get(userId).catch(() => null),
-      this.logos.run(userId),
-    ]);
-    const lang: Lang = ident?.commsLanguage === "es" ? "es" : "en";
-    const name = ident?.businessName?.trim() || ident?.legalName?.trim() ||
-      contractor?.name?.trim() || t(lang, "printPdf.contractorFallback");
-    const street = [addr?.street].filter(Boolean).join(" ");
-    const cityLine = [
-      addr?.city,
-      [addr?.state, addr?.postal].filter(Boolean).join(" "),
-    ].filter((v) => v && String(v).trim()).join(", ");
-    const pdf = await PDFDocument.create();
-    pdf.setTitle(
-      invoices.length === 1
-        ? `${t(lang, "printPdf.invoice")} ${docRef(invoices[0])}`
-        : `${t(lang, "printPdf.invoice")} × ${invoices.length}`,
+    const { biz } = await loadPrintBusiness(
+      {
+        users: this.users,
+        identity: this.identity,
+        addresses: this.addresses,
+        logos: this.logos,
+      },
+      userId,
+      pdf,
+      (ident) => ident?.commsLanguage === "es" ? "es" : "en",
+      (lang) =>
+        invoices.length === 1
+          ? `${t(lang, "printPdf.invoice")} ${docRef(invoices[0])}`
+          : `${t(lang, "printPdf.invoice")} × ${invoices.length}`,
     );
-    pdf.setAuthor(winAnsiSafeDeep(name));
-    pdf.setProducer(winAnsiSafeDeep(name));
-    pdf.setCreator(winAnsiSafeDeep(name));
-    const biz: Biz = winAnsiSafeDeep({
-      name,
-      lines: [
-        street,
-        cityLine,
-        fmtPhone(contractor?.phoneNumber),
-        contractor?.email,
-      ].filter((v): v is string => !!v && v.trim().length > 0),
-      lang,
-      pay: payOptionLines(
-        ident?.acceptedPaymentMethods,
-        lang,
-        businessAddressLine(addr), // REQ-923: checks "Send to" it
-      ),
-    });
-    biz.image = await embedLogo(pdf, logo);
     const reg = await pdf.embedFont(StandardFonts.Helvetica);
     const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
 
@@ -253,26 +349,7 @@ function drawInvoice(
   };
 
   // ---- header: brand + return address (left), INVOICE block (right)
-  drawBrandMark(page, {
-    image: biz.image,
-    name: biz.name,
-    x: M,
-    top: H - 36,
-    boxW: 220,
-    boxH: 44,
-    font: bold,
-    color: INK,
-    maxTextSize: 18,
-  });
-  let ry = H - 92;
-  if (biz.image) {
-    text(biz.name, M, ry, { size: 9, font: bold });
-    ry -= 11;
-  }
-  for (const l of biz.lines.slice(0, 4)) {
-    text(l, M, ry, { size: 9, color: SOFT });
-    ry -= 11;
-  }
+  drawLetterhead(page, biz, reg, bold);
 
   const R = W - M;
   text(t(lang, "printPdf.invoice"), R, H - 58, {
@@ -333,27 +410,7 @@ function drawInvoice(
   }
 
   // ---- the window: the customer's mailing block
-  {
-    const lines = [
-      customer?.name ?? customer?.businessName,
-      customer?.name && customer?.businessName &&
-        customer.name !== customer.businessName
-        ? customer.businessName
-        : undefined,
-      ...mailingLines(customer?.address),
-    ].filter((v): v is string => !!v && v.trim().length > 0).slice(0, 5);
-    let wy = WINDOW.top - 11;
-    for (const [i, l] of lines.entries()) {
-      const size = 11;
-      let s = l;
-      const f = i === 0 ? bold : reg;
-      while (s.length > 4 && f.widthOfTextAtSize(s, size) > WINDOW.width) {
-        s = s.slice(0, -2);
-      }
-      text(s, WINDOW.x, wy, { size, font: f });
-      wy -= 13;
-    }
-  }
+  drawWindowAddress(page, customer, reg, bold);
 
   // ---- body
   let y = H - 262;

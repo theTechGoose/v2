@@ -57,6 +57,11 @@ import { InquiryController } from "@paperwork/entrypoints/inquiry-controller/mod
 import { QuoteInquiryStore } from "@paperwork/domain/data/inquiry-store/mod.ts"; // REQ-701
 import { ReplyToInquiry } from "@paperwork/domain/coordinators/reply-to-inquiry/mod.ts"; // REQ-701
 import { QuoteAllowance } from "@paperwork/domain/coordinators/quote-allowance/mod.ts"; // REQ-766
+import { StatementController } from "@paperwork/entrypoints/statement-controller/mod.ts"; // REQ-1214
+import {
+  BuildAccountStatement,
+  RenderStatementPdf,
+} from "@paperwork/domain/coordinators/account-statement/mod.ts"; // REQ-1214
 
 @Module({
   imports: [UsersModule, CrmModule, CommunicationModule, FilesModule],
@@ -73,6 +78,7 @@ import { QuoteAllowance } from "@paperwork/domain/coordinators/quote-allowance/m
     RevisionsController, // REQ-201/205
     WorkOrderController, // REQ-210
     InquiryController, // REQ-701
+    StatementController, // REQ-1214
   ],
   injectables: [
     QuoteStore,
@@ -117,6 +123,8 @@ import { QuoteAllowance } from "@paperwork/domain/coordinators/quote-allowance/m
     QuoteInquiryStore, // REQ-701
     ReplyToInquiry, // REQ-701
     QuoteAllowance, // REQ-766
+    BuildAccountStatement, // REQ-1214
+    RenderStatementPdf, // REQ-1214
   ],
 })
 export class PaperworkModule {}
