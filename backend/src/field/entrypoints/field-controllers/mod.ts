@@ -107,6 +107,7 @@ import {
   ledBy,
   spanFrom,
 } from "@field/domain/business/job-span/mod.ts";
+import { taskDaysFrom } from "@field/domain/business/task-days/mod.ts"; // REQ-1233
 import {
   type Absence,
   type AbsenceDisposition,
@@ -1974,6 +1975,9 @@ async function ownWorker(
   return w;
 }
 
+/** was this field sent with something in it? */
+const given = (v: unknown) => v !== undefined && v !== null && v !== "";
+
 /** REQ-785: a job's last day from the body (`endDate` or `days`), or a 400 that names what is wrong */
 function spanOf(
   date: string,
@@ -2181,6 +2185,80 @@ export class FieldTasksController {
     const queued = await this.digest.assigned(user.id, t); // REQ-1224: the worker(s) hear it in their digest
     return ctx.json(
       { ...this.views.task(t, await this.views.names(user.id)), queued },
+      201,
+    );
+  }
+
+  /**
+   * REQ-1233: the same service on several SEPARATE days ("multiples dias de mowing") — one
+   * one-off task per day of `dates`, each on its own day, done and billed on its own. Everything
+   * is checked before anything is written: a refusal makes no task and names no service.
+   */
+  @Post("days")
+  async createOnDays(@Context() ctx: ExecutionContext, @Body() raw: unknown) {
+    const user = await requireUser(ctx, this.sessions, this.users);
+    const b = body(raw);
+    const customerId = str(b.customerId);
+    if (!customerId) throw new FieldError("customerId required");
+    const customer = await this.customers.getOwned(customerId, user.id); // 404 / 403 as the customers resource answers
+    const days = taskDaysFrom(b.dates);
+    if (!days.ok) throw new FieldError(days.error, 400, undefined, days.code);
+    // a last day is ONE job of several days in a row (REQ-785) — never mixed with separate days
+    if (given(b.endDate) || given(b.days)) {
+      throw new FieldError(
+        "separate days take no endDate or days",
+        400,
+        undefined,
+        "days_not_a_span",
+      );
+    }
+    const priceCents = priceOf(b.priceCents);
+    // the worker: named, else the one covering the customer's subscription's zone
+    const subs = (await this.subs.listByUser(user.id)).filter((s) =>
+      s.customerId === customer.id && s.active
+    );
+    const regions = await this.regions.listByUser(user.id);
+    const home = subs.map((s) => regions.find((r) => r.id === s.regionId))
+      .find((r) => r?.workerId);
+    let workerId = str(b.workerId);
+    if (workerId) await ownWorker(this.workers, user.id, workerId);
+    else workerId = home?.workerId;
+    if (!workerId) throw new FieldError("workerId required");
+    const crewIds = await crewOf(this.workers, user.id, b.crewIds, workerId);
+    const address = str(b.address) ?? subs[0]?.address ??
+      customer.address?.trim() ?? undefined;
+    if (address && address.length > CAP.text) {
+      throw new FieldError("address too long");
+    }
+    const taskTypeId = await taskTypeFrom(this.types, user.id, b); // last: it may add the service to the catalogue
+    const made = days.dates.map((date) =>
+      oneOffTask({
+        userId: user.id,
+        customerId: customer.id,
+        date,
+        crewIds,
+        taskTypeId,
+        priceCents,
+        workerId,
+        regionId: home?.id,
+        address,
+        newId,
+      })
+    );
+    await this.tasks.putMany(made);
+    // REQ-340: a typed address lands on a customer who had none
+    const typed = str(b.address);
+    if (typed && !customer.address?.trim()) {
+      await this.customers.update(customer.id, user.id, { address: typed });
+    }
+    // REQ-1224: the worker(s) hear all of it in ONE digest, not a text per day
+    let queued = false;
+    for (const t of made) {
+      if (await this.digest.assigned(user.id, t)) queued = true;
+    }
+    const names = await this.views.names(user.id);
+    return ctx.json(
+      { tasks: made.map((t) => this.views.task(t, names)), queued },
       201,
     );
   }

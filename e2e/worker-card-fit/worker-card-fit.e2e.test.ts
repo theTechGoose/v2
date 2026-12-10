@@ -39,7 +39,9 @@ async function outside(page: Page): Promise<string[]> {
     }
     const page = document.documentElement;
     if (page.scrollWidth > page.clientWidth) {
-      found.push(`page scrolls sideways +${page.scrollWidth - page.clientWidth}px`);
+      found.push(
+        `page scrolls sideways +${page.scrollWidth - page.clientWidth}px`,
+      );
     }
     return found;
   });
@@ -84,7 +86,9 @@ Deno.test("REQ-1232: a worker's card keeps Hours, Mark out and Remove access ins
         );
         await page.locator("[data-cy='wk-delete']").first()
           .scrollIntoViewIfNeeded();
-        await page.screenshot({ path: `${folder}/workers-${lang}-${width}.png` });
+        await page.screenshot({
+          path: `${folder}/workers-${lang}-${width}.png`,
+        });
         expect.eq(
           JSON.stringify(await outside(page)),
           "[]",

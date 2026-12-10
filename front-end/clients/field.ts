@@ -316,6 +316,13 @@ export interface OneOffTaskInput {
   crewIds?: string[];
 }
 
+/** POST /field/tasks/days — REQ-1233: the same service on several separate days, one task per day */
+export interface TaskDaysInput
+  extends Omit<OneOffTaskInput, "date" | "endDate"> {
+  /** YYYY-MM-DD, 1–31 of them */
+  dates: string[];
+}
+
 /** GET /field/worker/tasks — no prices, no invoice ids, no office notes */
 export interface WorkerTaskView {
   id: string;
@@ -598,6 +605,13 @@ export const fieldClient = {
   /** REQ-164 */
   createTask: (b: OneOffTaskInput, opts?: ApiOptions) =>
     api.post<TaskView>("/field/tasks", b, opts),
+  /** REQ-1233 — one task per day of `dates`, all made or none */
+  createTasksOnDays: (b: TaskDaysInput, opts?: ApiOptions) =>
+    api.post<{ tasks: TaskView[]; queued: boolean }>(
+      "/field/tasks/days",
+      b,
+      opts,
+    ),
   /** REQ-165 — a service added to the visit the task belongs to */
   addTaskService: (
     id: string,
