@@ -330,6 +330,54 @@ export const EMPTY_BILL_TO: BillTo = {
   address: "",
 };
 
+/**
+ * REQ-1218 — the New invoice form, as far as "has anything been written?"
+ * goes. `presetClient` is the client the page opened the form with (the
+ * customer's own page), which is not the person's writing.
+ */
+export interface NewInvoiceDraft {
+  clientSel: string;
+  presetClient: string;
+  /** the "+ New client" fields (the shared customer form's values) */
+  newClient: object;
+  lines: ReadonlyArray<{ serviceId: string; name: string; price: string }>;
+  note: string;
+  amount: string;
+  discount: string;
+  discountReason: string;
+  taxRate: string;
+  serviceFrom: string;
+  serviceTo: string;
+  scheduledFor: string;
+  /** a key was typed or a control changed anywhere in the form */
+  typed: boolean;
+}
+
+/**
+ * REQ-1218 — is an invoice being written? True once the person picked a
+ * client, picked a service, or typed into any field; false for the form as it
+ * opens. A dirty form is not closed by a click outside it.
+ */
+export function newInvoiceDirty(d: NewInvoiceDraft): boolean {
+  const has = (v: unknown) => typeof v === "string" && v.trim() !== "";
+  if (d.typed) return true;
+  if (d.clientSel !== d.presetClient) return true;
+  if (Object.values(d.newClient).some(has)) return true;
+  if (d.lines.some((r) => has(r.serviceId) || has(r.name) || has(r.price))) {
+    return true;
+  }
+  return [
+    d.note,
+    d.amount,
+    d.discount,
+    d.discountReason,
+    d.taxRate,
+    d.serviceFrom,
+    d.serviceTo,
+    d.scheduledFor,
+  ].some(has);
+}
+
 /** The customer's details, as the form's editable bill-to fields. */
 export function billToFromCustomer(
   c:

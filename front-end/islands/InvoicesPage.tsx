@@ -183,6 +183,7 @@ import {
   needsAmountConfirm,
   NET_DAYS_OPTIONS,
   newInvoiceCopy,
+  newInvoiceDirty, // REQ-1218
   type NewInvoiceFieldErrors,
   newInvoiceFieldErrors,
   newInvoiceStatus,
@@ -5241,6 +5242,11 @@ export function NewInvoiceModal(
   const [scheduledFor, setScheduledFor] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // REQ-1218: an invoice being written is not closed by a click outside the
+  // box. `typed` hears every key and control change in the form; `kept` is
+  // the line that says the work is still there after such a click.
+  const [typed, setTyped] = useState(false);
+  const [kept, setKept] = useState(false);
   /** REQ-708 (cycle 5, c1-setup-m15): one in-app message per field */
   const [fieldErrs, setFieldErrs] = useState<NewInvoiceFieldErrors>({});
   /** REQ-550: the large total the contractor was asked to confirm. */
@@ -5854,8 +5860,27 @@ export function NewInvoiceModal(
   // REQ-618 (cycle 4, p4-p3b; amends REQ-440(c)): the backdrop is the dim, so it covers the whole
   // window; only the sheet's content keeps clear of the demo pill's band (0 with no demo) — its
   // scroll end and anything scrolled to stop above it.
+  // REQ-1218: the client the page chose (the customer's own page) is not the
+  // person's writing; a pick, a service, a price or any typed field is
+  const dirty = newInvoiceDirty({
+    clientSel,
+    presetClient: customerId ?? "",
+    newClient,
+    lines,
+    note,
+    amount,
+    discount,
+    discountReason,
+    taxRate,
+    serviceFrom,
+    serviceTo,
+    scheduledFor,
+    typed,
+  });
   return (
     <Backdrop
+      dirty={dirty}
+      onKept={() => setKept(true)}
       onClose={() => !busy && onClose()}
       style="position:fixed;inset:0;background:rgba(20,40,45,0.45);display:flex;align-items:flex-start;justify-content:center;z-index:1000;padding:20px 20px calc(20px + var(--demo-pill-h, 0px));scroll-padding-bottom:var(--demo-pill-h, 0px);overflow-y:auto"
     >
@@ -5863,6 +5888,7 @@ export function NewInvoiceModal(
         data-cy="new-invoice-modal"
         noValidate
         onClick={(e) => e.stopPropagation()}
+        onInput={() => typed || setTyped(true)}
         onSubmit={onFormSubmit}
         style="background:#fff;border-radius:16px;padding:24px 26px;max-width:640px;width:100%;box-shadow:0 24px 64px rgba(20,72,82,0.22);display:flex;flex-direction:column;gap:14px;margin:auto"
       >
@@ -6500,6 +6526,17 @@ export function NewInvoiceModal(
             style="margin:0;color:#a83b3b;font-size:13.5px;font-weight:600"
           >
             {error}
+          </p>
+        )}
+
+        {/* REQ-1218: a click outside was held back — say the work is still here */}
+        {kept && (
+          <p
+            role="status"
+            data-cy="new-invoice-kept"
+            style="margin:0;font-size:12.5px;font-weight:700;color:var(--brand-teal,#144852);background:rgba(20,72,82,0.06);border-radius:10px;padding:9px 12px"
+          >
+            {tFor(lang, "invoicesPage.new.kept")}
           </p>
         )}
 

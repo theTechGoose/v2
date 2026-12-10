@@ -6,7 +6,8 @@
  * /invoices card front + back, the /payments claim card, the owner's note on
  * /i/:id). One field, Reference number, prefilled with what the customer
  * claimed and focused; one solid "Mark as paid", a ghost Cancel. Escape or
- * a backdrop click closes it (Backdrop, REQ-354/732) unless it is saving.
+ * a backdrop click closes it (Backdrop, REQ-354/732) unless it is saving —
+ * and, REQ-1218, a click outside keeps it once a reference has been typed.
  * The caller posts confirm-payment (lib/mark-paid.ts confirmPaymentInit)
  * with the trimmed reference and keeps the dialog open on a failure.
  *
@@ -58,6 +59,7 @@ export default function MarkPaidDialog(
   }
   const dialog = (
     <Backdrop
+      dirty={reference.trim() !== (initialReference ?? "").trim()}
       onClose={close}
       style="position:fixed;inset:0;z-index:80;background:rgba(20,44,48,0.45);display:flex;align-items:flex-start;justify-content:center;padding:max(16px,12vh) 16px 16px"
     >

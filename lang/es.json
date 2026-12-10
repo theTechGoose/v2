@@ -5108,6 +5108,7 @@
   "asstChat.composer.priced.roofing": "Ej: Cambiar las tejas de un techo de 20 cuadros, quitando una capa — $11,000",
   "asstChat.composer.priced.pest": "Ej: Fumigación trimestral de una casa de 2,000 pies², dentro y fuera — $125",
   "invoicesPage.new.jobNamePlaceholder.plumbing": "ej. Reparación de grifo de cocina",
+  "invoicesPage.new.kept": "Tu factura sigue aquí: no se perdió nada. Usa Cancelar para descartarla.",
   "sendQuote.divider.textNotDelivered": "Mensaje de texto no entregado",
   "asstChat.invoiceReview.scheduledFor": "Programada para el {date} — espera en Facturas → Próximas hasta ese día.",
   "asstChat.invoiceReview.savedDraft": "Guardada como borrador en Facturas — tu cliente no recibió nada.",

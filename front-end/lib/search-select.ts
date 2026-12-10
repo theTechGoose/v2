@@ -28,14 +28,45 @@ export function fold(s: string): string {
   ).trim();
 }
 
+/**
+ * REQ-1217 — what a row is matched on: `fold`, with punctuation and symbols
+ * dropped, so "obrien" finds "O'Brien", "smith sons" finds "Smith & Sons" and
+ * "c004" finds "C-004 · …". Letters of every script are kept.
+ */
+export function foldLoose(s: string): string {
+  return fold(s).replace(/[\p{P}\p{S}]/gu, "").replace(/\s+/g, " ").trim();
+}
+
+/** REQ-1217 — the words a row can be found by: its text split where punctuation
+ *  stands ("O'Brien" → o, brien; "Mary-Ann" → mary, ann) and with punctuation
+ *  dropped (obrien, maryann), so either way of typing it finds the row. */
+function wordsOf(s: string): string[] {
+  const spaced = fold(s).replace(/[\p{P}\p{S}]/gu, " ").split(/\s+/);
+  return [...new Set([...spaced, ...foldLoose(s).split(" ")])].filter(Boolean);
+}
+
+interface Row {
+  label: string;
+  hint: string;
+  labelWords: string[];
+  hintWords: string[];
+}
+
 /** 0 = the label starts with the query, 1 = a word of the label does, 2 = the label contains it,
- *  3 = only the hint matches, -1 = no match. */
-function rank(label: string, hint: string, q: string): number {
-  if (label.startsWith(q)) return 0;
-  const at = label.indexOf(q);
-  if (at < 0) return hint.includes(q) ? 3 : -1;
-  if (label.includes(` ${q}`)) return 1;
-  return 2;
+ *  3 = every word of the query starts a word of the label (any order, words may be
+ *  skipped: "davis karen", "jose rodriguez" for Jose Luis Rodriguez — REQ-1217),
+ *  4 = the hint contains the query, 5 = every word starts a word of the label or the hint,
+ *  -1 = no match. */
+function rank(row: Row, q: string): number {
+  if (row.label.startsWith(q)) return 0;
+  if (row.label.includes(` ${q}`)) return 1;
+  if (row.label.includes(q)) return 2;
+  const words = q.split(" ");
+  const inLabel = (w: string) => row.labelWords.some((t) => t.startsWith(w));
+  if (words.every(inLabel)) return 3;
+  if (row.hint.includes(q)) return 4;
+  const inHint = (w: string) => row.hintWords.some((t) => t.startsWith(w));
+  return words.every((w) => inLabel(w) || inHint(w)) ? 5 : -1;
 }
 
 export function filterOptions<T extends SearchOption>(
@@ -43,11 +74,23 @@ export function filterOptions<T extends SearchOption>(
   query: string,
   limit = SEARCH_SELECT_LIMIT,
 ): SearchResult<T> {
-  const q = fold(query);
-  if (!q) return { items: options.slice(0, limit), total: options.length };
+  if (!fold(query)) {
+    return { items: options.slice(0, limit), total: options.length };
+  }
+  // REQ-1217: a query that is ONLY punctuation ("&") has nothing left once
+  // punctuation is dropped, so it is matched as typed
+  const loose = foldLoose(query);
+  const f = loose ? foldLoose : fold;
+  const q = loose || fold(query);
   const ranked: { o: T; r: number; i: number }[] = [];
   options.forEach((o, i) => {
-    const r = rank(fold(o.label), fold(o.hint ?? ""), q);
+    const hint = o.hint ?? "";
+    const r = rank({
+      label: f(o.label),
+      hint: f(hint),
+      labelWords: wordsOf(o.label),
+      hintWords: wordsOf(hint),
+    }, q);
     if (r >= 0) ranked.push({ o, r, i });
   });
   ranked.sort((a, b) => a.r - b.r || a.i - b.i);

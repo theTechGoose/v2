@@ -5109,6 +5109,7 @@
   "asstChat.composer.example.fencing": "Ex: 150 ft of 6' cedar privacy fence with one gate — what should I charge?",
   "invoicesPage.new.jobNamePlaceholder.cleaning": "e.g. Move-out deep clean",
   "invoicesPage.new.jobNamePlaceholder.moving": "e.g. 2-bedroom apartment move",
+  "invoicesPage.new.kept": "Your invoice is still here — nothing was lost. Use Cancel to discard it.",
   "asstChat.invoiceReview.scheduledFor": "Scheduled for {date} — it waits under Invoices → Upcoming until then.",
   "asstChat.invoiceReview.savedDraft": "Saved as a draft under Invoices — nothing went to your customer.",
   "asstChat.invoiceReview.schedule.today": "For today, just tap Send now.",

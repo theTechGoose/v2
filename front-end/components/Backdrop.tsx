@@ -15,6 +15,10 @@ import {
  * REQ-732 (demo-loop cycle 5, m26): Escape closes it too — the topmost open
  * dialog only, and not when a list inside it already took the Escape. Escape
  * runs `onEscape` when given, else `onClose` (so its busy guards hold).
+ *
+ * REQ-1218: `dirty` — something is written in the dialog. A click outside
+ * then closes nothing (`onKept` is told, so the dialog can say the work is
+ * still there); Escape and the dialog's own Cancel stay the ways out.
  */
 type Props =
   & Omit<JSX.HTMLAttributes<HTMLDivElement>, "onClick" | "onPointerDown">
@@ -23,14 +27,22 @@ type Props =
     onClose: () => void;
     /** REQ-732: what Escape does, when it differs from a backdrop click (default: onClose) */
     onEscape?: () => void;
+    /** REQ-1218: the dialog holds unsaved work — a click outside does not close it */
+    dirty?: boolean;
+    /** REQ-1218: a click outside was held back because the dialog is dirty */
+    onKept?: () => void;
     children?: ComponentChildren;
   };
 
 export default function Backdrop(
-  { onClose, onEscape, children, ...rest }: Props,
+  { onClose, onEscape, dirty, onKept, children, ...rest }: Props,
 ) {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  const keptRef = useRef(onKept);
+  keptRef.current = onKept;
   const escapeRef = useRef(onEscape);
   escapeRef.current = onEscape;
   useEffect(
@@ -42,7 +54,15 @@ export default function Backdrop(
   );
   const guard = useRef<ReturnType<typeof createBackdropGuard> | null>(null);
   if (!guard.current) {
-    guard.current = createBackdropGuard(() => closeRef.current());
+    guard.current = createBackdropGuard(
+      () => closeRef.current(),
+      undefined,
+      undefined,
+      {
+        dirty: () => dirtyRef.current === true,
+        onKept: () => keptRef.current?.(),
+      },
+    );
   }
   const g = guard.current;
   return (
