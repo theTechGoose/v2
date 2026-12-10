@@ -31,6 +31,7 @@ import { isAccepted } from "#quote-flow/quote-status.ts";
 import { hasSignOverride } from "#quote-flow/public-doc-state.ts";
 import { groupVisits, visitPeriodOf } from "#quote-flow/visit-groups.ts";
 import { invoiceLineItemsByLang } from "#documents/invoice-lang.ts"; // REQ-710
+import { lineDetailsOf } from "#documents/line-details.ts"; // REQ-1221
 import { cleanNote, currentNoteByLang } from "#documents/invoice-note.ts"; // REQ-1177
 import { sniffLogoImage } from "#quote-flow/logo-image.ts";
 import { logoVersion } from "#quote-flow/public-logo-url.ts";
@@ -1248,6 +1249,8 @@ export class PaperworkPublicController {
           ...(li.descriptionByLang
             ? { descriptionByLang: li.descriptionByLang }
             : {}),
+          // REQ-1221: the line's own description, under the service on /i
+          ...(lineDetailsOf(li) ? { details: lineDetailsOf(li) } : {}),
           quantity: li.quantity,
           unit: li.unit,
           price: li.price,

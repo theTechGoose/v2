@@ -32,13 +32,16 @@ describe("REQ-921 service-line helpers", () => {
       .toEqual(["t1", "t2", "t3"]);
   });
 
+  // REQ-921 AMENDMENT (REQ-1221): a row also carries its own description
+  // (`details`) — the picked service's catalogue text, "" for one without
   it("REQ-921 picking a service sets the row's name; an unknown pick clears it", () => {
     const { pickService, emptyServiceRow } = mod();
     const r = pickService({ ...emptyServiceRow(), price: "50" }, "t2", CATALOG);
-    expect(r).toEqual({ serviceId: "t2", name: "Mowing", price: "50" });
+    expect(r).toEqual({ serviceId: "t2", name: "Mowing", details: "", price: "50" });
     expect(pickService(r, "", CATALOG)).toEqual({
       serviceId: "",
       name: "",
+      details: "",
       price: "50",
     });
   });

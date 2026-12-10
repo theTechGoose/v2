@@ -86,6 +86,9 @@ import { ForbiddenError, NotFoundError } from "@core/data/repository/mod.ts";
 import { RenderInvoicePrintPdf } from "@paperwork/domain/coordinators/render-invoice-print-pdf/mod.ts"; // REQ-629
 import { stampInvoiceDelivered } from "@paperwork/domain/business/publish-pending/mod.ts"; // REQ-922
 import { cleanNote } from "#documents/invoice-note.ts"; // REQ-1177
+import { cleanLineDetails } from "#documents/line-details.ts"; // REQ-1221
+import { payQrShown } from "#documents/pay-qr.ts"; // REQ-1222
+import { payUrlFor, qrRows } from "@paperwork/domain/business/pay-qr/mod.ts"; // REQ-1222
 
 /** number order for an export (INV-001 before INV-002; unnumbered rows by age) */
 const bySeq = (
@@ -239,6 +242,63 @@ export class InvoiceController {
         "cache-control": "no-store",
       },
     });
+  }
+
+  /**
+   * REQ-1222: GET /invoices/:id/print — the invoice's print-ready PDF (REQ-629's
+   * renderer, with its pay QR) shown INLINE, so "Print" opens it in a new tab
+   * with the browser's print button one click away. A view: nothing is
+   * stamped (Paper, REQ-922, is the route that issues). Not the owner's → 404.
+   */
+  @Get(":id/print")
+  async print(@Context() ctx: ExecutionContext, @Param("id") id: string) {
+    const user = await requireUser(ctx, this.sessions, this.users);
+    let existing;
+    try {
+      existing = await this.store.getOwned(id, user.id);
+    } catch (e) {
+      if (e instanceof NotFoundError || e instanceof ForbiddenError) {
+        return ctx.json({ ok: false, reason: "not_found" }, 404);
+      }
+      throw e;
+    }
+    const bytes = await this.printPdf.run(user.id, [id]);
+    const name = (existing.number || `invoice-${id}`).replace(
+      /[^A-Za-z0-9._-]/g,
+      "_",
+    );
+    return new Response(bytes as BodyInit, {
+      headers: {
+        "content-type": "application/pdf",
+        "content-length": String(bytes.length),
+        "content-disposition": `inline; filename="${name}.pdf"`,
+        "cache-control": "no-store",
+      },
+    });
+  }
+
+  /**
+   * REQ-1222: GET /invoices/:id/pay-qr — the customer's pay link and the QR
+   * matrix the print PDF draws for it (rows of "1"/"0"), for the owner's
+   * detail to draw as inline SVG. Only while the customer can still pay
+   * (payQrShown): a draft, void or paid invoice → 409 `no_qr`. Not the
+   * owner's → 404.
+   */
+  @Get(":id/pay-qr")
+  async payQr(@Context() ctx: ExecutionContext, @Param("id") id: string) {
+    const user = await requireUser(ctx, this.sessions, this.users);
+    let inv;
+    try {
+      inv = await this.store.getOwned(id, user.id);
+    } catch (e) {
+      if (e instanceof NotFoundError || e instanceof ForbiddenError) {
+        return ctx.json({ ok: false, reason: "not_found" }, 404);
+      }
+      throw e;
+    }
+    if (!payQrShown(inv)) return ctx.json({ ok: false, reason: "no_qr" }, 409);
+    const url = payUrlFor(appUrl(), inv.id);
+    return ctx.json({ url, rows: qrRows(url) });
   }
 
   /**
@@ -551,6 +611,12 @@ export class InvoiceController {
     if (note) dto.note = note;
     else delete dto.note;
     delete (dto as { noteByLang?: unknown }).noteByLang;
+    // REQ-1221: each line's own description, trimmed; past the cap → 422
+    const createLines = cleanLineDetails(dto.lineItems);
+    if (createLines === "details_too_long") {
+      return ctx.json({ error: "invalid_invoice" }, 422);
+    }
+    if (createLines) dto.lineItems = createLines;
 
     // Derive-from-quote (roadmap p.6): the invoice carries all the quote's
     // information — job name, description, customer, line items, amount —
@@ -818,6 +884,12 @@ export class InvoiceController {
     // Its translations are TranslateInvoice's, never a request's.
     delete patch.noteByLang;
     if (patch.note !== undefined) patch.note = cleanNote(patch.note) ?? null;
+    // REQ-1221: each line's own description, trimmed; past the cap → 422
+    const patchLines = cleanLineDetails(patch.lineItems);
+    if (patchLines === "details_too_long") {
+      return ctx.json({ error: "invalid_invoice" }, 422);
+    }
+    if (patchLines) patch.lineItems = patchLines;
     // never from a request: the balance coordinator owns these
     delete patch.paidCents;
     delete patch.overpaidCents;

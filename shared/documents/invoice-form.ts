@@ -70,6 +70,8 @@ export function bpToPercent(bp: number | null | undefined): string {
 
 export interface FormLine {
   description: string;
+  /** REQ-1221: the line's own description (the service's, or as edited) */
+  details?: string;
   quantity: number;
   unit?: string;
   /** INTEGER CENTS per unit */
@@ -618,6 +620,7 @@ export function buildInvoiceBody(
   if (form.lineItems.length > 0) {
     body.lineItems = form.lineItems.map((l) => ({
       description: l.description,
+      ...(l.details?.trim() ? { details: l.details.trim() } : {}), // REQ-1221
       quantity: l.quantity,
       ...(l.unit ? { unit: l.unit } : {}),
       price: l.price,
