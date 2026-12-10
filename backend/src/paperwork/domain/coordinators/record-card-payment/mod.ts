@@ -18,6 +18,8 @@ export interface CardCharge {
   /** INTEGER CENTS */
   amount: number;
   payerName?: string;
+  /** REQ-1215: who moved it — stamped on the payment (default Stripe) */
+  processor?: "stripe" | "square";
 }
 
 @Injectable()
@@ -59,7 +61,9 @@ export class RecordCardPayment {
           : {}),
       },
     });
-    const r = await this.confirm.run(userId, invoiceId);
+    const r = await this.confirm.run(userId, invoiceId, {
+      processor: charge.processor ?? "stripe", // REQ-1215
+    });
     return {
       recorded: r.ok && !r.reason,
       ...(r.paymentId ? { paymentId: r.paymentId } : {}),

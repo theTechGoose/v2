@@ -19,7 +19,14 @@ import {
   parseCreatePayment,
   parseUpdatePayment,
 } from "@paperwork/dto/payment.ts";
-import type { PaymentMethod } from "@paperwork/dto/payment.ts";
+import type { Payment, PaymentMethod } from "@paperwork/dto/payment.ts";
+import { SquareCheckoutStore } from "@paperwork/domain/data/square-checkout-store/mod.ts"; // REQ-1215
+import {
+  type PaymentProcessor,
+  paymentProcessor,
+  refusePaymentChange,
+  refusePaymentDelete,
+} from "#documents/payment-edit.ts"; // REQ-1215
 import { ComputeInvoiceBalance } from "@paperwork/domain/coordinators/compute-invoice-balance/mod.ts";
 import { UserStore } from "@users/domain/data/user-store/mod.ts";
 import { SessionStore } from "@users/domain/data/session-store/mod.ts";
@@ -99,6 +106,27 @@ async function refuseOverpayment(
   return null;
 }
 
+/** REQ-1215: the processor that moved this payment — its stamp, a Stripe
+ *  intent id, or (older Square payments) a paid Square checkout on its
+ *  invoice whose payment id is its reference. A module function: Danet
+ *  routes every method of a controller class. */
+async function processorOf(
+  squareCheckouts: SquareCheckoutStore,
+  p: Payment,
+  userId: string,
+): Promise<PaymentProcessor | null> {
+  const known = paymentProcessor(p);
+  if (known) return known;
+  if (p.method !== "card" || !p.reference) return null;
+  const checkouts = await squareCheckouts.listByInvoice(p.invoiceId)
+    .catch(() => []);
+  return checkouts.some((c) =>
+      c.userId === userId && c.paymentId === p.reference
+    )
+    ? "square"
+    : null;
+}
+
 /** REQ-926: the JSON body when one was sent, {} when none. */
 async function optionalJsonBody(ctx: ExecutionContext): Promise<unknown> {
   const raw = await ctx.req.text().catch(() => "");
@@ -137,6 +165,7 @@ export class PaymentController {
     private customers: CustomerStore,
     private bus: EventBus,
     private chargeback: ChargebackPayment, // REQ-926
+    private squareCheckouts: SquareCheckoutStore, // REQ-1215
   ) {}
 
   @Post()
@@ -283,6 +312,14 @@ export class PaymentController {
     return await this.store.getOwned(id, user.id);
   }
 
+  /**
+   * REQ-1215: correct a payment — amount, method, date, reference, and the
+   * invoice (another of the same customer's, not void). The overpayment guard
+   * runs against the invoice it will sit on; both invoices are recomputed;
+   * nobody is messaged. A processor's card payment keeps amount, method and
+   * invoice (409 `processor_locked`); a charged-back one waits for its undo
+   * (409 `reversed`). Another account's payment or invoice → 404.
+   */
   @Put(":id")
   async update(
     @Context() ctx: ExecutionContext,
@@ -291,35 +328,110 @@ export class PaymentController {
   ) {
     const user = await requireUser(ctx, this.sessions, this.users);
     const override = takeOverride(body); // REQ-551
-    const patch = parseUpdatePayment(body);
-    // REQ-926: the chargeback stamp has its own route; never from a PUT
-    for (const k of ["reversedAt", "reversedReason", "reversedFeeCents"]) {
-      delete (patch as Record<string, unknown>)[k];
+    const parsed = parseUpdatePayment(body);
+    // REQ-1215: only the editable fields — never an id, owner, stamp or
+    // chargeback (REQ-926: that has its own route)
+    const change = {
+      ...(typeof parsed.amount === "number"
+        ? { amount: Math.round(parsed.amount) }
+        : {}),
+      ...(parsed.method ? { method: parsed.method } : {}),
+      ...(parsed.receivedAt ? { receivedAt: parsed.receivedAt } : {}),
+      ...(typeof parsed.reference === "string"
+        ? { reference: parsed.reference.trim().slice(0, 200) }
+        : {}),
+      ...(parsed.invoiceId ? { invoiceId: parsed.invoiceId } : {}),
+    };
+    if (typeof change.amount === "number" && !(change.amount > 0)) {
+      return ctx.json({ ok: false, reason: "invalid_amount" }, 400);
     }
-    if (typeof patch.amount === "number") {
+    if (
+      change.receivedAt && Number.isNaN(new Date(change.receivedAt).getTime())
+    ) {
+      return ctx.json({ ok: false, reason: "invalid_date" }, 400);
+    }
+    const loaded = await ownedOr404(ctx, async () => {
       const existing = await this.store.getOwned(id, user.id);
-      const invoice = await this.invoices.getOwned(existing.invoiceId, user.id);
+      const source = await this.invoices.getOwned(existing.invoiceId, user.id);
+      const target = change.invoiceId && change.invoiceId !== source.id
+        ? await this.invoices.getOwned(change.invoiceId, user.id)
+        : source;
+      return { existing, source, target };
+    });
+    if (loaded instanceof Response) return loaded;
+    const { existing, source, target } = loaded;
+    const processor = await processorOf(
+      this.squareCheckouts,
+      existing,
+      user.id,
+    );
+    const refusal = refusePaymentChange(existing, change, processor);
+    if (refusal) {
+      return ctx.json(
+        { ok: false, reason: refusal, ...(processor ? { processor } : {}) },
+        409,
+      );
+    }
+    const moving = target.id !== source.id;
+    if (moving) {
+      if (!source.customerId || source.customerId !== target.customerId) {
+        return ctx.json({ ok: false, reason: "different_customer" }, 409);
+      }
+      if (target.status === "void") {
+        return ctx.json({ ok: false, reason: "invoice_void" }, 409);
+      }
+    }
+    const amount = change.amount ?? existing.amount;
+    if (moving || amount !== existing.amount) {
       const refused = await refuseOverpayment(
         this.store,
-        invoice,
+        target,
         user.id,
-        patch.amount,
+        amount,
         override,
         id,
       );
       if (refused) return ctx.json(refused.body, refused.status);
     }
-    const updated = await this.store.update(id, user.id, patch);
-    await this.balances.run(updated.invoiceId, user.id);
+    const changed = (Object.keys(change) as (keyof typeof change)[]).some(
+      (k) => change[k] !== existing[k],
+    );
+    const updated = await this.store.update(id, user.id, {
+      ...change,
+      ...(changed ? { editedAt: new Date().toISOString() } : {}),
+      // a legacy processor payment keeps its lock once its reference changes
+      ...(processor && !existing.processor ? { processor } : {}),
+    });
+    await this.balances.run(source.id, user.id, { notify: false });
+    if (moving) await this.balances.run(target.id, user.id, { notify: false });
     return updated;
   }
 
+  /** REQ-1215: remove a payment recorded by mistake; its invoice is
+   *  recomputed (reopened) and nobody is messaged. A processor's payment and
+   *  a charged-back one are 409; another account's → 404. */
   @Delete(":id")
   async delete(@Context() ctx: ExecutionContext, @Param("id") id: string) {
     const user = await requireUser(ctx, this.sessions, this.users);
-    const existing = await this.store.getOwned(id, user.id);
+    const existing = await ownedOr404(
+      ctx,
+      () => this.store.getOwned(id, user.id),
+    );
+    if (existing instanceof Response) return existing;
+    const processor = await processorOf(
+      this.squareCheckouts,
+      existing,
+      user.id,
+    );
+    const refusal = refusePaymentDelete(existing, processor);
+    if (refusal) {
+      return ctx.json(
+        { ok: false, reason: refusal, ...(processor ? { processor } : {}) },
+        409,
+      );
+    }
     await this.store.delete(id, user.id);
-    await this.balances.run(existing.invoiceId, user.id);
+    await this.balances.run(existing.invoiceId, user.id, { notify: false });
     return { ok: true };
   }
 }

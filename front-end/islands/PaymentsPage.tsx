@@ -67,6 +67,10 @@ import {
   recordOptionLabel,
 } from "../lib/payment-record-option.ts";
 import SearchSelect from "./SearchSelect.tsx"; // REQ-909
+import PaymentEditDialog, {
+  editedText,
+  type PaymentEditInvoice,
+} from "../components/PaymentEditDialog.tsx"; // REQ-1215
 
 /** Plural helper bound to an explicit language (the reactive `tn` reads the
  *  global lang signal; the logged-in app threads `lang` explicitly). */
@@ -319,6 +323,8 @@ export default function PaymentsPage({ lang: _lang }: { lang?: Lang } = {}) {
 
   // REQ-926: the payment whose Chargeback modal is open
   const [chargeback, setChargeback] = useState<EnrichedPayment | null>(null);
+  // REQ-1215: the payment whose Edit dialog is open
+  const [editing, setEditing] = useState<EnrichedPayment | null>(null);
   async function undoChargeback(p: EnrichedPayment) {
     try {
       await paymentsClient.undoChargeback(p.id);
@@ -505,6 +511,7 @@ export default function PaymentsPage({ lang: _lang }: { lang?: Lang } = {}) {
                           idx={i}
                           onChargeback={setChargeback}
                           onUndo={undoChargeback}
+                          onEdit={setEditing}
                         />
                       ))}
                     </div>
@@ -517,6 +524,7 @@ export default function PaymentsPage({ lang: _lang }: { lang?: Lang } = {}) {
                           lang={lang}
                           p={p}
                           onChargeback={setChargeback}
+                          onEdit={setEditing}
                         />
                       ))}
                     </div>
@@ -544,6 +552,7 @@ export default function PaymentsPage({ lang: _lang }: { lang?: Lang } = {}) {
                     idx={i}
                     onChargeback={setChargeback}
                     onUndo={undoChargeback}
+                    onEdit={setEditing}
                   />
                 ))}
               </div>
@@ -558,6 +567,28 @@ export default function PaymentsPage({ lang: _lang }: { lang?: Lang } = {}) {
           <PSideTip lang={lang} />
         </aside>
       </div>
+      {editing && (
+        <PaymentEditDialog
+          lang={lang}
+          payment={editing}
+          invoices={editTargets(
+            editing,
+            Array.isArray(s.invoices) ? s.invoices : [],
+            (i) =>
+              recordOptionLabel(
+                lang,
+                i as Invoice & RecordOptionInvoice,
+                customerNames.get(i.customerId ?? ""),
+              ),
+          )}
+          onClose={() => setEditing(null)}
+          onDone={async () => {
+            setEditing(null);
+            await load();
+            refreshDash().catch(() => {/* the badge keeps its last count */});
+          }}
+        />
+      )}
       {chargeback && (
         <ChargebackModal
           lang={lang}
@@ -573,6 +604,29 @@ export default function PaymentsPage({ lang: _lang }: { lang?: Lang } = {}) {
       )}
     </>
   );
+}
+
+/** REQ-1215: the invoices a payment may sit on — its own customer's, not
+ *  void (its current one always offered). Moving to another customer's
+ *  invoice is not offered. */
+function editTargets(
+  p: Payment,
+  invoices: Invoice[],
+  label: (i: Invoice) => string,
+): PaymentEditInvoice[] {
+  const current = invoices.find((i) => i.id === p.invoiceId);
+  const customerId = current?.customerId;
+  return invoices
+    .filter((i) =>
+      i.id === p.invoiceId ||
+      (!!customerId && i.customerId === customerId && i.status !== "void")
+    )
+    .map((i) => ({
+      id: i.id,
+      label: label(i),
+      amountCents: i.amount,
+      paidCents: i.paidCents,
+    }));
 }
 
 /* ---------------- Hero ---------------- */
@@ -851,7 +905,7 @@ const STATUS_MOOD: Record<
 };
 
 function PaymentCard(
-  { lang, p, idx, onChargeback, onUndo }: {
+  { lang, p, idx, onChargeback, onUndo, onEdit }: {
     lang: Lang;
     p: EnrichedPayment;
     idx: number;
@@ -859,6 +913,8 @@ function PaymentCard(
     onChargeback: (p: EnrichedPayment) => void;
     /** REQ-926: Undo on a charged-back payment */
     onUndo: (p: EnrichedPayment) => Promise<void>;
+    /** REQ-1215: opens the Edit payment dialog */
+    onEdit: (p: EnrichedPayment) => void;
   },
 ) {
   const [undoing, setUndoing] = useState(false);
@@ -912,6 +968,12 @@ function PaymentCard(
           {fmtMoney(p.amount)}
         </div>
         <p class="qcard__story">{p.note}</p>
+        {/* REQ-1215: a corrected payment says so */}
+        {p.editedAt && (
+          <p class="pcard__edited" data-cy="pay-edited">
+            {editedText(lang, p.editedAt)}
+          </p>
+        )}
         {/* REQ-926: Chargeback on a landed payment; Undo on a reversed one */}
         {p.status === "reversed"
           ? (
@@ -946,6 +1008,21 @@ function PaymentCard(
           )
           : (
             <div class="pcard__cb">
+              {/* REQ-1215: correct it (a charged-back one waits for Undo) */}
+              <button
+                type="button"
+                class="pcard__cb-btn"
+                data-cy="pay-card-edit"
+                aria-label={tFor(lang, "paymentEdit.editAria", {
+                  amount: fmtMoney(p.amount),
+                })}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onEdit(p);
+                }}
+              >
+                {tFor(lang, "paymentEdit.edit")}
+              </button>
               <button
                 type="button"
                 class="pcard__cb-btn"
@@ -1183,15 +1260,17 @@ function ClaimCard(
 /* ---------------- Landed row (compact tail of month) ---------------- */
 
 function LandedRow(
-  { lang, p, onChargeback }: {
+  { lang, p, onChargeback, onEdit }: {
     lang: Lang;
     p: EnrichedPayment;
     /** REQ-926 */
     onChargeback: (p: EnrichedPayment) => void;
+    /** REQ-1215 */
+    onEdit: (p: EnrichedPayment) => void;
   },
 ) {
   return (
-    <div class="qdone__row">
+    <div class="qdone__row" data-cy="payment-row">
       <div class="qdone__badge qdone__badge--won">
         <I d={ICN.check} size={13} sw={2.5} />
       </div>
@@ -1199,17 +1278,37 @@ function LandedRow(
         <div class="qdone__title">{p.client}</div>
         <div class="qdone__sub">
           {paidMethodLabel(lang, p.method)} · {p.whenLabel} · {p.invoiceRef}
+          {/* REQ-1215 */}
+          {p.editedAt && (
+            <span data-cy="pay-edited">
+              {" · "}
+              {editedText(lang, p.editedAt)}
+            </span>
+          )}
         </div>
       </div>
       <div class="qdone__amt">{fmtMoney(p.amount)}</div>
-      <button
-        type="button"
-        class="pcard__cb-btn"
-        data-cy="pay-card-chargeback"
-        onClick={() => onChargeback(p)}
-      >
-        {tFor(lang, "paymentsPage.chargeback.button")}
-      </button>
+      <div class="pcard__row-acts">
+        <button
+          type="button"
+          class="pcard__cb-btn"
+          data-cy="pay-card-edit"
+          aria-label={tFor(lang, "paymentEdit.editAria", {
+            amount: fmtMoney(p.amount),
+          })}
+          onClick={() => onEdit(p)}
+        >
+          {tFor(lang, "paymentEdit.edit")}
+        </button>
+        <button
+          type="button"
+          class="pcard__cb-btn"
+          data-cy="pay-card-chargeback"
+          onClick={() => onChargeback(p)}
+        >
+          {tFor(lang, "paymentsPage.chargeback.button")}
+        </button>
+      </div>
     </div>
   );
 }

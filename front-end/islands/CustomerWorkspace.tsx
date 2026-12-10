@@ -31,6 +31,10 @@ import { initialsOf } from "../lib/customer-nav.ts";
 import { CUSTOMERS_CHANGED } from "../components/CustomersNav.tsx";
 import Backdrop from "../components/Backdrop.tsx";
 import PaymentReceivedForm from "../components/PaymentReceivedForm.tsx";
+import type { PaymentMethod } from "../clients/payments.ts"; // REQ-1215
+import PaymentEditDialog, {
+  editedText,
+} from "../components/PaymentEditDialog.tsx"; // REQ-1215
 import InvoiceSendDialog from "../components/InvoiceSendDialog.tsx";
 import CustomerFormDialog from "../components/CustomerForm.tsx";
 import {
@@ -64,6 +68,7 @@ const TABS: WsTab[] = [
 type Modal =
   | { kind: "invoice"; customers: Customer[]; invoices: Invoice[] }
   | { kind: "payment"; invoiceId: string }
+  | { kind: "editPayment"; paymentId: string } // REQ-1215
   | { kind: "remind"; invoice: WorkspaceInvoice }
   | { kind: "edit" }
   | null;
@@ -771,12 +776,25 @@ export default function CustomerWorkspace(
                       <th>{tFor(lang, "customerWs.col.for")}</th>
                       <th>{tFor(lang, "customerWs.col.method")}</th>
                       <th class="num">{tFor(lang, "customerWs.col.amount")}</th>
+                      <th>
+                        <span class="cws-sr">
+                          {tFor(lang, "customerWs.col.actions")}
+                        </span>
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
                     {ws.payments.map((p) => (
-                      <tr key={p.id}>
-                        <td>{day(p.receivedAt, lang)}</td>
+                      <tr key={p.id} data-cy="cws-payment-row">
+                        <td>
+                          {day(p.receivedAt, lang)}
+                          {/* REQ-1215: a corrected payment says so */}
+                          {p.editedAt && (
+                            <small class="cws-edited" data-cy="pay-edited">
+                              {editedText(lang, p.editedAt)}
+                            </small>
+                          )}
+                        </td>
                         <td class="cws-doc">
                           <a href={`/i/${p.invoiceId}`}>{p.invoiceNumber}</a>
                           {p.reference && <small>{p.reference}</small>}
@@ -784,6 +802,23 @@ export default function CustomerWorkspace(
                         <td>{tFor(lang, `customerWs.method.${p.method}`)}</td>
                         <td class="num">
                           <b>{money(p.amountCents, lang)}</b>
+                        </td>
+                        <td class="num">
+                          <button
+                            type="button"
+                            class="cws-btn cws-btn--outline cws-btn--sm"
+                            data-cy="cws-payment-edit"
+                            aria-label={tFor(lang, "paymentEdit.editAria", {
+                              amount: money(p.amountCents, lang),
+                            })}
+                            onClick={() =>
+                              setModal({
+                                kind: "editPayment",
+                                paymentId: p.id,
+                              })}
+                          >
+                            {tFor(lang, "paymentEdit.edit")}
+                          </button>
                         </td>
                       </tr>
                     ))}
@@ -1016,6 +1051,45 @@ export default function CustomerWorkspace(
           </section>
         </Backdrop>
       )}
+      {modal?.kind === "editPayment" && (() => {
+        // REQ-1215: correct a payment — onto any of this customer's invoices
+        const p = ws.payments.find((x) => x.id === modal.paymentId);
+        if (!p) return null;
+        return (
+          <PaymentEditDialog
+            lang={lang}
+            payment={{
+              id: p.id,
+              invoiceId: p.invoiceId,
+              amount: p.amountCents,
+              method: p.method as PaymentMethod,
+              receivedAt: p.receivedAt,
+              ...(p.reference ? { reference: p.reference } : {}),
+              ...(p.processor ? { processor: p.processor } : {}),
+            }}
+            invoices={ws.invoices
+              .filter((i) => i.id === p.invoiceId || i.status !== "void")
+              .map((i) => ({
+                id: i.id,
+                label: `${i.number}${i.title ? ` · ${i.title}` : ""}`,
+                amountCents: i.amountCents,
+                paidCents: i.paidCents,
+              }))}
+            onClose={() => setModal(null)}
+            onDone={async (kind) => {
+              setModal(null);
+              await changed(
+                tFor(
+                  lang,
+                  kind === "deleted"
+                    ? "paymentEdit.deleted"
+                    : "paymentEdit.saved",
+                ),
+              );
+            }}
+          />
+        );
+      })()}
       {modal?.kind === "remind" && (
         <InvoiceSendDialog
           lang={lang}

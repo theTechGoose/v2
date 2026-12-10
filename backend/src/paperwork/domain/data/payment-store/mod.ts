@@ -87,23 +87,30 @@ export class PaymentStore {
   async update(
     id: string,
     userId: string,
-    patch: UpdatePaymentDto,
+    patch: UpdatePaymentDto & Pick<Payment, "editedAt" | "processor">,
   ): Promise<Payment> {
     const existing = await this.getOwned(id, userId);
     const definedPatch = Object.fromEntries(
       Object.entries(patch).filter(([_, v]) => v !== undefined),
     );
+    // REQ-1215: a payment may move to another invoice — its index moves too
+    const invoiceId = patch.invoiceId || existing.invoiceId;
     const updated: Payment = {
       ...existing,
       ...definedPatch,
       id: existing.id,
       userId: existing.userId,
-      invoiceId: existing.invoiceId,
+      invoiceId,
       createdAt: existing.createdAt,
       updatedAt: new Date().toISOString(),
     };
     const kv = await getKv();
-    await kv.set([PREFIX, id], updated);
+    const op = kv.atomic().set([PREFIX, id], updated);
+    if (invoiceId !== existing.invoiceId) {
+      op.delete([INDEX_BY_INVOICE, existing.invoiceId, id])
+        .set([INDEX_BY_INVOICE, invoiceId, id], id);
+    }
+    await op.commit();
     return updated;
   }
 

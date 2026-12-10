@@ -140,7 +140,8 @@ Deno.test("payment e2e: DELETE removes the payment and reopens the invoice", asy
     const after = await fetch(`http://localhost:${PORT}/invoices/${inv.id}`, {
       headers: { "x-session-id": sid },
     }).then((r) => r.json());
-    assertEquals(after.status, "pending");
+    // REQ-1215 AMENDMENT: nothing paid on it any more → back to "sent"
+    assertEquals(after.status, "sent");
   } finally {
     await server.stop();
     await resetKv();
