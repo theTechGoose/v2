@@ -231,3 +231,215 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* REQ-1216 — Sales by month: a highlighted month over the year's table. */
+.rs__lead {
+  margin: -6px 0 14px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--fg-muted);
+}
+.rs__hero {
+  background: linear-gradient(135deg, #f1fbef 0%, #e3f4de 100%);
+  border: 1px solid rgba(81, 152, 67, 0.22);
+  border-radius: var(--radius-lg);
+  padding: 16px 18px;
+  margin-bottom: 16px;
+}
+.rs__month {
+  font-family: var(--font-heading);
+  font-weight: 800;
+  font-size: 22px;
+  letter-spacing: -0.01em;
+  color: var(--brand-teal);
+  margin: 0 0 12px;
+}
+.rs__figs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.rs__fig {
+  min-width: 0;
+  background: #fff;
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  border: 1px solid rgba(26, 83, 92, 0.08);
+}
+.rs__fig-lbl {
+  font-family: var(--font-heading);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+  margin-bottom: 4px;
+}
+.rs__fig-val {
+  font-family: var(--font-heading);
+  font-weight: 800;
+  font-size: 30px;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--brand-teal);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.rs__fig--sold .rs__fig-val {
+  color: var(--brand-green);
+}
+.rs__fig-sub {
+  font-size: 12.5px;
+  color: var(--fg-muted);
+  margin-top: 4px;
+}
+.rs__note {
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--fg-muted);
+}
+.rs__bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.rs__bar-lbl {
+  font-family: var(--font-heading);
+  font-weight: 800;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+}
+.rs__scroll {
+  overflow-x: auto;
+}
+.rs__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  color: var(--brand-teal);
+}
+.rs__cap {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.rs__table th,
+.rs__table td {
+  padding: 8px 10px;
+  text-align: left;
+  border-bottom: 1px solid rgba(26, 83, 92, 0.07);
+  white-space: nowrap;
+}
+.rs__table thead th {
+  font-family: var(--font-heading);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+}
+.rs__table .rs__num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.rs__row {
+  cursor: pointer;
+  transition: background 150ms;
+}
+.rs__row:hover {
+  background: rgba(26, 83, 92, 0.04);
+}
+.rs__row--empty td {
+  color: var(--fg-muted);
+}
+.rs__row--on,
+.rs__row--on:hover {
+  background: rgba(81, 152, 67, 0.12);
+}
+.rs__row--on th,
+.rs__row--on td {
+  font-weight: 800;
+}
+.rs__pick {
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+}
+.rs__row--on .rs__pick {
+  font-weight: 800;
+}
+.rs__pick:focus-visible {
+  outline: 2px solid var(--brand-green);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.rs__mshort {
+  display: none;
+}
+.rs__table tfoot th,
+.rs__table tfoot td {
+  font-weight: 800;
+  border-top: 2px solid rgba(26, 83, 92, 0.18);
+  border-bottom: 0;
+}
+.rs__empty {
+  background: var(--brand-mint, #f7fff7);
+  border: 1.5px dashed rgba(26, 83, 92, 0.18);
+  border-radius: var(--radius-lg);
+  padding: 18px;
+  font-size: 13.5px;
+  color: var(--fg-muted);
+}
+.rs__empty-title {
+  font-family: var(--font-heading);
+  font-weight: 800;
+  font-size: 15px;
+  color: var(--brand-teal);
+  margin-bottom: 4px;
+}
+.rs__empty p {
+  margin: 0;
+}
+@media (max-width: 560px) {
+  .rs__figs {
+    grid-template-columns: 1fr;
+  }
+  .rs__fig-val {
+    font-size: 26px;
+  }
+  .rs__table {
+    font-size: 12.5px;
+  }
+  .rs__table th,
+  .rs__table td {
+    padding: 8px 5px;
+  }
+  .rs__table thead th {
+    font-size: 9.5px;
+    letter-spacing: 0.03em;
+  }
+  .rs__mfull {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .rs__mshort {
+    display: inline;
+  }
+}
