@@ -7,6 +7,8 @@
  *   GET /payments?invoiceId=<id>       → Payment[]
  *   GET /payments/:id                  → Payment
  *   POST /payments                     → Payment (REQ-018 contractor receipt)
+ *   PUT /payments/:id                  → Payment (REQ-1215 correct it)
+ *   DELETE /payments/:id               → { ok } (REQ-1215 remove a mistake)
  */
 import { api, type ApiOptions } from "../lib/api.ts";
 
@@ -35,6 +37,10 @@ export interface Payment {
   reversedAt?: string;
   reversedReason?: string;
   reversedFeeCents?: number;
+  /** REQ-1215: a processor's card payment — amount, method, invoice stay */
+  processor?: "stripe" | "square";
+  /** REQ-1215: when the owner last corrected it */
+  editedAt?: string;
 }
 
 export const paymentsClient = {
@@ -67,4 +73,21 @@ export const paymentsClient = {
   /** REQ-926: undo a chargeback (the stamp and the fee line come off). */
   undoChargeback: (id: string, opts: ApiOptions = {}) =>
     api.post<Payment>(`/payments/${id}/chargeback/undo`, {}, opts),
+  /** REQ-1215: correct a payment — amount, method, date, reference, and the
+   *  invoice (one of the same customer's). Both invoices are recomputed. */
+  update: (
+    id: string,
+    patch: {
+      amount?: number;
+      method?: PaymentMethod;
+      receivedAt?: string;
+      reference?: string;
+      invoiceId?: string;
+      override?: boolean;
+    },
+    opts: ApiOptions = {},
+  ) => api.put<Payment>(`/payments/${id}`, patch, opts),
+  /** REQ-1215: remove a payment recorded by mistake; its invoice reopens. */
+  remove: (id: string, opts: ApiOptions = {}) =>
+    api.delete<{ ok: boolean }>(`/payments/${id}`, opts),
 };

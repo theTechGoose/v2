@@ -43,6 +43,9 @@ export class CreatePaymentDto {
 }
 
 export class UpdatePaymentDto {
+  /** REQ-1215: move the payment to another invoice of the same customer. */
+  @IsOptional() @IsString()
+  invoiceId?: string;
   /** INTEGER CENTS. */
   @IsOptional() @IsNumber()
   amount?: number;
@@ -62,6 +65,11 @@ export interface Payment extends CreatePaymentDto {
   reversedReason?: string;
   /** the fee added to the invoice with it, INTEGER CENTS */
   reversedFeeCents?: number;
+  /** REQ-1215: the processor that moved this card payment (stamped by
+   *  RecordCardPayment) — its amount, method and invoice cannot be edited. */
+  processor?: "stripe" | "square";
+  /** REQ-1215: when the owner last corrected it (PUT /payments/:id). */
+  editedAt?: string;
   /** Owner. Populated server-side from the auth context — never accept from request body. */
   userId: string;
   createdAt: string;

@@ -1,7 +1,10 @@
 import { Injectable } from "#danet/core";
 import { InvoiceStore } from "@paperwork/domain/data/invoice-store/mod.ts";
 import { PaymentStore } from "@paperwork/domain/data/payment-store/mod.ts";
-import { balanceDue } from "@paperwork/domain/business/invoice-balance/mod.ts";
+import {
+  balanceDue,
+  openInvoiceStatus,
+} from "@paperwork/domain/business/invoice-balance/mod.ts"; // REQ-1215
 import { MarkInvoicePaid } from "@paperwork/domain/coordinators/mark-invoice-paid/mod.ts";
 import { invoiceBalance } from "#documents/versions.ts";
 import { paidMethodsOf } from "#documents/paid-how.ts"; // REQ-928
@@ -23,7 +26,9 @@ export interface InvoiceBalanceResult {
  * ComputeInvoiceBalance — single source of truth for an invoice's paid state.
  *
  * Sums all payments tied to the invoice and projects the lifecycle:
- *   - balance > 0 → status "pending", paidAt cleared
+ *   - balance > 0 → status "pending" while part-paid, paidAt cleared
+ *     (REQ-1215: nothing paid → back to "sent"; draft/scheduled/claimed/void
+ *     keep theirs — `openInvoiceStatus`)
  *   - balance ≤ 0 → status "paid", paidAt = latest payment receivedAt
  *
  * Trigger after every payment create/update/delete so the invoice DTO stays
@@ -37,7 +42,13 @@ export class ComputeInvoiceBalance {
     private markPaid: MarkInvoicePaid,
   ) {}
 
-  async run(invoiceId: string, userId: string): Promise<InvoiceBalanceResult> {
+  async run(
+    invoiceId: string,
+    userId: string,
+    /** REQ-1215: `notify: false` — a correction (PUT / DELETE /payments/:id)
+     *  messages nobody: no PAID invoice when the edit closes the balance. */
+    opts: { notify?: boolean } = {},
+  ): Promise<InvoiceBalanceResult> {
     const invoice = await this.invoices.getOwned(invoiceId, userId);
     const payments = await this.payments.listByInvoice(invoiceId, userId);
     const paidTotal = payments.reduce((sum, p) => sum + (p.amount ?? 0), 0);
@@ -45,7 +56,9 @@ export class ComputeInvoiceBalance {
     const balance = balanceDue(invoice, paidTotal);
     const { overpaidCents } = invoiceBalance(amount, paidTotal);
     const closed = balance <= 0 && amount > 0;
-    const desiredStatus = closed ? "paid" : "pending";
+    const desiredStatus = closed
+      ? "paid"
+      : openInvoiceStatus(invoice.status, paidTotal);
     const desiredPaidAt = closed ? latestReceivedAt(payments) : undefined;
     // REQ-928: how it was paid, recorded beside when
     const desiredMethods = closed ? paidMethodsOf(payments) : null;
@@ -69,7 +82,10 @@ export class ComputeInvoiceBalance {
     // REQ-020 (NW-29): the moment the balance closes, the customer gets the
     // invoice stamped PAID — once per flip, never on a re-run of an
     // already-paid invoice.
-    if (desiredStatus === "paid" && invoice.status !== "paid") {
+    if (
+      desiredStatus === "paid" && invoice.status !== "paid" &&
+      opts.notify !== false
+    ) {
       await this.markPaid.run(userId, invoiceId);
     }
 

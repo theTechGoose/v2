@@ -9,6 +9,7 @@ import { CustomerStore } from "@crm/domain/data/customer-store/mod.ts";
 import { InvoiceStore } from "@paperwork/domain/data/invoice-store/mod.ts";
 import { QuoteStore } from "@paperwork/domain/data/quote-store/mod.ts";
 import { PaymentStore } from "@paperwork/domain/data/payment-store/mod.ts";
+import { paymentProcessor } from "#documents/payment-edit.ts"; // REQ-1215
 import { WorkOrderStore } from "@paperwork/domain/data/work-order-store/mod.ts";
 import { FieldTaskStore, SubscriptionStore } from "@field/domain/data/field-stores/mod.ts";
 import { FieldViews } from "@field/domain/coordinators/field-views/mod.ts";
@@ -115,6 +116,9 @@ export class BuildCustomerWorkspace {
         method: p.method,
         receivedAt: p.receivedAt,
         ...(p.reference ? { reference: p.reference } : {}),
+        // REQ-1215: "Edited <date>", and a processor's payment stays as charged
+        ...(p.editedAt ? { editedAt: p.editedAt } : {}),
+        ...(paymentProcessor(p) ? { processor: paymentProcessor(p)! } : {}),
       }))
       .sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
 

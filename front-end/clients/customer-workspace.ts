@@ -62,6 +62,10 @@ export interface WorkspacePayment {
   method: string;
   receivedAt: string;
   reference?: string;
+  /** REQ-1215: when the owner last corrected it */
+  editedAt?: string;
+  /** REQ-1215: a processor's card payment — amount, method, invoice stay */
+  processor?: "stripe" | "square";
 }
 
 export interface WorkspaceService {

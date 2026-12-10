@@ -167,3 +167,7 @@
   .cws-table th:nth-child(2), .cws-table td:nth-child(2) { display: none; }
   .cws-rowact { flex-direction: column; align-items: stretch; }
 }
+
+/* REQ-1215: the payments table's Edit column and the "Edited <date>" mark */
+.cws-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.cws-edited { display: block; font-size: 11.5px; font-weight: 700; color: var(--cws-coffee); white-space: nowrap; }

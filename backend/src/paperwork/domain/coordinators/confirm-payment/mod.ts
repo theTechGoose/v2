@@ -79,7 +79,12 @@ export class ConfirmPayment {
     /** REQ-930: the reference the owner typed in the "Mark as paid" modal.
      *  When given it replaces the customer's claimed one (trimmed; empty =
      *  no reference). Omitted (voice, card) keeps the claim's. */
-    opts: { reference?: string } = {},
+    opts: {
+      reference?: string;
+      /** REQ-1215: a processor's card charge (RecordCardPayment) — stamped on
+       *  the payment so its amount, method and invoice stay as charged. */
+      processor?: "stripe" | "square";
+    } = {},
   ): Promise<{ ok: boolean; reason?: string; paymentId?: string }> {
     const invoice = await this.invoices.getOwned(invoiceId, userId);
     if (invoice.status === "paid") {
@@ -98,6 +103,7 @@ export class ConfirmPayment {
       method: mapMethod(intent.method),
       receivedAt: new Date().toISOString(),
       ...(intent.reference ? { reference: intent.reference } : {}),
+      ...(opts.processor ? { processor: opts.processor } : {}), // REQ-1215
     });
 
     // 2. REQ-202: one bill, one balance. The ledger decides whether this
