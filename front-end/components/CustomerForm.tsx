@@ -8,7 +8,9 @@
  * Fields: name, company / business name, phone, email, street, city, state,
  * zip, notes. The address parts are sent as parts; the backend composes the
  * one `address` string every other reader uses. Phone and email checks are
- * lenient (shared/customer-form).
+ * lenient (shared/customer-form). REQ-1220: under the phone and the email, an
+ * "Add a second phone" / "Add a second email" control reveals a second field
+ * (already open when the customer has one); the first stays the primary.
  *
  * Layout: inline styles only (a route <style> can die on hydration); the
  * paired rows use auto-fit grids so a 390px phone stacks them instead of
@@ -25,6 +27,7 @@ import CustomerLanguageSelect, {
 import { type Lang, tFor } from "../lib/i18n.ts";
 import {
   customerCreatePayload,
+  customerFormErrorKey,
   type CustomerFormErrors,
   customerFormFrom,
   type CustomerFormValues,
@@ -53,14 +56,16 @@ const SECTION =
 export function errorText(
   lang: Lang,
   errors: CustomerFormErrors,
-  f: "name" | "phone" | "email",
+  f: keyof CustomerFormErrors,
 ) {
   const e = errors[f];
   if (!e) return null;
-  if (f === "name") return tFor(lang, "customerForm.err.nameRequired");
-  if (f === "phone") return tFor(lang, "customerForm.err.phoneInvalid");
-  return tFor(lang, "customerForm.err.emailInvalid");
+  return tFor(lang, customerFormErrorKey(f, e)); // REQ-1220: one key rule
 }
+
+/** REQ-1220: the "Add a second phone / email" control — a quiet text button */
+const ADD2 =
+  "justify-self:start;align-self:start;padding:2px 0;border:0;background:transparent;color:var(--brand-teal,#1f6f78);font:inherit;font-size:13px;font-weight:700;cursor:pointer;text-align:left";
 
 /** REQ-599: a full suggested address ("1600 Congress Ave, Austin, TX 78701")
  *  splits into the form's parts; anything else is the street line as typed. */
@@ -107,6 +112,14 @@ export function CustomerFields(
   const asst = variant === "asst";
   const shows = (f: keyof CustomerFormValues) => !only || only.includes(f);
   const val = (e: Event) => (e.target as HTMLInputElement).value;
+  // REQ-1220: a second phone / email field is open when the customer has one,
+  // or once its "Add a second …" control is pressed (which focuses it)
+  const [open2, setOpen2] = useState(() => ({
+    phone2: !!(values.phone2 ?? "").trim(),
+    email2: !!(values.email2 ?? "").trim(),
+  }));
+  const [focus2, setFocus2] = useState<"phone2" | "email2" | null>(null);
+  const second = !asst && (shows("phone2") || shows("email2"));
 
   function field(
     f: keyof CustomerFormValues,
@@ -122,7 +135,10 @@ export function CustomerFields(
     } = {},
   ) {
     const label = tFor(lang, labelKey);
-    const value = f === "phone" ? formatPhoneLenient(values[f]) : values[f];
+    const raw = values[f] ?? "";
+    const value = f === "phone" || f === "phone2"
+      ? formatPhoneLenient(raw)
+      : raw;
     const input = (
       <input
         type={opts.type ?? "text"}
@@ -195,6 +211,56 @@ export function CustomerFields(
             autoComplete: "email",
             bad: errorText(lang, errors, "email"),
           })}
+        </div>
+      )}
+      {
+        /* REQ-1220: the second phone under the first, the second email under
+          the first — each behind its own "Add a second …" until it is used */
+      }
+      {second && (
+        <div style={PAIR} data-cy="cf-second-contact">
+          {shows("phone2") && (open2.phone2
+            ? field("phone2", "cf-phone2", "customerForm.phone2", {
+              type: "tel",
+              autoComplete: "tel",
+              bad: errorText(lang, errors, "phone2"),
+              focus: focus2 === "phone2",
+            })
+            : (
+              <button
+                type="button"
+                data-cy="cf-add-phone2"
+                style={ADD2}
+                disabled={disabled}
+                onClick={() => {
+                  setOpen2((o) => ({ ...o, phone2: true }));
+                  setFocus2("phone2");
+                }}
+              >
+                + {tFor(lang, "customerForm.addPhone2")}
+              </button>
+            ))}
+          {shows("email2") && (open2.email2
+            ? field("email2", "cf-email2", "customerForm.email2", {
+              type: "email",
+              autoComplete: "email",
+              bad: errorText(lang, errors, "email2"),
+              focus: focus2 === "email2",
+            })
+            : (
+              <button
+                type="button"
+                data-cy="cf-add-email2"
+                style={ADD2}
+                disabled={disabled}
+                onClick={() => {
+                  setOpen2((o) => ({ ...o, email2: true }));
+                  setFocus2("email2");
+                }}
+              >
+                + {tFor(lang, "customerForm.addEmail2")}
+              </button>
+            ))}
         </div>
       )}
       {!asst && shows("street") && (

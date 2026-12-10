@@ -143,6 +143,24 @@ export default function ClientSheet(
                   : <div style={VAL}>—</div>}
               </div>
             </div>
+            {/* REQ-1220: the second phone, when there is one */}
+            {c.phoneNumber2 && (
+              <div style={ROW}>
+                <span style={ICON}>
+                  <I d={ICN.phone} size={14} sw={2.2} />
+                </span>
+                <div style="min-width:0">
+                  <div style={LBL}>{tFor(lang, "customerForm.phone2")}</div>
+                  <a
+                    href={telHref(c.phoneNumber2)}
+                    data-cy="client-sheet-phone2"
+                    style={`${VAL};text-decoration:none`}
+                  >
+                    {formatPhoneDisplay(c.phoneNumber2)}
+                  </a>
+                </div>
+              </div>
+            )}
             <div style={ROW}>
               <span style={ICON}>
                 <I d={ICN.mail} size={14} sw={2.2} />
@@ -162,6 +180,24 @@ export default function ClientSheet(
                   : <div style={VAL}>—</div>}
               </div>
             </div>
+            {/* REQ-1220: the second email, when there is one */}
+            {c.email2 && (
+              <div style={ROW}>
+                <span style={ICON}>
+                  <I d={ICN.mail} size={14} sw={2.2} />
+                </span>
+                <div style="min-width:0">
+                  <div style={LBL}>{tFor(lang, "customerForm.email2")}</div>
+                  <a
+                    href={`mailto:${c.email2}`}
+                    data-cy="client-sheet-email2"
+                    style={`${VAL};text-decoration:none`}
+                  >
+                    {c.email2}
+                  </a>
+                </div>
+              </div>
+            )}
             <div style={ROW}>
               <span style={ICON}>
                 <I d={ICN.pin} size={14} sw={2.2} />

@@ -66,6 +66,9 @@ export interface CustomerCard {
   number?: string;
   email?: string;
   phoneNumber?: string;
+  /** REQ-1220: the second email and phone — shown and searched; sends go to the first */
+  email2?: string;
+  phoneNumber2?: string;
   address?: string;
   /** REQ-625: the address in parts; `address` is composed from them */
   street?: string;

@@ -806,17 +806,25 @@ export function matchPrefillCustomer<
     name: string;
     email?: string | null;
     phoneNumber?: string | null;
+    email2?: string | null;
+    phoneNumber2?: string | null;
   },
 >(customers: C[] | null | undefined, facts: QuoteFacts): C | null {
   const list = customers ?? [];
+  // REQ-1220: the second phone / email names the same customer
   const phone = last10(facts.customerPhone);
   if (phone.length === 10) {
-    const hit = list.find((c) => last10(c.phoneNumber) === phone);
+    const hit = list.find((c) =>
+      last10(c.phoneNumber) === phone || last10(c.phoneNumber2) === phone
+    );
     if (hit) return hit;
   }
   if (facts.customerEmail) {
     const e = facts.customerEmail.toLowerCase();
-    const hit = list.find((c) => (c.email ?? "").trim().toLowerCase() === e);
+    const hit = list.find((c) =>
+      (c.email ?? "").trim().toLowerCase() === e ||
+      (c.email2 ?? "").trim().toLowerCase() === e
+    );
     if (hit) return hit;
   }
   if (facts.customerName) {

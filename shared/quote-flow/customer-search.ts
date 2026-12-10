@@ -29,6 +29,9 @@ export interface SearchableCustomer {
   businessName?: string | null;
   email?: string | null;
   phoneNumber?: string | null;
+  /** REQ-1220: the second email and phone are searched like the first */
+  email2?: string | null;
+  phoneNumber2?: string | null;
   address?: string | null;
   notes?: string | null;
 }
@@ -58,16 +61,19 @@ export function textsMatchAllWords(
 
 /** a blank query matches all; otherwise every word of it in name, business, email,
  *  address or notes (accent- and case-blind, any order — REQ-519), or the phone by
- *  its digits (three or more) */
+ *  its digits (three or more). REQ-1220: the second email and second phone count
+ *  exactly like the first. */
 export function customerMatchesQuery(
   c: SearchableCustomer,
   q: string | undefined | null,
 ): boolean {
   const needle = foldSearch(q ?? "");
   if (!needle) return true;
-  const texts = [c.name, c.businessName, c.email, c.address, c.notes];
+  const texts = [c.name, c.businessName, c.email, c.email2, c.address, c.notes];
   if (textsMatchAllWords(texts, needle)) return true;
   const digits = needle.replace(/\D/g, "");
   return digits.length >= 3 &&
-    (c.phoneNumber ?? "").replace(/\D/g, "").includes(digits);
+    [c.phoneNumber, c.phoneNumber2].some((p) =>
+      (p ?? "").replace(/\D/g, "").includes(digits)
+    );
 }
