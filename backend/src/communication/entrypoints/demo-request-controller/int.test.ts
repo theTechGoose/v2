@@ -26,6 +26,12 @@ import type { CrmLeadCapture } from "@users/domain/coordinators/crm-lead-capture
 import type { RateLimiter } from "@core/data/rate-limit/mod.ts";
 import type { LeadDrafts } from "@communication/domain/coordinators/lead-drafts/mod.ts";
 import { upcomingDemoDays } from "#demo-booking/mod.ts";
+import type {
+  CapiLeadInput,
+  CapiResult,
+  MetaCapi,
+} from "@communication/domain/data/meta-capi/mod.ts";
+import { leadEvent } from "#meta-pixel/pixel.ts";
 
 class CapturingInbox {
   sent: SendEmailInput[] = [];
@@ -57,6 +63,16 @@ class SentDrafts {
   }
 }
 const noDrafts = () => new SentDrafts() as unknown as LeadDrafts;
+/** REQ-1211 — Meta's seat: records the conversion the controller reports */
+class CapturingCapi {
+  leads: CapiLeadInput[] = [];
+  answer: CapiResult = { ok: true, mode: "fake" };
+  lead(input: CapiLeadInput): Promise<CapiResult> {
+    this.leads.push(input);
+    return Promise.resolve(this.answer);
+  }
+}
+const noCapi = () => new CapturingCapi() as unknown as MetaCapi;
 const openGate = {
   take: () => Promise.resolve({ allowed: true, remaining: 4, resetMs: 0 }),
 } as unknown as RateLimiter;
@@ -90,6 +106,7 @@ function build(gate = openGate) {
     leads as unknown as CrmLeadCapture,
     gate,
     noDrafts(),
+    noCapi(),
   );
   return { inbox, phone, leads, controller };
 }
@@ -263,6 +280,7 @@ Deno.test("REQ-211 demo-request int — the page and the ad are in the team's em
     leads as unknown as CrmLeadCapture,
     openGate,
     noDrafts(),
+    noCapi(),
   );
   const res = await controller.submit(context().ctx, { mode: "call", phone: "(512) 555-0211", consent: true, lang: "es", page: "/landing5", ad: "sabado" }) as unknown as Reply;
   assertEquals(res.ok, true);
@@ -311,6 +329,7 @@ Deno.test("REQ-1172 demo-request int — a Monster Assist demo request is a book
       leads as unknown as CrmLeadCapture,
       openGate,
       noDrafts(),
+      noCapi(),
     );
     return { inbox, phone, leads, controller };
   };
@@ -386,6 +405,7 @@ Deno.test("REQ-1183 demo-request int — /landing4's demo request from a busines
       leads as unknown as CrmLeadCapture,
       openGate,
       noDrafts(),
+      noCapi(),
     );
     return { inbox, phone, leads, controller };
   };
@@ -434,6 +454,7 @@ Deno.test("REQ-1188 demo-request int — a sent request names the draft the page
     new CapturingLeads() as unknown as CrmLeadCapture,
     openGate,
     drafts as unknown as LeadDrafts,
+    noCapi(),
   );
   const assist = {
     mode: "assist",
@@ -462,3 +483,190 @@ Deno.test("REQ-1188 demo-request int — a sent request names the draft the page
   assertEquals(drafts.ids.length, 2);
 });
 
+
+// REQ-1210 — the launch task list of 2026-12-05: "Verify that UTM parameters are captured and
+// attributed correctly. Ensure events also fire correctly when visitors arrive without UTM
+// parameters." … "Confirm that campaign attribution is preserved throughout the process."
+Deno.test("REQ-1210 demo-request int — the campaign the visit was tagged with is in the team's email and goes with the lead into the CRM's source; a request with none is a lead like any other", async () => {
+  class OriginLeads {
+    calls: unknown[][] = [];
+    enqueue(...args: unknown[]): Promise<void> {
+      this.calls.push(args);
+      return Promise.resolve();
+    }
+  }
+  const inbox = new CapturingInbox();
+  const leads = new OriginLeads();
+  const controller = new DemoRequestController(
+    inbox as unknown as EmailService,
+    new CapturingPhone() as unknown as SmsService,
+    leads as unknown as CrmLeadCapture,
+    openGate,
+    noDrafts(),
+    noCapi(),
+  );
+  const assist = (extra: Record<string, unknown>) => ({
+    mode: "assist",
+    name: "Marta Ruiz",
+    business: "Ruiz Remodeling",
+    phone: "(512) 555-0121",
+    email: "marta@ruizremodeling.com",
+    day: "",
+    time: "",
+    lang: "es",
+    consent: true,
+    role: "owner",
+    trade: "remodeling",
+    timing: "week",
+    page: "/try-monster-assist",
+    ...extra,
+  });
+  const utm = {
+    utm_source: "facebook",
+    utm_medium: "paid_social",
+    utm_campaign: "assist_es_dec",
+    utm_content: "video_1",
+    fbclid: "IwAR0abc",
+  };
+  const res = await controller.submit(context().ctx, assist({ utm })) as unknown as Reply;
+  assertEquals(res.ok, true);
+  const html = inbox.sent[0].htmlBody ?? "";
+  assertMatch(html, /Page:<\/strong> \/try-monster-assist/);
+  assertMatch(
+    html,
+    /Campaign:<\/strong> utm_source=facebook, utm_medium=paid_social, utm_campaign=assist_es_dec, utm_content=video_1/,
+  );
+  assertEquals(leads.calls[0], ["+15125550121", { page: "/try-monster-assist", utm }]);
+
+  // markup in a tag's value never reaches the team's email as markup
+  await controller.submit(
+    context().ctx,
+    assist({ phone: "(512) 555-0122", utm: { utm_source: "<img src=x onerror=1>fb" } }),
+  );
+  assertEquals((inbox.sent[1].htmlBody ?? "").includes("<img"), false);
+  assertMatch(inbox.sent[1].htmlBody ?? "", /Campaign:<\/strong> utm_source=fb/);
+
+  // no UTM parameters: the lead is taken as before, its origin the page alone, the row a dash
+  const bare = await controller.submit(context().ctx, assist({ phone: "(512) 555-0123" })) as unknown as Reply;
+  assertEquals(bare.ok, true);
+  assertEquals(leads.calls[2], ["+15125550123", { page: "/try-monster-assist" }]);
+  assertMatch(inbox.sent[2].htmlBody ?? "", /Campaign:<\/strong> —/);
+});
+
+// REQ-1211 — "Send the agreed conversion events through both browser and server tracking.
+// Configure event deduplication so conversions are not counted twice. Send Lead events only after
+// successful form submission."
+Deno.test("REQ-1211 demo-request int — a request that was taken sends the server's copy of the Lead with the event id the browser's pixel fires, and answers that id; one that was refused or rate-limited sends none; Meta's refusal never fails the lead", async () => {
+  const headers: Record<string, string> = {
+    "user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)",
+    "x-pm-client-ip": "203.0.113.9",
+    cookie: "pm_lang=es; _fbp=fb.1.1796999999999.1234567890",
+    referer: "https://documonster.com/try-monster-assist?utm_source=facebook&fbclid=IwAR0abc",
+  };
+  const withReq = () => ({
+    json: (v: unknown) => v,
+    req: { header: (k: string) => headers[k.toLowerCase()] },
+  } as unknown as ExecutionContext);
+  const make = (gate = openGate) => {
+    const capi = new CapturingCapi();
+    const controller = new DemoRequestController(
+      new CapturingInbox() as unknown as EmailService,
+      new CapturingPhone() as unknown as SmsService,
+      new CapturingLeads() as unknown as CrmLeadCapture,
+      gate,
+      noDrafts(),
+      capi as unknown as MetaCapi,
+    );
+    return { capi, controller };
+  };
+  const assist = {
+    mode: "assist",
+    name: "Marta Ruiz",
+    business: "Ruiz Remodeling",
+    phone: "(512) 555-0131",
+    email: "marta@ruizremodeling.com",
+    day: "",
+    time: "",
+    lang: "es",
+    consent: true,
+    role: "owner",
+    trade: "remodeling",
+    timing: "week",
+    page: "/try-monster-assist",
+    utm: { utm_source: "facebook", utm_campaign: "assist_es_dec", fbclid: "IwAR0abc" },
+  };
+
+  {
+    const { capi, controller } = make();
+    const before = Date.now();
+    const res = await controller.submit(withReq(), assist) as unknown as Reply;
+    assertEquals(res.ok, true);
+    // the id the browser's own Lead is fired with (shared/meta-pixel leadEvent): one per phone
+    const id = leadEvent("+15125550131").eventId;
+    assertEquals(res.eventId, id);
+    assertEquals(res.capi, true);
+    assertEquals(capi.leads.length, 1);
+    const sent = capi.leads[0];
+    assertEquals(sent.eventId, id);
+    assertEquals(sent.phone, "+15125550131");
+    assertEquals(sent.email, "marta@ruizremodeling.com");
+    assertEquals(sent.name, "Marta Ruiz");
+    assertEquals(sent.userAgent, headers["user-agent"]);
+    assertEquals(sent.clientIp, "203.0.113.9");
+    assertEquals(sent.fbp, "fb.1.1796999999999.1234567890");
+    // no _fbc cookie yet: built from the link's fbclid
+    assertMatch(String(sent.fbc), /^fb\.1\.\d{13}\.IwAR0abc$/);
+    assertEquals(sent.sourceUrl, headers.referer);
+    assertEquals(sent.eventTimeMs >= before && sent.eventTimeMs <= Date.now(), true);
+    assertEquals(sent.custom, {
+      lead_mode: "assist",
+      page: "/try-monster-assist",
+      utm_source: "facebook",
+      utm_campaign: "assist_es_dec",
+    });
+  }
+  // a request with no headers to read (and no page): still one Lead, the page's URL the site's own
+  {
+    const { capi, controller } = make();
+    const res = await controller.submit(context().ctx, { ...assist, page: undefined, utm: undefined }) as unknown as Reply;
+    assertEquals(res.ok, true);
+    assertEquals(capi.leads.length, 1);
+    assertEquals(capi.leads[0].sourceUrl, "https://documonster.com/");
+    assertEquals(capi.leads[0].clientIp, undefined);
+    assertEquals(capi.leads[0].fbc, undefined);
+  }
+  // a referer of another site is not the page the form was on
+  {
+    const { capi, controller } = make();
+    const evil = { ...headers, referer: "https://evil.example/x" };
+    await controller.submit(
+      { json: (v: unknown) => v, req: { header: (k: string) => evil[k.toLowerCase() as keyof typeof evil] } } as unknown as ExecutionContext,
+      assist,
+    );
+    assertEquals(capi.leads[0].sourceUrl, "https://documonster.com/try-monster-assist");
+  }
+  // refused by a field: nothing is reported
+  {
+    const { capi, controller } = make();
+    const res = await controller.submit(withReq(), { ...assist, email: "nope" }) as unknown as Reply;
+    assertEquals(res.ok, false);
+    assertEquals(capi.leads.length, 0);
+  }
+  // rate-limited: nothing is reported
+  {
+    const { capi, controller } = make(closedGate);
+    const res = await controller.submit(withReq(), assist) as unknown as Reply;
+    assertEquals(res.reason, "too_many_attempts");
+    assertEquals(capi.leads.length, 0);
+  }
+  // Meta said no: the lead is still a lead, and the reply says the server's copy did not go
+  {
+    const { capi, controller } = make();
+    capi.answer = { ok: false, mode: "real", reason: "meta_400" };
+    const res = await controller.submit(withReq(), assist) as unknown as Reply;
+    assertEquals(res.ok, true);
+    assertEquals(res.lead, true);
+    assertEquals(res.capi, false);
+    assertEquals(res.eventId, leadEvent("+15125550131").eventId);
+  }
+});

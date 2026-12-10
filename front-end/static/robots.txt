@@ -1,6 +1,7 @@
 User-agent: *
 Allow: /$
 Allow: /landing
+Allow: /try-monster-assist
 Allow: /contact
 Allow: /about
 Allow: /our-clients

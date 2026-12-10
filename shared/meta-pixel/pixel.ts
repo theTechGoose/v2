@@ -45,15 +45,44 @@ export interface PixelEnv {
   DENO_DEPLOYMENT_ID?: string;
 }
 
-/** the real loader only on the real deploy with an id; the fake elsewhere; null = nothing loads */
+/**
+ * REQ-1211 — the DocuMonster / Nobel meeting of 2026-12-07: "The team identified inaccurate lead
+ * counts in the legacy pixel dataset, prompting a transition to a fresh configuration." Nobel made
+ * the new data set and invited Raphael to implement it (Meta's notice of 2026-12-09: Events
+ * Manager's implementation instructions for data set 1464713341904619). A pixel id is public — it
+ * is in every served page — so the production one lives here, as the Tag Manager container's does
+ * (REQ-183 AMENDMENT), and is what the real deploy runs on.
+ */
+export const PROD_PIXEL_ID = "1464713341904619";
+/** the legacy data set: an environment that still names it is not listened to */
+export const RETIRED_PIXEL_IDS: readonly string[] = ["2171074380473986"];
+
+/** a pixel id Meta would issue (digits only — it is interpolated into an inline script) that is not retired */
+function usablePixelId(raw: string | undefined): string {
+  const id = raw?.trim() ?? "";
+  return /^\d{10,20}$/.test(id) && !RETIRED_PIXEL_IDS.includes(id) ? id : "";
+}
+
+/**
+ * the real loader on the real deploy — META_PIXEL_ID when it names a usable id (a test data set,
+ * a second one), else the production data set (REQ-1211); the fake elsewhere
+ */
 export function pixelConfig(env: PixelEnv): PixelConfig | null {
   const realDeploy = Boolean(env.DENO_DEPLOY?.trim()) ||
     Boolean(env.DENO_DEPLOYMENT_ID?.trim());
-  const id = env.META_PIXEL_ID?.trim() ?? "";
   if (!realDeploy) {
     return { mode: "fake", id: FAKE_PIXEL_ID, loader: FAKE_PIXEL_LOADER };
   }
-  return id ? { mode: "real", id, loader: REAL_PIXEL_LOADER } : null;
+  return {
+    mode: "real",
+    id: usablePixelId(env.META_PIXEL_ID) || PROD_PIXEL_ID,
+    loader: REAL_PIXEL_LOADER,
+  };
+}
+
+/** the data set the server's Conversions API copy goes to: the one the page's pixel runs on (REQ-1211) */
+export function pixelDatasetId(env: PixelEnv): string {
+  return usablePixelId(env.META_PIXEL_ID) || PROD_PIXEL_ID;
 }
 
 const PIXEL_PAGES = new Set([

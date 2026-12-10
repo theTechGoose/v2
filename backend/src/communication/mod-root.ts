@@ -9,6 +9,7 @@ import { DemoRequestController } from "@communication/entrypoints/demo-request-c
 import { LeadDraftController } from "@communication/entrypoints/lead-draft-controller/mod.ts"; // REQ-1188
 import { LeadDraftStore } from "@communication/domain/data/lead-draft-store/mod.ts"; // REQ-1188
 import { LeadDrafts } from "@communication/domain/coordinators/lead-drafts/mod.ts"; // REQ-1188
+import { MetaCapi } from "@communication/domain/data/meta-capi/mod.ts"; // REQ-1211
 import { VoiceStreamController } from "@communication/entrypoints/voice-stream-controller/mod.ts";
 import { OutboxController } from "@communication/entrypoints/outbox-controller/mod.ts"; // REQ-784
 import { ConversationStore } from "@communication/domain/data/conversation-store/mod.ts";
@@ -60,6 +61,7 @@ import { RateLimiter } from "@core/data/rate-limit/mod.ts";
     RateLimiter,
     LeadDraftStore,
     LeadDrafts,
+    MetaCapi,
   ],
 })
 export class CommunicationModule {}

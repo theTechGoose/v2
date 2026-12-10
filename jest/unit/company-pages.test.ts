@@ -85,7 +85,8 @@ describe("REQ-1190 / REQ-1191 the two pages exist, public, built like /contact",
     expect(src).toMatch(/socialMetaTags\(\{/);
     expect(src).toMatch(/asset\("\/company\.css"\)/);
     expect(src).not.toMatch(/<style/);
-    expect(src).toMatch(/<SiteFooter lang=\{lang\} \/>/);
+    // REQ-1206: the footer carries on the landing page the visitor came from
+    expect(src).toMatch(/<SiteFooter lang=\{lang\} from=\{back\} \/>/);
   });
 
   test("REQ-1190 REQ-1191 one <h1>, real <h2> sections, links to the other page, /contact and the home page; no form, no island", () => {
@@ -93,8 +94,10 @@ describe("REQ-1190 / REQ-1191 the two pages exist, public, built like /contact",
     expect((src.match(/<h1\b/g) ?? []).length).toBe(1);
     expect(src).toMatch(/<h2\b/);
     expect(src).toMatch(/<section\b/);
-    expect(src).toMatch(/href="\/contact"/);
-    expect(src).toMatch(/href="\/"/);
+    // REQ-1206: /contact keeps naming the landing page the visitor came from; "start" is that
+    // page when there is one, else the home page
+    expect(src).toMatch(/href=\{withFrom\("\/contact", back\)\}/);
+    expect(src).toMatch(/href=\{back \? backHref\(back, lang\) : "\/"\}/);
     expect(src).toMatch(/other\.path/);
     expect(src).not.toMatch(/<form|<input|islands\//);
   });

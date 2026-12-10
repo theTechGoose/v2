@@ -3,6 +3,7 @@ import { type Lang, tAround, tFor } from "../lib/i18n.ts";
 import { LANDING_DICT } from "../lib/landing-dict.ts";
 import SiteFooter from "./SiteFooter.tsx";
 import DocTitle from "./DocTitle.tsx";
+import BackToLanding, { backHref, withFrom } from "./BackToLanding.tsx";
 import {
   CLIENT_TRADES,
   companyPage,
@@ -52,11 +53,13 @@ type T = (key: string, vars?: Record<string, string>) => string;
  * (an inline sheet can land inside an island boundary and be deleted on hydration).
  */
 export default function CompanyPage(
-  { id, lang, signedIn = false }: {
+  { id, lang, signedIn = false, back = null }: {
     id: CompanyPageId;
     lang: Lang;
     /** REQ-510: a signed-in visitor gets "Back to app" → /dashboard, not Log in */
     signedIn?: boolean;
+    /** REQ-1206: the landing page the visitor came from — a link back to it under the header */
+    back?: string | null;
   },
 ) {
   const page = companyPage(id);
@@ -111,7 +114,8 @@ export default function CompanyPage(
       {/* the website's header, as on "/" and the legal pages */}
       <div class="nav-wrap">
         <div class="container nav">
-          <a href="/" class="brand">
+          {/* REQ-1206: a visitor from a landing page goes back to it by the logo too */}
+          <a href={back ? backHref(back, lang) : "/"} class="brand">
             <img src="/logo-monster.png" alt="DocuMonster" />
             <span>
               {site.brand1}
@@ -122,7 +126,7 @@ export default function CompanyPage(
           </a>
           <div class="lang-toggle" role="group" aria-label="Language">
             <a
-              href={`${page.path}?lang=es`}
+              href={withFrom(`${page.path}?lang=es`, back)}
               data-company-lang="es"
               class={lang === "es" ? "on" : ""}
               aria-current={lang === "es" ? "true" : undefined}
@@ -132,7 +136,7 @@ export default function CompanyPage(
               <span class="lang-toggle__abbr" aria-hidden="true">ES</span>
             </a>
             <a
-              href={`${page.path}?lang=en`}
+              href={withFrom(`${page.path}?lang=en`, back)}
               data-company-lang="en"
               class={lang === "en" ? "on" : ""}
               aria-current={lang === "en" ? "true" : undefined}
@@ -155,6 +159,7 @@ export default function CompanyPage(
             )
             : <a href="/login" class="btn btn-outline">{site["nav.login"]}</a>}
         </div>
+        <BackToLanding back={back} lang={lang} />
       </div>
 
       <main class="company" data-company-page={page.id} lang={lang}>
@@ -162,23 +167,48 @@ export default function CompanyPage(
           <h1>{t("h1")}</h1>
           <p class="company__lead">{t("lead")}</p>
           {page.id === "about"
-            ? <AboutSections t={t} lang={lang} otherPath={other.path} />
-            : <ClientsSections t={t} lang={lang} otherPath={other.path} />}
+            ? (
+              <AboutSections
+                t={t}
+                lang={lang}
+                otherPath={withFrom(other.path, back)}
+                back={back}
+              />
+            )
+            : (
+              <ClientsSections
+                t={t}
+                lang={lang}
+                otherPath={withFrom(other.path, back)}
+                back={back}
+              />
+            )}
         </article>
       </main>
-      <SiteFooter lang={lang} />
+      <SiteFooter lang={lang} from={back} />
     </>
   );
 }
 
 /** the two ways forward every page ends with: start (the home page) and write to us (/contact) */
-function Ctas({ t }: { t: T }) {
+function Ctas(
+  { t, lang, back }: { t: T; lang: Lang; back: string | null },
+) {
   return (
     <div class="company__ctas">
-      <a href="/" class="btn btn-primary" data-company-cta="start">
+      {/* REQ-1206: "start" is the landing page the visitor came from, when there is one */}
+      <a
+        href={back ? backHref(back, lang) : "/"}
+        class="btn btn-primary"
+        data-company-cta="start"
+      >
         {t("s4.start")}
       </a>
-      <a href="/contact" class="btn btn-outline" data-company-cta="contact">
+      <a
+        href={withFrom("/contact", back)}
+        class="btn btn-outline"
+        data-company-cta="contact"
+      >
         {t("s4.write")}
       </a>
     </div>
@@ -187,7 +217,12 @@ function Ctas({ t }: { t: T }) {
 
 /** /about: what we do, who it is for, who answers, how to start */
 function AboutSections(
-  { t, lang, otherPath }: { t: T; lang: Lang; otherPath: string },
+  { t, lang, otherPath, back }: {
+    t: T;
+    lang: Lang;
+    otherPath: string;
+    back: string | null;
+  },
 ) {
   return (
     <>
@@ -244,7 +279,7 @@ function AboutSections(
           <dt>{t("s4.addressLbl")}</dt>
           <dd data-site-address>{BUSINESS_ADDRESS}</dd>
         </dl>
-        <Ctas t={t} />
+        <Ctas t={t} lang={lang} back={back} />
       </section>
     </>
   );
@@ -252,7 +287,12 @@ function AboutSections(
 
 /** /our-clients: who they are, the trades, what they have in common, the invitation */
 function ClientsSections(
-  { t, lang, otherPath }: { t: T; lang: Lang; otherPath: string },
+  { t, lang, otherPath, back }: {
+    t: T;
+    lang: Lang;
+    otherPath: string;
+    back: string | null;
+  },
 ) {
   // the phone number is a link inside the sentence: the words around its {phone} slot
   const [beforePhone, afterPhone] = tAround(
@@ -289,7 +329,7 @@ function ClientsSections(
           </a>
           {afterPhone}
         </p>
-        <Ctas t={t} />
+        <Ctas t={t} lang={lang} back={back} />
         <p>
           <a href={otherPath} class="company__link" data-company-other>
             {t("s4.about")} →

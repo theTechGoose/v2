@@ -12,6 +12,81 @@ export interface LeadOrigin {
   page: string;
   /** the ad id on the page's URL (`?ad=`), lowercased, when there was one */
   ad?: string;
+  /** REQ-1210 — the campaign the visit was tagged with (the UTM parameters, the click ids) */
+  utm?: Attribution;
+}
+
+/**
+ * REQ-1210 — the launch task list of 2026-12-05: "Verify that UTM parameters are captured and
+ * attributed correctly. Ensure events also fire correctly when visitors arrive without UTM
+ * parameters." … "Confirm that campaign attribution is preserved throughout the process." The
+ * campaign a visit was tagged with — the six UTM parameters of the final ad links and the ad
+ * platforms' click ids — read off the URL on arrival, kept for the visit, posted with every landing
+ * form beside the page and the ad, and carried into the team's email and the CRM's lead source.
+ * Read leniently like the rest of the origin: a value is trimmed, stripped of markup and control
+ * characters and cut to a length; what cannot be read is dropped, never a refused lead.
+ */
+export const UTM_KEYS = [
+  "utm_source",
+  "utm_medium",
+  "utm_campaign",
+  "utm_content",
+  "utm_term",
+  "utm_id",
+] as const;
+/** the ad platforms' own click ids: Meta's and Google's */
+export const CLICK_ID_KEYS = ["fbclid", "gclid"] as const;
+export type AttributionKey =
+  | (typeof UTM_KEYS)[number]
+  | (typeof CLICK_ID_KEYS)[number];
+export type Attribution = Partial<Record<AttributionKey, string>>;
+
+export const UTM_MAX = 100;
+/** a click id is long by nature (Meta's runs past 200 characters) */
+export const CLICK_ID_MAX = 500;
+
+function cleanValue(v: unknown, max: number): string {
+  if (typeof v !== "string") return "";
+  // deno-lint-ignore no-control-regex
+  return v.replace(/<[^>]*>/g, "").replace(/[\u0000-\u001f\u007f<>"'`]/g, "")
+    .trim().slice(0, max);
+}
+
+/** the campaign in a posted object (or one read off a URL): the known keys, cleaned; nothing when none holds a value */
+export function attributionOf(input: unknown): Attribution | undefined {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return undefined;
+  }
+  const b = input as Record<string, unknown>;
+  const out: Attribution = {};
+  for (const k of UTM_KEYS) {
+    const v = cleanValue(b[k], UTM_MAX);
+    if (v) out[k] = v;
+  }
+  for (const k of CLICK_ID_KEYS) {
+    const v = cleanValue(b[k], CLICK_ID_MAX);
+    if (v) out[k] = v;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/** the campaign on a URL's query: "?utm_source=facebook&utm_campaign=…" */
+export function attributionFromSearch(
+  search: string | null | undefined,
+): Attribution | undefined {
+  const q = new URLSearchParams(search ?? "");
+  const raw: Record<string, string> = {};
+  for (const k of [...UTM_KEYS, ...CLICK_ID_KEYS]) {
+    const v = q.get(k);
+    if (v !== null) raw[k] = v;
+  }
+  return attributionOf(raw);
+}
+
+/** "utm_source=facebook, utm_medium=paid_social, utm_campaign=…" — the UTM parameters only, or "" */
+export function attributionLabel(a: Attribution | undefined): string {
+  if (!a) return "";
+  return UTM_KEYS.filter((k) => a[k]).map((k) => `${k}=${a[k]}`).join(", ");
 }
 
 export const PAGE_MAX = 80;
@@ -27,7 +102,12 @@ export function leadOriginOf(input: unknown): LeadOrigin | undefined {
   const page = b.page.trim().split(/[?#]/)[0];
   if (!page || page.length > PAGE_MAX || !PAGE_RE.test(page)) return undefined;
   const ad = typeof b.ad === "string" ? b.ad.trim().toLowerCase() : "";
-  return ad && ad.length <= AD_MAX && AD_RE.test(ad) ? { page, ad } : { page };
+  const utm = attributionOf(b.utm); // REQ-1210
+  return {
+    page,
+    ...(ad && ad.length <= AD_MAX && AD_RE.test(ad) ? { ad } : {}),
+    ...(utm ? { utm } : {}),
+  };
 }
 
 /** "/landing5?ad=cumple", "/landing2", or "" for none */
@@ -37,24 +117,34 @@ export function leadOriginLabel(origin: LeadOrigin | undefined): string {
 }
 
 /** the CRM's lead source: the base ("paperworkmonster.com") and, when known, the page and the ad after a
- *  separator — "paperworkmonster.com · /landing5?ad=cumple" — never the base as a URL (REQ-086) */
+ *  separator — "paperworkmonster.com · /landing5?ad=cumple" — never the base as a URL (REQ-086);
+ *  REQ-1210 — and the campaign after another: "… · utm_source=facebook, utm_campaign=…" */
 export function leadSourceFor(
   base: string,
   origin: LeadOrigin | undefined,
 ): string {
   const label = leadOriginLabel(origin);
-  return label ? `${base} · ${label}` : base;
+  const campaign = attributionLabel(origin?.utm);
+  return [base, label, campaign].filter(Boolean).join(" · ");
 }
 
-/** the browser's side: the fields to post from where the page is; nothing on the server */
+/** the browser's side: the fields to post from where the page is; nothing on the server.
+ *  REQ-1210 — `kept` is the campaign the visit arrived with (front-end/lib/attribution.ts keeps it
+ *  for the visit); without one, what the URL says now. */
 export function leadOriginHere(
   location: { pathname: string; search: string } | undefined =
     typeof globalThis.location === "object" && globalThis.location
       ? globalThis.location
       : undefined,
-): { page: string; ad?: string } | Record<never, never> {
+  kept?: Attribution,
+): { page: string; ad?: string; utm?: Attribution } | Record<never, never> {
   if (!location || typeof location.pathname !== "string") return {};
   const ad = new URLSearchParams(location.search ?? "").get("ad")?.trim()
     .toLowerCase() ?? "";
-  return ad ? { page: location.pathname, ad } : { page: location.pathname };
+  const utm = attributionOf(kept) ?? attributionFromSearch(location.search);
+  return {
+    page: location.pathname,
+    ...(ad ? { ad } : {}),
+    ...(utm ? { utm } : {}),
+  };
 }

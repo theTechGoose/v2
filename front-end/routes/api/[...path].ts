@@ -21,14 +21,41 @@ const HOP_BY_HOP = new Set([
   "content-length",
 ]);
 
-async function forward(req: Request, path: string): Promise<Response> {
+/**
+ * REQ-1211 — the address of the browser on this connection, for the backend (it only ever sees
+ * this proxy's): the server-side copy of a conversion carries it to Meta, which matches the event
+ * to the ad click with it. Always this proxy's own reading — a header of that name sent by a
+ * browser is dropped, so it cannot be named from outside.
+ */
+export const CLIENT_IP_HEADER = "x-pm-client-ip";
+
+/** the connection's remote address, when the server knows one */
+export function remoteIp(info: unknown): string {
+  const addr = (info as { remoteAddr?: { hostname?: unknown } } | undefined)
+    ?.remoteAddr;
+  return typeof addr?.hostname === "string" ? addr.hostname : "";
+}
+
+/** the headers the backend gets: the browser's, less the hop-by-hop ones, plus the browser's address */
+export function forwardedHeaders(from: Headers, clientIp: string): Headers {
+  const headers = new Headers();
+  for (const [k, v] of from.entries()) {
+    const key = k.toLowerCase();
+    if (!HOP_BY_HOP.has(key) && key !== CLIENT_IP_HEADER) headers.set(k, v);
+  }
+  if (clientIp) headers.set(CLIENT_IP_HEADER, clientIp);
+  return headers;
+}
+
+async function forward(
+  req: Request,
+  path: string,
+  info?: unknown,
+): Promise<Response> {
   const url = new URL(req.url);
   const target = `${BACKEND_URL}/${path}${url.search}`;
 
-  const headers = new Headers();
-  for (const [k, v] of req.headers.entries()) {
-    if (!HOP_BY_HOP.has(k.toLowerCase())) headers.set(k, v);
-  }
+  const headers = forwardedHeaders(req.headers, remoteIp(info));
 
   const init: RequestInit = { method: req.method, headers };
   if (req.method !== "GET" && req.method !== "HEAD") {
@@ -65,9 +92,9 @@ async function forward(req: Request, path: string): Promise<Response> {
 }
 
 export const handler = define.handlers({
-  GET: (ctx) => forward(ctx.req, ctx.params.path),
-  POST: (ctx) => forward(ctx.req, ctx.params.path),
-  PUT: (ctx) => forward(ctx.req, ctx.params.path),
-  PATCH: (ctx) => forward(ctx.req, ctx.params.path),
-  DELETE: (ctx) => forward(ctx.req, ctx.params.path),
+  GET: (ctx) => forward(ctx.req, ctx.params.path, ctx.info),
+  POST: (ctx) => forward(ctx.req, ctx.params.path, ctx.info),
+  PUT: (ctx) => forward(ctx.req, ctx.params.path, ctx.info),
+  PATCH: (ctx) => forward(ctx.req, ctx.params.path, ctx.info),
+  DELETE: (ctx) => forward(ctx.req, ctx.params.path, ctx.info),
 });

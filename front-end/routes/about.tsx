@@ -9,6 +9,11 @@ export const handler = publicPageHandler;
 
 export default define.page<typeof handler>(function About(ctx) {
   return (
-    <CompanyPage id="about" lang={ctx.data.lang} signedIn={ctx.data.signedIn} />
+    <CompanyPage
+      id="about"
+      lang={ctx.data.lang}
+      signedIn={ctx.data.signedIn}
+      back={ctx.data.back}
+    />
   );
 });

@@ -568,8 +568,16 @@ export function Closing({ t }: L3Ctx) {
 
 /** FOOTER — the brand, the phone, the email, the address, the four policy links, the year
  *  (also /landing4's, REQ-1171: the one section the two pages still share) */
-export function Footer({ t }: Pick<L3Ctx, "t">) {
+export function Footer(
+  { t, from }: Pick<L3Ctx, "t"> & {
+    /** REQ-1206: the landing page this footer is on — its links say so (`?from=`), so the page
+     *  they open can offer a link back here */
+    from?: string;
+  },
+) {
   const year = new Date().getFullYear();
+  const to = (path: string) =>
+    from ? `${path}?from=${encodeURIComponent(from)}` : path;
   return (
     <footer class="l2-footer" data-cy="l3-footer">
       <div class="l2-footer__in">
@@ -589,14 +597,14 @@ export function Footer({ t }: Pick<L3Ctx, "t">) {
         <nav class="l2-footer__legal" aria-label={t("footerLegalAria")}>
           {/* REQ-1192 — the two company pages, from the one list */}
           {COMPANY_PAGES.map((l) => (
-            <a key={l.id} href={l.path} data-company-link={l.id}>
+            <a key={l.id} href={to(l.path)} data-company-link={l.id}>
               {t(`footer.${l.id}`)}
             </a>
           ))}
           {LEGAL_LINKS.map((l) => (
             <a
               key={l.id}
-              href={l.path}
+              href={to(l.path)}
               data-legal-link={l.id}
               data-terms-link={l.id === "terms" ? "" : undefined}
             >

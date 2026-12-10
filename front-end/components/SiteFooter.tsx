@@ -3,22 +3,27 @@ import { LEGAL_LINKS } from "../../shared/legal/terms.ts";
 import { COMPANY_PAGES } from "../../shared/site/company-pages.ts";
 import SiteFooterLive from "../islands/SiteFooterLive.tsx";
 import type { SiteFooterCopy } from "./SiteFooterView.tsx";
+import { withFrom } from "./BackToLanding.tsx";
 
 /** REQ-367 — the footer's words in `lang`: the grid's label and the four policy links, from the one list (REQ-509: and the document footer's "Powered by DocuMonster"). */
-export function siteFooterCopy(lang: Lang): SiteFooterCopy {
+export function siteFooterCopy(
+  lang: Lang,
+  from?: string | null,
+): SiteFooterCopy {
   return {
     policiesAria: tFor(lang, "siteFooter.policiesAria"),
     poweredBy: tFor(lang, "siteFooter.poweredBy"),
     links: LEGAL_LINKS.map((l) => ({
       id: l.id,
-      path: l.path,
+      // REQ-1206: a footer page opened from a landing page keeps naming it on its own footer's links
+      path: withFrom(l.path, from),
       label: tFor(lang, l.labelKey),
     })),
     // REQ-1192: /about and /our-clients — the full block only (not the app's, not the documents')
     companyAria: tFor(lang, "siteFooter.companyAria"),
     company: COMPANY_PAGES.map((p) => ({
       id: p.id,
-      path: p.path,
+      path: withFrom(p.path, from),
       label: tFor(lang, `siteFooter.${p.id}`),
     })),
   };
@@ -55,6 +60,7 @@ export default function SiteFooter(
     compact = false,
     document: forDocument = false,
     credited = false,
+    from = null,
   }: {
     lang?: Lang;
     compact?: boolean;
@@ -65,6 +71,8 @@ export default function SiteFooter(
      * "Powered by DocuMonster · …" (/q, /i), so the footer drops its credit
      */
     credited?: boolean;
+    /** REQ-1206: the landing page the visitor came from; the footer's links carry it on */
+    from?: string | null;
   },
 ) {
   return (
@@ -73,7 +81,7 @@ export default function SiteFooter(
       compact={compact}
       document={forDocument}
       credited={credited}
-      copy={{ en: siteFooterCopy("en"), es: siteFooterCopy("es") }}
+      copy={{ en: siteFooterCopy("en", from), es: siteFooterCopy("es", from) }}
     />
   );
 }

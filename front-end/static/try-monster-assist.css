@@ -1,0 +1,430 @@
+/* ============================================================
+   try-monster-assist.css — /try-monster-assist (REQ-1202..1208),
+   the Monster Assist campaign's page from December 2026. Loaded
+   after landing2.css (the tokens, buttons, cards, fields, plans,
+   footer, sticky bar) and landing4.css (the hero with the form,
+   the steps, the sample, the team); here only what the meeting
+   of 2026-12-07 asked of this page: a header that stays on view
+   (REQ-1205), wider components and stacked sections with less
+   air between them (REQ-1204), and the overview video's place
+   under the form (REQ-1208). Every rule is under `.tma`, so
+   /landing4 — which loads neither this file nor that class —
+   stays exactly as it was tested.
+   ============================================================ */
+
+/* the header's height: what an anchor and a focused field must clear */
+.tma {
+  --tma-nav-h: 74px;
+  --tma-wide: 1280px;
+}
+/* REQ-1205 — the page's own scroll stops under the header: a section a link names, and a field
+   the browser scrolls to when it takes the focus, are never behind it */
+html:has(.tma) {
+  --tma-nav-h: 74px;
+  scroll-padding-top: var(--tma-nav-h);
+  scroll-behavior: smooth;
+}
+@media (prefers-reduced-motion: reduce) {
+  html:has(.tma) {
+    scroll-behavior: auto;
+  }
+}
+/* landing4.css's air above an anchor, on top of the header's clearance */
+.tma [id] {
+  scroll-margin-top: 14px;
+}
+
+/* ---- REQ-1205: the header stays on view ---- */
+.tma .l2-nav {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  box-shadow: 0 2px 0 rgba(21, 32, 43, 0.08);
+}
+.tma .l2-nav__in {
+  max-width: var(--tma-wide);
+  flex-wrap: nowrap;
+  min-height: 71px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+.tma .tma-nav__links {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 auto 0 12px;
+}
+.tma .tma-nav__links a,
+.tma .tma-menu__panel a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-family: var(--l2-font-h);
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--l2-ink);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.tma .tma-nav__links a:hover,
+.tma .tma-menu__panel a:hover {
+  background: var(--l2-sand);
+  color: var(--l2-ink);
+}
+.tma .tma-nav__links a:focus-visible,
+.tma .tma-menu__panel a:focus-visible,
+.tma .tma-menu summary:focus-visible {
+  outline: 3px solid var(--l2-orange);
+  outline-offset: 2px;
+}
+.tma .tma-nav__actions {
+  flex-wrap: nowrap;
+  flex: none;
+}
+.tma .tma-nav__phone {
+  white-space: nowrap;
+}
+/* the menu is a phone's: a desktop has the links in the bar */
+.tma .tma-menu {
+  display: none;
+  position: relative;
+}
+.tma .tma-menu summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 2px solid var(--l2-ink);
+  border-radius: 12px;
+  background: #fff;
+  font-family: var(--l2-font-h);
+  font-weight: 800;
+  font-size: 14px;
+  cursor: pointer;
+  user-select: none;
+}
+.tma .tma-menu summary::-webkit-details-marker {
+  display: none;
+}
+.tma .tma-menu__bars {
+  width: 18px;
+  height: 2px;
+  background: var(--l2-ink);
+  box-shadow: 0 6px 0 var(--l2-ink), 0 -6px 0 var(--l2-ink);
+  flex: none;
+}
+.tma .tma-menu[open] summary {
+  background: var(--l2-ink);
+  color: #fff;
+}
+.tma .tma-menu[open] .tma-menu__bars {
+  background: #fff;
+  box-shadow: 0 6px 0 #fff, 0 -6px 0 #fff;
+}
+.tma .tma-menu__panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 10px);
+  min-width: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  background: #fff;
+  border: 3px solid var(--l2-ink);
+  border-radius: 16px;
+  box-shadow: 5px 5px 0 var(--l2-ink);
+}
+.tma .tma-menu__panel a {
+  min-height: 48px;
+  font-size: 16px;
+}
+
+/* ---- REQ-1204: wider components ---- */
+.tma .l4-hero,
+.tma .l4-steps,
+.tma .l4-team__in,
+.tma .l2-wrap,
+.tma .l2-footer__in,
+.tma .tma-video {
+  max-width: var(--tma-wide);
+}
+.tma .l4-hero {
+  padding: 28px 24px 36px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 48px;
+  row-gap: 14px;
+}
+.tma .l4-hero__sub,
+.tma .l4-hook {
+  max-width: 600px;
+}
+.tma .l4-lead {
+  padding: 26px 30px;
+}
+
+/* ---- REQ-1208: the overview video, under the form ---- */
+.tma .tma-video {
+  margin: 0 auto;
+  padding: 0 24px 36px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+.tma .tma-video__h {
+  font-size: 30px;
+  text-align: center;
+}
+.tma .tma-video__frame {
+  width: 100%;
+  max-width: 960px;
+  border: 3px solid var(--l2-ink);
+  border-radius: 20px;
+  box-shadow: 8px 8px 0 var(--l2-orange);
+  background: var(--l2-ink);
+  overflow: hidden;
+}
+.tma .tma-video__el {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: var(--l2-ink);
+}
+
+/* ---- REQ-1204: how it works, stacked — the three steps in a row, the sample under them, wide ---- */
+.tma .l4-steps {
+  padding: 4px 24px 40px;
+}
+.tma .l4-steps__h {
+  margin-bottom: 16px;
+}
+.tma .l4-steps__in {
+  grid-template-columns: 1fr;
+  gap: 22px;
+  align-items: stretch;
+}
+.tma .l4-steps__list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.tma .l4-step {
+  height: 100%;
+}
+/* the sample, wide: on the left the example's line, the message and — at the foot — the way to the
+   next one; on the right, the full height of the card, the document the message became */
+.tma .l4-sample {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) 34px minmax(0, 1.2fr);
+  grid-template-rows: auto auto auto auto 1fr;
+  grid-template-areas:
+    "steps steps steps"
+    "cap . docl"
+    "msgl . doc"
+    "msg arrow doc"
+    "foot . doc";
+  column-gap: 14px;
+  row-gap: 10px;
+  align-items: start;
+  padding: 24px 26px;
+}
+.tma .l4-sample > .l4-sample__steps {
+  grid-area: steps;
+  margin-bottom: 4px;
+}
+.tma .l4-sample > .l4-sample__stack {
+  grid-area: cap;
+}
+.tma .l4-sample > .l2-eyebrow {
+  grid-area: msgl;
+}
+.tma .l4-sample > .l2-eyebrow ~ .l2-eyebrow {
+  grid-area: docl;
+  align-self: end;
+}
+.tma .l4-sample > .l4-sample__box {
+  grid-area: msg;
+}
+.tma .l4-sample__msg {
+  font-size: 17px;
+}
+.tma .l4-sample > .l4-sample__arrow {
+  grid-area: arrow;
+  align-self: center;
+  transform: rotate(-90deg);
+}
+.tma .l4-sample > .l4-sample__doc {
+  grid-area: doc;
+}
+.tma .l4-sample > .l4-sample__foot {
+  grid-area: foot;
+  align-self: end;
+  flex-wrap: wrap;
+}
+.tma .tma-steps__cta {
+  margin-top: 26px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+.tma .tma-steps__note {
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--l2-forest);
+}
+
+/* ---- REQ-1204: less air between the sections ---- */
+.tma .l2-wrap.l2-plans {
+  padding: 36px 24px 44px;
+}
+.tma .l4-team__in {
+  padding: 44px 24px;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: 44px;
+}
+
+/* ---- a tablet: the bar's links stay; the phone number makes room ---- */
+@media (max-width: 1180px) {
+  .tma .tma-nav__phone {
+    display: none;
+  }
+}
+/* narrower than a laptop: the bar has no room for the sections' links beside the button — they
+   go into the menu (a tablet keeps the button in the bar; a phone has it in the bar at the bottom) */
+@media (max-width: 1023px) {
+  .tma .tma-nav__links {
+    display: none;
+  }
+  .tma .tma-menu {
+    display: block;
+  }
+}
+@media (min-width: 761px) and (max-width: 1023px) {
+  .tma .l4-hero {
+    column-gap: 28px;
+  }
+  .tma .l4-team__in {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 28px;
+  }
+}
+@media (max-width: 900px) {
+  /* the sample goes back to one column: the message, the arrow, the document */
+  .tma .l4-sample {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 22px;
+  }
+  .tma .l4-sample > .l4-sample__arrow {
+    transform: none;
+  }
+  .tma .l4-sample__msg {
+    font-size: 16px;
+  }
+}
+
+/* ---- a phone: the form front and centre, everything in one column ---- */
+@media (max-width: 760px) {
+  .tma,
+  html:has(.tma) {
+    --tma-nav-h: 68px;
+  }
+  .tma .l2-nav__in {
+    min-height: 65px;
+    padding: 8px 14px;
+    gap: 8px;
+  }
+  .tma .l2-brand {
+    gap: 8px;
+    min-width: 0;
+  }
+  .tma .l2-brand img {
+    width: 38px;
+    height: 38px;
+  }
+  .tma .l2-brand__name {
+    font-size: 21px;
+  }
+  .tma .tma-nav__actions {
+    gap: 8px;
+  }
+  .tma .l4-hero {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px 16px 28px;
+    row-gap: 10px;
+  }
+  .tma .l4-lead {
+    padding: 14px 16px 16px;
+  }
+  .tma .tma-video {
+    padding: 0 16px 28px;
+    gap: 12px;
+  }
+  .tma .tma-video__h {
+    font-size: 24px;
+  }
+  .tma .tma-video__frame {
+    border-radius: 16px;
+    box-shadow: 5px 5px 0 var(--l2-orange);
+  }
+  .tma .l4-steps {
+    padding: 4px 16px 32px;
+  }
+  .tma .l4-steps__in {
+    gap: 18px;
+  }
+  .tma .l4-steps__list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .tma .l4-step {
+    padding: 14px;
+  }
+  .tma .l4-sample {
+    padding: 16px;
+  }
+  .tma .tma-steps__cta {
+    margin-top: 20px;
+  }
+  .tma .tma-steps__cta .l2-btn {
+    width: 100%;
+  }
+  .tma .l2-wrap.l2-plans {
+    padding: 28px 16px 36px;
+  }
+  .tma .l4-team__in {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 32px 16px;
+    gap: 22px;
+  }
+  /* the bar's first button is the longer one */
+  .tma .l2-stickybar {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  }
+}
+/* a narrow phone: the word beside the menu's bars makes room for the logo */
+@media (max-width: 400px) {
+  .tma .tma-menu__word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .tma .l2-brand__name {
+    font-size: 19px;
+  }
+  .tma .l2-brand img {
+    width: 34px;
+    height: 34px;
+  }
+}

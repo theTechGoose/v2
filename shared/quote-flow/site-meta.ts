@@ -48,6 +48,8 @@ export interface SocialMetaInput {
   title: string;
   description: string;
   lang: "en" | "es";
+  /** REQ-1207 — the share image's own description, when the page has one (else the brand) */
+  imageAlt?: string;
 }
 
 export interface MetaTag {
@@ -64,6 +66,7 @@ export interface MetaTag {
 export function socialMetaTags(input: SocialMetaInput): MetaTag[] {
   const url = absoluteUrl(input.path);
   const image = absoluteUrl(OG_IMAGE.path);
+  const imageAlt = input.imageAlt?.trim() || OG_IMAGE.alt;
   return [
     { kind: "property", key: "og:type", content: "website" },
     { kind: "property", key: "og:site_name", content: SITE_NAME },
@@ -81,7 +84,7 @@ export function socialMetaTags(input: SocialMetaInput): MetaTag[] {
       key: "og:image:height",
       content: String(OG_IMAGE.height),
     },
-    { kind: "property", key: "og:image:alt", content: OG_IMAGE.alt },
+    { kind: "property", key: "og:image:alt", content: imageAlt },
     { kind: "property", key: "og:locale", content: ogLocale(input.lang) },
     {
       kind: "property",
@@ -92,7 +95,7 @@ export function socialMetaTags(input: SocialMetaInput): MetaTag[] {
     { kind: "name", key: "twitter:title", content: input.title },
     { kind: "name", key: "twitter:description", content: input.description },
     { kind: "name", key: "twitter:image", content: image },
-    { kind: "name", key: "twitter:image:alt", content: OG_IMAGE.alt },
+    { kind: "name", key: "twitter:image:alt", content: imageAlt },
   ];
 }
 
@@ -133,6 +136,60 @@ export function organizationJsonLd(): Record<string, unknown> {
         email: SUPPORT_EMAIL,
         areaServed: "US",
         availableLanguage: ["es", "en"],
+      },
+    ],
+  };
+}
+
+/**
+ * REQ-1207 — Nobel's metadata structure ("meta data example.docx", 2026-12-07) ends with
+ * "Structured data (JSON-LD) for rich search results". His example is an Article; a campaign's
+ * landing page is not one, so it is said as what it is: a WebPage, in its language, about a
+ * Service the business provides to businesses in the United States, in Spanish and English. The
+ * name and the description are the page's own title and description; the provider is the
+ * Organization "/" and /about already publish (REQ-1194). No price, no rating, no count: the page's
+ * offer is words on the page, and nothing here says more than the page does.
+ */
+export function campaignPageJsonLd(input: {
+  path: string;
+  lang: "en" | "es";
+  title: string;
+  description: string;
+  /** the service's own name, e.g. "Monster Assist" */
+  service: string;
+}): Record<string, unknown> {
+  const url = absoluteUrl(input.path);
+  const org = organizationJsonLd();
+  const { "@context": _ctx, ...provider } = org;
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebPage",
+        "@id": `${url}#webpage`,
+        url,
+        name: input.title,
+        description: input.description,
+        inLanguage: input.lang === "es" ? "es-US" : "en-US",
+        isPartOf: {
+          "@type": "WebSite",
+          name: SITE_NAME,
+          url: `${SITE_ORIGIN}/`,
+        },
+        primaryImageOfPage: absoluteUrl(OG_IMAGE.path),
+        about: { "@id": `${url}#service` },
+      },
+      {
+        "@type": "Service",
+        "@id": `${url}#service`,
+        name: input.service,
+        serviceType:
+          "Quote, contract and invoice preparation for trade and contracting businesses",
+        description: input.description,
+        url,
+        areaServed: { "@type": "Country", name: "US" },
+        availableLanguage: ["es", "en"],
+        provider: { ...provider, "@id": `${SITE_ORIGIN}/#organization` },
       },
     ],
   };

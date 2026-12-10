@@ -87,8 +87,14 @@ Deno.test("REQ-211 lead-origin — the label and the CRM's lead source name the 
 });
 
 Deno.test("REQ-211 lead-origin — the browser's side: the page is the pathname, the ad the ?ad= of the location", () => {
+  // REQ-1210 (REQ-211 AMENDMENT) — Meta's click id is part of the campaign the visit was tagged
+  // with, so it rides along now; a parameter that is no tag at all is still ignored
   assertEquals(
     leadOriginHere({ pathname: "/landing5", search: "?ad=Sabado&fbclid=x" }),
+    { page: "/landing5", ad: "sabado", utm: { fbclid: "x" } },
+  );
+  assertEquals(
+    leadOriginHere({ pathname: "/landing5", search: "?ad=Sabado&ref=x" }),
     { page: "/landing5", ad: "sabado" },
   );
   assertEquals(leadOriginHere({ pathname: "/landing2", search: "" }), {
