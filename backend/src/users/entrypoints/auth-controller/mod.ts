@@ -38,7 +38,7 @@ import {
 } from "@users/dto/auth.ts";
 import { readSessionId } from "@users/domain/coordinators/require-user/mod.ts";
 import { SessionStore } from "@users/domain/data/session-store/mod.ts"; // REQ-1226
-import { onRealDeploy } from "@core/business/real-deploy/mod.ts"; // REQ-1226
+import { type EnvReader, onRealDeploy } from "@core/business/real-deploy/mod.ts"; // REQ-1226
 import {
   buildSessionCookie,
   clearSessionCookie,
@@ -62,6 +62,14 @@ function closedResponse(err: AccountClosedError) {
 
 @Controller("auth")
 export class AuthController {
+  /**
+   * REQ-1226 — where the dev-only idle route reads the real-deploy switch (REQ-318). A test
+   * puts its own reader here instead of setting the PROCESS env: the int lane runs its files
+   * in parallel in one process, and a `DENO_DEPLOY=1` set there is seen by every other file's
+   * server while it lasts (it turned REQ-803's Square return address into the production one).
+   */
+  realDeployEnv: EnvReader = Deno.env;
+
   constructor(
     private sendOtp: SendOtp,
     private verifyOtp: VerifyOtp,
@@ -375,7 +383,7 @@ export class AuthController {
   async devIdleAge(@Context() ctx: ExecutionContext, @Body() body: unknown) {
     const sessionId = readSessionId(ctx);
     const minutes = Number((body as { minutes?: unknown } | null)?.minutes);
-    if (onRealDeploy() || !sessionId) {
+    if (onRealDeploy(this.realDeployEnv) || !sessionId) {
       return jsonResponse({ ok: false, error: "not_found" }, 404);
     }
     if (!Number.isFinite(minutes) || minutes < 0) {

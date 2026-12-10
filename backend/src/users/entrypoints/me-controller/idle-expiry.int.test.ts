@@ -17,6 +17,7 @@ import { OtpStore } from "@users/domain/data/otp-store/mod.ts";
 import { type SendSmsInput, SmsService } from "@users/domain/data/sms/mod.ts";
 import { UserStore } from "@users/domain/data/user-store/mod.ts";
 import { SessionStore } from "@users/domain/data/session-store/mod.ts";
+import { AuthController } from "@users/entrypoints/auth-controller/mod.ts";
 
 @Module({ imports: [UsersModule, CommunicationModule] })
 class TestApp {}
@@ -26,11 +27,10 @@ const J = { "content-type": "application/json" };
 type Res = { status: number; body: any };
 type Call = (method: string, path: string, body?: unknown, headers?: HeadersInit) => Promise<Res>;
 
-async function withServer(fn: (call: Call) => Promise<void>) {
+async function withServer(fn: (call: Call, app: DanetApplication) => Promise<void>) {
+  // nothing of the PROCESS env is switched here beyond the lane's own in-memory KV: the files
+  // of this lane run in parallel in one process, so an env change is every other file's too
   Deno.env.set("KV_PATH", ":memory:");
-  Deno.env.delete("TWILIO_ACCOUNT_SID");
-  Deno.env.delete("DENO_DEPLOY");
-  Deno.env.delete("DENO_DEPLOYMENT_ID");
   await resetKv();
   const app = new DanetApplication();
   await app.init(TestApp);
@@ -50,7 +50,7 @@ async function withServer(fn: (call: Call) => Promise<void>) {
     return { status: r.status, body: parsed };
   };
   try {
-    await fn(call);
+    await fn(call, app);
   } finally {
     await app.close();
     await resetKv();
@@ -146,7 +146,7 @@ Deno.test("REQ-1226 an account rule that is not 0/15/30/60/120/240 is a 400; not
 });
 
 Deno.test("REQ-1226 a request racing a sign-out never brings the session back, and the test seam does not exist on a real deploy", async () => {
-  await withServer(async (call) => {
+  await withServer(async (call, app) => {
     const store = new SessionStore();
     const s = await store.create("someone");
     await store.delete(s.id);
@@ -154,12 +154,17 @@ Deno.test("REQ-1226 a request racing a sign-out never brings the session back, a
     assertEquals(await store.get(s.id), null);
 
     const owner = await signIn(call, "+15125554240");
-    Deno.env.set("DENO_DEPLOY", "1");
+    // "on a real deploy" through the controller's own reader — never the process env
+    const auth = app.get(AuthController);
+    const before = auth.realDeployEnv;
+    auth.realDeployEnv = { get: (k: string) => (k === "DENO_DEPLOY" ? "1" : undefined) };
     try {
       const r = await call("POST", "/auth/dev/idle-age", { minutes: 31 }, owner.H);
       assertEquals(r.status, 404, JSON.stringify(r.body));
     } finally {
-      Deno.env.delete("DENO_DEPLOY");
+      auth.realDeployEnv = before;
     }
+    // and off it the same call is taken
+    assertEquals((await call("POST", "/auth/dev/idle-age", { minutes: 31 }, owner.H)).status, 200);
   });
 });

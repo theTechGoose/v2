@@ -48,7 +48,6 @@ interface Ctx {
 
 async function withServer(fn: (c: Ctx) => Promise<void>) {
   Deno.env.set("KV_PATH", ":memory:");
-  Deno.env.delete("DENO_DEPLOYMENT_ID");
   // APP_URL is left alone: `deno test --parallel` shares process env with the worker-welcome tests
   await resetKv();
   const app = new DanetApplication();

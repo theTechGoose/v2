@@ -44,8 +44,6 @@ async function call(method: string, path: string, body?: unknown, headers: Heade
 
 async function withServer(fn: (sid: string, userId: string) => Promise<void>) {
   Deno.env.set("KV_PATH", ":memory:");
-  Deno.env.delete("DENO_DEPLOY");
-  Deno.env.delete("DENO_DEPLOYMENT_ID");
   await resetKv();
   fakeStripeWorld().reset();
   texts.length = 0;

@@ -72,8 +72,6 @@ async function login(phone: string): Promise<string> {
 
 async function withServer(fn: (sid: string) => Promise<void>) {
   Deno.env.set("KV_PATH", ":memory:");
-  Deno.env.delete("DENO_DEPLOY");
-  Deno.env.delete("DENO_DEPLOYMENT_ID");
   await resetKv();
   fakeStripeWorld().reset();
   emails.length = 0;
