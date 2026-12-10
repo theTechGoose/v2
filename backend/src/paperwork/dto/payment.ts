@@ -68,6 +68,13 @@ export interface Payment extends CreatePaymentDto {
   /** REQ-1215: the processor that moved this card payment (stamped by
    *  RecordCardPayment) — its amount, method and invoice cannot be edited. */
   processor?: "stripe" | "square";
+  /** REQ-1228: the card fee the customer paid ON TOP of `amount` (a credit
+   *  card on the business's own Stripe), INTEGER CENTS. Never invoice money:
+   *  `amount` alone counts toward the invoice, statements and Collected; the
+   *  card was charged `amount + surchargeCents`. Set by RecordCardPayment only. */
+  surchargeCents?: number;
+  /** REQ-1228: the percent it was charged at, in tenths (30 = 3%). */
+  surchargePercentTenths?: number;
   /** REQ-1215: when the owner last corrected it (PUT /payments/:id). */
   editedAt?: string;
   /** Owner. Populated server-side from the auth context — never accept from request body. */

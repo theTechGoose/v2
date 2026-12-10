@@ -27,6 +27,7 @@ export function fakeStripeAllowed(env: EnvReader = Deno.env): boolean {
 }
 import { stripeKeyInfo } from "#payments/stripe-keys.ts";
 import { brandOf, luhnValid, numberLengthFor } from "#payments/card-entry.ts";
+import { type CardFunding, cardFundingOf } from "#payments/card-fee.ts"; // REQ-1228
 
 export const STRIPE_API = "https://api.stripe.com";
 
@@ -53,6 +54,8 @@ export interface StripePaymentMethod {
   expMonth: number;
   expYear: number;
   name?: string;
+  /** REQ-1228 — Stripe's `card.funding`: credit | debit | prepaid | unknown */
+  funding: CardFunding;
 }
 export interface IntentInput {
   amountCents: number;
@@ -84,6 +87,15 @@ interface FakeMethod extends StripePaymentMethod {
   account: string;
   number: string;
 }
+
+/** REQ-1228 — how the fake's cards are funded: Stripe's own test numbers for debit and prepaid
+ *  (so a real test key behaves the same), one fake-only number for "unknown", credit otherwise. */
+const FAKE_FUNDING: Record<string, CardFunding> = {
+  "4000056655665556": "debit", // Stripe: Visa (debit)
+  "5200828282828210": "debit", // Stripe: Mastercard (debit)
+  "5105105105105100": "prepaid", // Stripe: Mastercard (prepaid)
+  "4000000000000077": "unknown", // the fake only
+};
 
 class FakeStripeWorld {
   paymentMethods = new Map<string, FakeMethod>();
@@ -167,12 +179,28 @@ class FakeStripeWorld {
       last4: number.slice(-4),
       expMonth,
       expYear,
+      funding: FAKE_FUNDING[number] ?? "credit", // REQ-1228
       ...(form.get("billing_details[name]")
         ? { name: form.get("billing_details[name]")! }
         : {}),
     };
     this.paymentMethods.set(pm.id, pm);
     return pm;
+  }
+
+  /** REQ-1228 — a payment method read back on the business's secret key (its own account only) */
+  retrievePaymentMethod(secretKey: string, id: string): StripePaymentMethod {
+    const account = this.account(secretKey).id;
+    const pm = this.paymentMethods.get(id);
+    if (!pm || pm.account !== account) {
+      throw new StripeError(
+        404,
+        "resource_missing",
+        `No such PaymentMethod: '${id}'`,
+      );
+    }
+    const { account: _a, number: _n, ...out } = pm;
+    return out;
   }
 
   createPaymentIntent(secretKey: string, input: IntentInput): StripeIntent {
@@ -281,6 +309,28 @@ async function stripeFetch(
   return json;
 }
 
+/** REQ-1228 — Stripe's PaymentMethod JSON → what the charge path needs (funding included) */
+export function paymentMethodFrom(
+  j: Record<string, unknown>,
+): StripePaymentMethod {
+  const card = (j.card && typeof j.card === "object" ? j.card : {}) as Record<
+    string,
+    unknown
+  >;
+  const billing = (j.billing_details ?? {}) as Record<string, unknown>;
+  return {
+    id: String(j.id),
+    brand: typeof card.brand === "string" ? card.brand : "",
+    last4: typeof card.last4 === "string" ? card.last4 : "",
+    expMonth: Number(card.exp_month ?? 0),
+    expYear: Number(card.exp_year ?? 0),
+    ...(typeof billing.name === "string" && billing.name
+      ? { name: billing.name }
+      : {}),
+    funding: cardFundingOf(card.funding),
+  };
+}
+
 function toIntent(j: Record<string, unknown>): StripeIntent {
   const pm =
     (j.payment_method && typeof j.payment_method === "object"
@@ -347,6 +397,23 @@ export class StripeGateway {
       );
     }
     return await WORLD.createPaymentMethod(publishableKey, form);
+  }
+
+  /** REQ-1228 — the card the customer entered, read on the business's secret key: how it is
+   *  funded decides whether the card fee applies. Never the number — Stripe never returns it. */
+  async retrievePaymentMethod(
+    secretKey: string,
+    id: string,
+  ): Promise<StripePaymentMethod> {
+    this.guard(secretKey);
+    if (this.isFake(secretKey)) {
+      return WORLD.retrievePaymentMethod(secretKey, id);
+    }
+    const j = await stripeFetch(
+      `/v1/payment_methods/${encodeURIComponent(id)}`,
+      secretKey,
+    );
+    return paymentMethodFrom(j);
   }
 
   async createPaymentIntent(

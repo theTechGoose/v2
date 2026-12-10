@@ -48,6 +48,7 @@ import {
   ShimmerStyle,
 } from "../components/Skeletons.tsx";
 import { fmtMoney, fmtMoneyExact } from "../lib/format.ts";
+import { percentLabel } from "../../shared/payments/card-fee.ts"; // REQ-1228
 import { type Lang, langSignal, tFor } from "../lib/i18n.ts";
 import PaymentReceivedForm from "../components/PaymentReceivedForm.tsx";
 import PaymentsKpis from "../components/PaymentsKpis.tsx";
@@ -995,6 +996,8 @@ function PaymentCard(
           {fmtMoney(p.amount)}
         </div>
         <p class="qcard__story">{p.note}</p>
+        {/* REQ-1228: the card fee the customer paid on top — its own line, never the amount */}
+        <CardFeeLine lang={lang} p={p} />
         {/* REQ-1215: a corrected payment says so */}
         {p.editedAt && (
           <p class="pcard__edited" data-cy="pay-edited">
@@ -1284,6 +1287,31 @@ function ClaimCard(
   );
 }
 
+/* ---------------- REQ-1228: a card fee, its own line ---------------- */
+
+/** "+ $1.95 card fee (3%) · $66.95 charged" — the fee the customer paid on top of
+ *  the invoice money; the amount shown above stays the invoice's. */
+function CardFeeLine(
+  { lang, p, inline }: { lang: Lang; p: Payment; inline?: boolean },
+) {
+  const fee = p.surchargeCents ?? 0;
+  if (!(fee > 0)) return null;
+  const text = tFor(lang, "paymentsPage.cardFee", {
+    fee: fmtMoneyExact(fee),
+    percent: percentLabel(p.surchargePercentTenths ?? 0),
+    total: fmtMoneyExact(p.amount + fee),
+  });
+  return inline ? <span data-cy="pay-card-fee">{text}</span> : (
+    <p
+      class="pcard__fee"
+      data-cy="pay-card-fee"
+      style="margin:4px 0 0;font-size:12.5px;font-weight:700;color:#3b4a4e;overflow-wrap:anywhere"
+    >
+      {text}
+    </p>
+  );
+}
+
 /* ---------------- Landed row (compact tail of month) ---------------- */
 
 function LandedRow(
@@ -1305,6 +1333,15 @@ function LandedRow(
         <div class="qdone__title">{p.client}</div>
         <div class="qdone__sub">
           {paidMethodLabel(lang, p.method)} · {p.whenLabel} · {p.invoiceRef}
+          {/* REQ-1228 */}
+          {p.surchargeCents
+            ? (
+              <span>
+                {" · "}
+                <CardFeeLine lang={lang} p={p} inline />
+              </span>
+            )
+            : null}
           {/* REQ-1215 */}
           {p.editedAt && (
             <span data-cy="pay-edited">

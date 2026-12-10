@@ -20,10 +20,23 @@ export type StripeStatus =
     merchant: StripeMerchant;
   };
 
+/** REQ-1228 — the card fee added to credit-card payments (0.1%–3% in tenths) */
+export interface CardFeeView {
+  enabled: boolean;
+  percentTenths: number;
+  percent: number;
+}
+
 export const stripeClient = {
   status: (opts: ApiOptions = {}) => api.get<StripeStatus>("/me/stripe", opts),
   connect: (publishableKey: string, secretKey: string, opts: ApiOptions = {}) =>
     api.put<StripeStatus>("/me/stripe", { publishableKey, secretKey }, opts),
   disconnect: (opts: ApiOptions = {}) =>
     api.delete<StripeStatus>("/me/stripe", opts),
+  /** REQ-1228 */
+  fee: (opts: ApiOptions = {}) => api.get<CardFeeView>("/me/stripe/fee", opts),
+  setFee: (
+    body: { enabled: boolean; percent?: number | string },
+    opts: ApiOptions = {},
+  ) => api.put<CardFeeView>("/me/stripe/fee", body, opts),
 };

@@ -5,6 +5,7 @@ import type { Invoice, PaymentMethod } from "@paperwork/dto/invoice.ts";
 import type { Customer } from "@crm/dto/customer.ts";
 import type { User } from "@users/dto/user.ts";
 import { type Lang, t } from "@core/i18n/mod.ts";
+import { percentLabel } from "#payments/card-fee.ts"; // REQ-1228
 import {
   customerOnDocument,
   docRef,
@@ -33,6 +34,9 @@ export interface RenderReceiptPdfInput {
   lang?: Lang;
   /** REQ-628: the business's logo — heads the receipt; absent → name wordmark. */
   logo?: LogoBytes;
+  /** REQ-1228: a card fee the customer paid on top of the invoice money —
+   *  its own line under the amount card, with what the card was charged. */
+  cardFee?: { feeCents: number; percentTenths: number; chargedCents: number };
 }
 
 /**
@@ -185,6 +189,27 @@ export class RenderReceiptPdf {
         size: 10,
         font: reg,
         color: rgb(0.42, 0.48, 0.49),
+      });
+    }
+
+    // REQ-1228: the card fee, its own line — never folded into the invoice money
+    if (input.cardFee && input.cardFee.feeCents > 0) {
+      page.drawText(
+        t(lang, "receiptPdf.fee.line", {
+          percent: percentLabel(input.cardFee.percentTenths),
+          fee: fmtMoney(input.cardFee.feeCents),
+        }),
+        { x: M, y: H - 258, size: 10, font: reg, color: rgb(0.42, 0.48, 0.49) },
+      );
+      const charged = t(lang, "receiptPdf.fee.charged", {
+        total: fmtMoney(input.cardFee.chargedCents),
+      });
+      page.drawText(charged, {
+        x: W - M - methodWidth(charged, bold, 10),
+        y: H - 258,
+        size: 10,
+        font: bold,
+        color: rgb(0.08, 0.28, 0.32),
       });
     }
 

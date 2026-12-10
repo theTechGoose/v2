@@ -18,6 +18,7 @@ import { StripeSettingsStore } from "@users/domain/data/stripe-settings-store/mo
 import { BusinessIdentityStore } from "@profile/domain/data/business-identity-store/mod.ts";
 import { UserStore } from "@users/domain/data/user-store/mod.ts";
 import { SquareSettingsStore } from "@users/domain/data/square-settings-store/mod.ts"; // REQ-803
+import type { CardFeeSetting } from "#payments/card-fee.ts"; // REQ-1228
 
 export interface StripeMerchant {
   name: string;
@@ -177,6 +178,18 @@ export class ConnectStripe {
   async disconnect(userId: string): Promise<StripeStatus> {
     await this.store.delete(userId);
     return this.status(userId);
+  }
+
+  /** REQ-1228 — the card fee the business adds to credit-card payments taken with Stripe */
+  async cardFee(userId: string): Promise<CardFeeSetting> {
+    return await this.store.getCardFee(userId);
+  }
+
+  async setCardFee(
+    userId: string,
+    setting: CardFeeSetting,
+  ): Promise<CardFeeSetting> {
+    return await this.store.putCardFee(userId, setting);
   }
 
   /** The connection with the secret OPEN — for the charge path only; null when not connected. */

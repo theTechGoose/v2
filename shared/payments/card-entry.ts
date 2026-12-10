@@ -3,6 +3,8 @@
  * brand off the leading digits, the Luhn check, the number and expiry as they are typed, the
  * draft's validity, the Stripe PaymentMethod form, and the server's answer told apart.
  */
+import { type CardFeeQuote, cardFundingOf } from "./card-fee.ts"; // REQ-1228
+
 export type CardBrand = "visa" | "mastercard" | "amex" | "discover" | "none";
 
 export function digitsOf(s: string): string {
@@ -121,11 +123,20 @@ export function paymentMethodForm(d: CardDraft): URLSearchParams {
 }
 
 export type CardPayDecision =
-  | { kind: "paid"; paymentIntentId: string; balanceCents: number }
+  | {
+    kind: "paid";
+    paymentIntentId: string;
+    balanceCents: number;
+    /** REQ-1228: present when a card fee rode the charge */
+    chargedCents?: number;
+    feeCents?: number;
+  }
   | { kind: "requires_action"; paymentIntentId: string; clientSecret: string }
   | { kind: "declined"; message: string }
   | { kind: "stale_balance"; balanceCents: number; version?: number }
   | { kind: "already_paid" }
+  /** REQ-1228: the total confirmed is not what this card would be charged now */
+  | { kind: "stale_total"; quote: CardFeeQuote; version?: number }
   | { kind: "error"; reason: string };
 
 /** What the charge endpoint answered (REQ-213), by status and body. */
@@ -142,6 +153,11 @@ export function cardPayDecision(
       kind: "paid",
       paymentIntentId: String(b.paymentIntentId ?? ""),
       balanceCents: Number(b.balanceCents ?? 0),
+      // REQ-1228
+      ...(typeof b.chargedCents === "number"
+        ? { chargedCents: b.chargedCents }
+        : {}),
+      ...(typeof b.feeCents === "number" ? { feeCents: b.feeCents } : {}),
     };
   }
   if (status === 200 && b.status === "requires_action") {
@@ -158,6 +174,23 @@ export function cardPayDecision(
     return {
       kind: "stale_balance",
       balanceCents: Number(b.balanceCents ?? 0),
+      ...(typeof b.version === "number" ? { version: b.version } : {}),
+    };
+  }
+  if (status === 409 && b.reason === "stale_total") {
+    const q = (b.quote && typeof b.quote === "object" ? b.quote : {}) as Record<
+      string,
+      unknown
+    >;
+    return {
+      kind: "stale_total",
+      quote: {
+        funding: cardFundingOf(q.funding),
+        percentTenths: Number(q.percentTenths ?? 0),
+        balanceCents: Number(q.balanceCents ?? 0),
+        feeCents: Number(q.feeCents ?? 0),
+        totalCents: Number(q.totalCents ?? 0),
+      },
       ...(typeof b.version === "number" ? { version: b.version } : {}),
     };
   }

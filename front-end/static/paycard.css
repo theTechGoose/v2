@@ -770,3 +770,87 @@
     animation: none;
   }
 }
+
+/* ===== REQ-1228 — the card fee: the plain note before the card, the breakdown after ===== */
+.cp-fee-intro {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #3b4a4e;
+  background: rgba(20, 72, 82, 0.05);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.cp-fee-intro p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.cp-fee-intro p + p {
+  margin-top: 4px;
+}
+.cp-fee {
+  border: 1px solid #d5dcda;
+  border-radius: 12px;
+  background: #fff;
+  padding: 12px 14px;
+}
+.cp-fee__card {
+  margin: 0 0 8px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #144852;
+  overflow-wrap: anywhere;
+}
+.cp-fee__rows {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+}
+.cp-fee__row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 14px;
+  color: #3b4a4e;
+}
+.cp-fee__row dt {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cp-fee__row dd {
+  margin: 0;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: #1c2c30;
+}
+.cp-fee__row--total {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid #e3e8e6;
+  font-weight: 800;
+  color: #1c2c30;
+}
+.cp-fee__other {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: #6b7a7e;
+  overflow-wrap: anywhere;
+}
+.cp-fee__change {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  color: #144852;
+  text-decoration: underline;
+  padding: 8px;
+  align-self: center;
+  min-height: var(--pc-control-min-h, 40px);
+}
+.cp-fee__change[disabled] {
+  opacity: .6;
+  cursor: default;
+}

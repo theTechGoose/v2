@@ -6,6 +6,7 @@ import { assertEquals, assertRejects, assertStringIncludes } from "#std/assert";
 import {
   fakeStripeAllowed,
   fakeStripeWorld,
+  paymentMethodFrom,
   StripeError,
   StripeGateway,
 } from "./mod.ts";
@@ -227,4 +228,72 @@ Deno.test('REQ-804 stripe-gateway — the flag is exactly "1": blank, "0" or uns
       assertEquals(e.code, "fake_key_refused");
     });
   }
+});
+
+// ---------------------------------------------------------------- REQ-1228
+
+Deno.test("REQ-1228 stripe-gateway fake — a payment method says how its card is funded: Stripe's own test numbers for debit and prepaid, a fake-only number for unknown, credit otherwise", () =>
+  withEnv(OFF, async () => {
+    fakeStripeWorld().reset();
+    const gw = new StripeGateway();
+    const cases: Array<[string, string]> = [
+      ["4242424242424242", "credit"],
+      ["5555555555554444", "credit"],
+      ["4000056655665556", "debit"],
+      ["5200828282828210", "debit"],
+      ["5105105105105100", "prepaid"],
+      ["4000000000000077", "unknown"],
+    ];
+    for (const [number, funding] of cases) {
+      const pm = await gw.createPaymentMethod(
+        "pk_test_fake_acme",
+        cardForm(number),
+      );
+      assertEquals(pm.funding, funding, number);
+      const read = await gw.retrievePaymentMethod("sk_test_fake_acme", pm.id);
+      assertEquals(
+        [read.id, read.funding, read.last4],
+        [pm.id, funding, number.slice(-4)],
+        number,
+      );
+    }
+  }));
+
+Deno.test("REQ-1228 stripe-gateway fake — another account's payment method is not readable", () =>
+  withEnv(OFF, async () => {
+    fakeStripeWorld().reset();
+    const gw = new StripeGateway();
+    const pm = await gw.createPaymentMethod(
+      "pk_test_fake_acme",
+      cardForm("4242424242424242"),
+    );
+    const e = await assertRejects(
+      () => gw.retrievePaymentMethod("sk_test_fake_other", pm.id),
+      StripeError,
+    );
+    assertEquals([e.status, e.code], [404, "resource_missing"]);
+  }));
+
+Deno.test("REQ-1228 stripe-gateway — Stripe's payment method JSON is read for card.funding (unknown when missing)", () => {
+  assertEquals(
+    paymentMethodFrom({
+      id: "pm_1",
+      card: {
+        brand: "visa",
+        last4: "4242",
+        exp_month: 12,
+        exp_year: 2034,
+        funding: "debit",
+      },
+    }),
+    {
+      id: "pm_1",
+      brand: "visa",
+      last4: "4242",
+      expMonth: 12,
+      expYear: 2034,
+      funding: "debit",
+    },
+  );
+  assertEquals(paymentMethodFrom({ id: "pm_2", card: {} }).funding, "unknown");
 });
