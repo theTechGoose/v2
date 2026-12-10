@@ -33,6 +33,7 @@ import Backdrop from "../components/Backdrop.tsx";
 import PaymentReceivedForm from "../components/PaymentReceivedForm.tsx";
 import InvoiceSendDialog from "../components/InvoiceSendDialog.tsx";
 import CustomerFormDialog from "../components/CustomerForm.tsx";
+import StatementDialog from "../components/StatementDialog.tsx"; // REQ-1214
 import {
   dispatchFailureCopy,
   dispatchInvoice,
@@ -66,6 +67,8 @@ type Modal =
   | { kind: "payment"; invoiceId: string }
   | { kind: "remind"; invoice: WorkspaceInvoice }
   | { kind: "edit" }
+  /** REQ-1214: the account statement */
+  | { kind: "statement" }
   | null;
 
 const money = (cents: number, lang: Lang, whole = false) =>
@@ -382,6 +385,14 @@ export default function CustomerWorkspace(
             onClick={newQuote}
           >
             {tFor(lang, "customerWs.act.newQuote")}
+          </button>
+          <button
+            type="button"
+            class="cws-btn cws-btn--outline"
+            data-cy="cws-statement"
+            onClick={() => setModal({ kind: "statement" })}
+          >
+            {tFor(lang, "customerWs.act.statement")}
           </button>
           <div class="cws-more">
             <button
@@ -1038,6 +1049,14 @@ export default function CustomerWorkspace(
                 err: true,
               });}
           }}
+        />
+      )}
+      {modal?.kind === "statement" && (
+        <StatementDialog
+          customerId={c.id}
+          customerName={c.name}
+          lang={lang}
+          onClose={() => setModal(null)}
         />
       )}
       {modal?.kind === "edit" && (
