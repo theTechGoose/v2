@@ -150,7 +150,8 @@ describe("REQ-1218 the invoice dialogs are wired to the guard", () => {
   test("New invoice passes its dirty state to the Backdrop and shows the kept line", () => {
     const src = read("front-end/islands/InvoicesPage.tsx");
     expect(src).toMatch(/newInvoiceDirty\(/);
-    expect(src).toMatch(/<Backdrop\s+dirty=\{dirty\}/);
+    // onClose and style stay first (REQ-618 reads them in that order); dirty follows
+    expect(src).toMatch(/<Backdrop\s+onClose=[^\n]*\n\s*style="[^"]*"\s+dirty=\{dirty\}\s+onKept=/);
     expect(src).toMatch(/data-cy="new-invoice-kept"/);
   });
 
