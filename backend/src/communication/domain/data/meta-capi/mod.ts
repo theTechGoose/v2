@@ -35,7 +35,10 @@ const TIMEOUT_MS = 4000;
  *                          ignored here as it is there, so the browser and the server always
  *                          report to the same data set.
  *   - META_CAPI_TEST_CODE  optional — Events Manager's "Test events" code: while it is set every
- *                          event shows in that tab instead of counting.
+ *                          event ALSO shows in that tab. It still counts — Meta: "Events sent with
+ *                          test_event_code are not dropped. They flow into Events Manager and are
+ *                          used for targeting and ads measurement purposes." For a dry run only;
+ *                          take it off the deploy afterwards.
  *   - META_GRAPH_VERSION   optional — pin a Graph API version ("v21.0"); unversioned otherwise.
  *
  * Off the real deploy (REQ-318: the gate, a dev box, a pin run on fakes) nothing leaves: the event

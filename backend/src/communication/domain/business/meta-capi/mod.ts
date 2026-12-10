@@ -184,8 +184,9 @@ const GRAPH = "https://graph.facebook.com";
 
 /**
  * The data set's events edge. Unversioned by default — the Graph API answers an unversioned call
- * with its current version, so nothing here goes stale when Meta retires one; a version is pinned
- * only when one is named (META_GRAPH_VERSION, "v21.0"). "" when the data set id is not one.
+ * with a version it still serves (`facebook-api-version: v21.0` on 2026-12-10, not its newest), so
+ * nothing here goes stale when Meta retires one; a version is pinned only when one is named
+ * (META_GRAPH_VERSION, "v21.0"). "" when the data set id is not one.
  */
 export function capiEventsUrl(datasetId: string, version?: string | null): string {
   if (!/^\d{10,20}$/.test(datasetId)) return "";
