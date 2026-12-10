@@ -122,7 +122,8 @@ const IN_REPLICA_FRAME = `window.name===${
 }&&window.parent!==window`;
 
 /**
- * Meta's own snippet, the loader's url swapped in, then init + PageView, then
+ * Meta's own snippet, the loader's url swapped in, its history tracking turned
+ * off (REQ-1223), then init + PageView, then
  * the flush of any conversion script that ran BEFORE this one (a page's
  * <Head> content may land in the head ahead of the app's own; see
  * pixelEventScript).
@@ -134,6 +135,9 @@ export function pixelBootScript(cfg: PixelConfig): string {
     "n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;" +
     "t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window," +
     `document,'script','${cfg.loader}');` +
+    // REQ-1223: Meta's script counts a history change as a page — and an in-page #demo link is
+    // one to it. No page of the site moves without a full load, so one visit is one PageView.
+    "fbq.disablePushState=true;" +
     `fbq('init','${cfg.id}');fbq('track','PageView');` +
     "if(window.__pmPxQ){window.__pmPxQ.forEach(function(e){fbq('track',e[0],e[1],{eventID:e[2]})});window.__pmPxQ=null}}";
 }

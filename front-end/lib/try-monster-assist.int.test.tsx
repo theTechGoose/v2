@@ -499,6 +499,8 @@ Deno.test("REQ-1211 / REQ-1212 the shell loads the four trackers on /try-monster
   // off the real deploy these are the app's own fakes (REQ-318); which loader is the unit tests' matter
   assertMatch(body, /fbq\('init','\d{15,16}'\)/);
   assertMatch(body, /fbq\('track','PageView'\)/);
+  // REQ-1223: Meta's history tracking is off before init — an in-page #demo link is no second PageView
+  assertMatch(body, /fbq\.disablePushState=true;fbq\('init'/);
   assertMatch(body, /gtag\('config',\s*'G-[A-Z0-9]+'/);
   assertMatch(body, /GTM-[A-Z0-9]+|gtm-fake\.js/);
   assertMatch(body, /crazyegg|crazy-egg/i);
