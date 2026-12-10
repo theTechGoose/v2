@@ -29,7 +29,11 @@ async function login(port: number, phone = "+15125551234"): Promise<string> {
   return v.sessionId;
 }
 
-Deno.test("view e2e: post views (anonymous) and get summary", async () => {
+// REQ-1229 AMENDMENT: this test posted and summarized views with NO session ("views are
+// anonymous") — the hole REQ-1229 closes. The app never posted views from a browser (the server
+// records an open when the public page loads); the same two views are now added, and their
+// summary read, by the quote's own account.
+Deno.test("view e2e: the quote's account posts views and gets their summary (REQ-1229)", async () => {
   Deno.env.set("KV_PATH", ":memory:");
   await resetKv();
   const server = await bootstrapServer(TestApp, { port: PORT, swagger: false });
@@ -43,10 +47,10 @@ Deno.test("view e2e: post views (anonymous) and get summary", async () => {
       body: JSON.stringify({ summary: "Replace water heater", lineItems: [] }),
     }).then((r) => r.json());
 
-    // …but views are anonymous (customers post them when they open the public quote page).
+    // …and so does adding a view by hand (REQ-1229); a customer's open is recorded by the server.
     await drain(await fetch(`http://localhost:${PORT}/views`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "x-session-id": sid },
       body: JSON.stringify({
         paperworkType: "quote",
         paperworkId: quote.id,
@@ -57,7 +61,7 @@ Deno.test("view e2e: post views (anonymous) and get summary", async () => {
 
     await drain(await fetch(`http://localhost:${PORT}/views`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "x-session-id": sid },
       body: JSON.stringify({
         paperworkType: "quote",
         paperworkId: quote.id,
@@ -68,6 +72,7 @@ Deno.test("view e2e: post views (anonymous) and get summary", async () => {
 
     const summary = await fetch(
       `http://localhost:${PORT}/views/summary/quote/${quote.id}`,
+      { headers: { "x-session-id": sid } },
     ).then((r) => r.json());
 
     assertEquals(summary.stats.total, 2);
