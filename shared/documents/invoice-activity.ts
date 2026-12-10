@@ -92,8 +92,12 @@ const MESSAGE_KIND: Record<string, ActivityKind> = {
   receipt: "receipt",
   invoicePaid: "receipt",
 };
-/** statuses in which the customer has the invoice and has not finished with it */
-const WAITING = new Set(["sent", "overdue", "claimed", "partial", "viewed"]);
+/**
+ * The statuses in which the customer has the invoice and has not finished with it (of
+ * scheduled | draft | sent | viewed | claimed | paid | void). "viewed" is in the type but
+ * nothing writes it; it is read here like "sent" in case something ever does.
+ */
+const WAITING = new Set(["sent", "viewed", "claimed"]);
 
 /**
  * An invoice's activity, oldest first: every email and text about it (sent, or not and why),

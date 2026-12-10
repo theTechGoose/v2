@@ -8791,3 +8791,9 @@ REQ-1229 AMENDMENT of two older tests that asserted the hole itself: `backend/sr
 **Not changed:** the base's own five setters (`verify-otp`, `verify-email-otp`, `admins-controller`, `ops-access-controller`, `stripe-settings-controller` tests) and eight deleters — the same race is still theirs.
 **Tests:** `backend/src/users/entrypoints/me-controller/idle-expiry.int.test.ts` ("REQ-1226 a request racing a sign-out never brings the session back, and the test seam does not exist on a real deploy" — now through the reader, and the same call is taken off the real deploy).
 **Evidence (2026-12-10):** the six touched files together `ok | 26 passed | 0 failed`; the whole int lane six times after the change: `ok | 1448 passed | 0 failed` each time (six clean runs do not prove the base's race gone — see "Not changed").
+
+## REQ-1230 REVISION — The record is accurate about the `viewed` status
+**Found (2026-12-10):** REQ-1230's decision (5) said no new invoice status was added. More exactly: `InvoiceStatus` already lists `"viewed"` ("Customer opened the public link"), read by the forecast (`compute-invoice-forecast`) next to `"sent"`, but no code writes it — on the base or on this branch.
+**Requirement:** unchanged. An open is kept in its own record (`["invoice_opens", invoiceId]`) and the invoice's status is left alone: the stages, reminders and lists that test `status === "sent"` are not touched by a customer looking at their invoice. The activity list's "not opened yet" reads the real statuses (`sent`, `viewed`, `claimed`).
+**Tests:** `jest/unit/invoice-activity.test.ts` ("REQ-1230 the activity list").
+**Evidence (2026-12-10):** `npx jest unit/invoice-activity.test.ts`: `Tests: 8 passed, 8 total`; `deno test … invoice-controller/activity.int.test.ts`: `ok | 2 passed | 0 failed`.
