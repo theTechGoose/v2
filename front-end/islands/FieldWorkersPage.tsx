@@ -1222,7 +1222,8 @@ export default function FieldWorkersPage(
                       {errMsg(rowErr.err)}
                     </p>
                   )}
-                  <div class="sub__foot">
+                  {/* REQ-1232 — three buttons are wider than a narrow card: the row breaks, nothing sticks out */}
+                  <div class="sub__foot sub__foot--wrap">
                     {confirming
                       ? (
                         <>

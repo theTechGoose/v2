@@ -47,9 +47,9 @@ describe("REQ-1219 what a saved Venmo is", () => {
   });
 
   test("an email is an email recipient", () => {
-    expect(venmoRecipient(" Alex@AlexLawn.com ")).toEqual({
+    expect(venmoRecipient(" Alex@AlexLawn.example ")).toEqual({
       kind: "email",
-      value: "Alex@AlexLawn.com",
+      value: "Alex@AlexLawn.example",
     });
   });
 
@@ -115,8 +115,8 @@ describe("REQ-1219 the pay link", () => {
   });
 
   test("an email pays the same way, encoded", () => {
-    expect(venmoPayUrl("alex@alexlawn.com", 6500, "INV 7")).toBe(
-      "https://account.venmo.com/?txn=pay&recipients=alex%40alexlawn.com&amount=65.00&note=INV%207",
+    expect(venmoPayUrl("alex@alexlawn.example", 6500, "INV 7")).toBe(
+      "https://account.venmo.com/?txn=pay&recipients=alex%40alexlawn.example&amount=65.00&note=INV%207",
     );
   });
 
@@ -161,7 +161,7 @@ describe("REQ-1219 the sign-up wizard and the link agree", () => {
         "(512) 555-0108",
         "512-555-0108",
         "+1 512 555 0108",
-        "alex@alexlawn.com",
+        "alex@alexlawn.example",
       ]
     ) {
       expect(paymentHandleError("venmo", typed)).toBeNull();

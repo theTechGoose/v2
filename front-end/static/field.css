@@ -510,6 +510,15 @@
   font-size: 12.5px;
   color: var(--fg-muted);
 }
+/* REQ-1232 — a foot whose buttons are wider than the card breaks onto a second row
+   instead of pushing its last button out of the card; the destructive one keeps the right edge */
+.sub__foot--wrap {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+.sub__foot--wrap > .btn--danger {
+  margin-left: auto;
+}
 
 /* assignments: map + regions */
 .alay {
