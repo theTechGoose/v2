@@ -15,7 +15,8 @@
  * invoice locked with the reason, and has no Delete (a chargeback is the path
  * for those); a charged-back payment is not opened here at all.
  */
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
+import { paymentEditDirty } from "../../shared/documents/invoice-form.ts"; // REQ-1218
 import Backdrop from "./Backdrop.tsx";
 import { type PaymentMethod, paymentsClient } from "../clients/payments.ts";
 import { type Lang, tFor } from "../lib/i18n.ts";
@@ -106,6 +107,11 @@ export default function PaymentEditDialog(
   const [err, setErr] = useState<string | null>(null);
   const [overAsk, setOverAsk] = useState<string | null>(null);
   const [askDelete, setAskDelete] = useState(false);
+  // REQ-1218: a correction being typed is not closed by a click outside the
+  // box; `kept` is the line that says it is still there after such a click.
+  const opened = useRef(form);
+  const dirty = paymentEditDirty(opened.current, form);
+  const [kept, setKept] = useState(false);
 
   const current = invoices.find((i) => i.id === payment.invoiceId);
   const options = current ? invoices : [
@@ -184,6 +190,8 @@ export default function PaymentEditDialog(
       data-cy="pay-edit-modal"
       style="position:fixed;inset:0;z-index:70;background:rgba(20,72,82,0.35);display:flex;align-items:flex-start;justify-content:center;padding:20px 12px;overflow-y:auto"
       onClose={() => !busy && onClose()}
+      dirty={dirty}
+      onKept={() => setKept(true)}
     >
       <form
         role="dialog"
@@ -334,6 +342,15 @@ export default function PaymentEditDialog(
           >
             {err}
           </div>
+        )}
+        {kept && dirty && (
+          <p
+            role="status"
+            data-cy="pay-edit-kept"
+            style="margin:0;font-size:12.5px;font-weight:700;color:var(--brand-teal,#144852);background:rgba(20,72,82,0.07);border-radius:9px;padding:8px 10px"
+          >
+            {tFor(lang, "paymentsPage.kept")}
+          </p>
         )}
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
           <button

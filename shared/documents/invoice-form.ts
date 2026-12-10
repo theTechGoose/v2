@@ -380,6 +380,37 @@ export function newInvoiceDirty(d: NewInvoiceDraft): boolean {
   ].some(has);
 }
 
+/**
+ * REQ-1218 AMENDMENT — is a payment being typed into "Record a payment"? The
+ * form opens with the balance and today already filled in: those are not the
+ * person's work. Dirty once a method is picked, the amount or the date is
+ * changed, or a reference is typed.
+ */
+export function paymentReceivedDirty(f: {
+  method: string | null;
+  dollars: string;
+  initialDollars: string;
+  date: string;
+  initialDate: string;
+  reference: string;
+}): boolean {
+  if (f.method) return true;
+  if (f.dollars.trim() !== f.initialDollars.trim()) return true;
+  if (f.date.trim() !== f.initialDate.trim()) return true;
+  return f.reference.trim() !== "";
+}
+
+/**
+ * REQ-1218 AMENDMENT — has "Edit payment" been changed? Dirty once any field
+ * differs from the payment the dialog opened on.
+ */
+export function paymentEditDirty<T extends object>(initial: T, now: T): boolean {
+  const norm = (v: unknown) => typeof v === "string" ? v.trim() : v ?? "";
+  const a = initial as Record<string, unknown>;
+  const b = now as Record<string, unknown>;
+  return Object.keys({ ...a, ...b }).some((k) => norm(a[k]) !== norm(b[k]));
+}
+
 /** The customer's details, as the form's editable bill-to fields. */
 export function billToFromCustomer(
   c:

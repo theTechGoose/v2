@@ -160,6 +160,12 @@ export default function CustomerWorkspace(
   const [loadErr, setLoadErr] = useState<"missing" | "failed" | null>(null);
   const [tab, setTabState] = useState<WsTab>(tabFromUrl);
   const [modal, setModal] = useState<Modal>(null);
+  // REQ-1218: a payment being typed is not closed by a click outside the sheet
+  const [payDirty, setPayDirty] = useState(false);
+  const [payKept, setPayKept] = useState(false);
+  useEffect(() => {
+    if (modal?.kind !== "payment" || !payDirty) setPayKept(false);
+  }, [modal?.kind, payDirty]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [toast, setToast] = useState<{ text: string; err?: boolean } | null>(
     null,
@@ -1032,6 +1038,8 @@ export default function CustomerWorkspace(
         <Backdrop
           onClose={() => setModal(null)}
           class="cws-scrim"
+          dirty={payDirty}
+          onKept={() => setPayKept(true)}
         >
           <section
             class="cws-sheet"
@@ -1073,6 +1081,8 @@ export default function CustomerWorkspace(
                     amountCents={inv.amountCents}
                     paidCents={inv.paidCents}
                     lang={lang}
+                    onDirty={setPayDirty}
+                    kept={payKept}
                     onCancel={() => setModal(null)}
                     onSaved={async (cents) => {
                       setModal(null);

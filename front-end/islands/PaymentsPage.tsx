@@ -29,6 +29,8 @@ import Backdrop from "../components/Backdrop.tsx";
 import MarkPaidDialog from "../components/MarkPaidDialog.tsx"; // REQ-930
 import { confirmPaymentInit } from "../lib/mark-paid.ts"; // REQ-930
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { createPortal } from "preact/compat"; // REQ-1231
+import type { VNode } from "preact";
 import {
   type Payment,
   type PaymentMethod,
@@ -631,6 +633,17 @@ function editTargets(
 
 /* ---------------- Hero ---------------- */
 
+/**
+ * REQ-1231 — a full-screen dialog belongs to the page body. Mounted where it
+ * is opened from, it lives inside that element's layer: anything later in the
+ * page with a layer of its own (a card's status pill) is then drawn over it.
+ */
+function onBody(dialog: VNode): VNode {
+  return typeof document === "undefined" || !document.body
+    ? dialog
+    : createPortal(dialog, document.body);
+}
+
 function PaymentsHero(
   {
     lang,
@@ -660,6 +673,12 @@ function PaymentsHero(
   // REQ-019 (NW-33): "Record a payment" is an in-page picker, not a chat seed.
   const [recordOpen, setRecordOpen] = useState(false);
   const [recordId, setRecordId] = useState("");
+  // REQ-1218: a payment being typed is not closed by a click outside the box
+  const [recordDirty, setRecordDirty] = useState(false);
+  const [recordKept, setRecordKept] = useState(false);
+  useEffect(() => {
+    if (!recordOpen || !recordDirty) setRecordKept(false);
+  }, [recordOpen, recordDirty]);
   const recordInvoice = recordOptions.find((o) => o.id === recordId);
   // REQ-909: the deep link opens the picker on its invoice — once, as soon as
   // that invoice is among the unpaid options (they load after mount).
@@ -778,11 +797,17 @@ function PaymentsHero(
             {tFor(lang, "paymentsPage.hero.exportCta")}
           </a>
         </div>
-        {recordOpen && (
+        {
+          /* REQ-1231: on the page body, not inside this raised layer (z-index 2) — mounted
+            here, the cards further down the page were drawn over the dialog */
+        }
+        {recordOpen && onBody(
           <Backdrop
             data-cy="payments-record-modal"
             style="position:fixed;inset:0;z-index:60;background:rgba(20,72,82,0.35);display:flex;align-items:center;justify-content:center;padding:20px"
             onClose={() => setRecordOpen(false)}
+            dirty={recordDirty}
+            onKept={() => setRecordKept(true)}
           >
             <div
               role="dialog"
@@ -834,10 +859,12 @@ function PaymentsHero(
                     setRecordId("");
                   }}
                   onCancel={() => setRecordOpen(false)}
+                  onDirty={setRecordDirty}
+                  kept={recordKept}
                 />
               )}
             </div>
-          </Backdrop>
+          </Backdrop>,
         )}
       </div>
       <div class="pph__stack" aria-hidden="true">
