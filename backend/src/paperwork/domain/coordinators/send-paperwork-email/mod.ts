@@ -84,8 +84,12 @@ import type { Customer } from "@crm/dto/customer.ts";
 import type { User } from "@users/dto/user.ts";
 import { SITE_ORIGIN } from "#quote-flow/site-meta.ts";
 import { localizePaymentInstructions } from "#documents/invoice-form.ts"; // REQ-710
-import { invoiceTextByLang } from "#documents/invoice-lang.ts"; // REQ-710
+import {
+  invoiceLineItemsByLang,
+  invoiceTextByLang,
+} from "#documents/invoice-lang.ts"; // REQ-710
 import { invoiceNoteFor } from "#documents/invoice-note.ts"; // REQ-1177
+import { lineDetailsOf } from "#documents/line-details.ts"; // REQ-1221
 
 export type PaperworkKind = "quote" | "invoice";
 
@@ -1402,6 +1406,37 @@ function invoiceNoteHtml(i: Invoice, lang: Lang, margin: string): string {
     : "";
 }
 
+/** REQ-1221: a bill's own lines for the e-mail — the service's name, its own
+ *  description under it (escaped, line breaks kept), the amount at the end.
+ *  "" when the bill has no lines of its own. */
+function invoiceLinesHtml(i: Invoice, lang: Lang): string {
+  const items = invoiceLineItemsByLang(i, i.lineItems)
+    .filter((li) => (li.description ?? "").trim());
+  if (!items.length) return "";
+  return `<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="margin:0 0 16px;border-collapse:collapse;">${
+    items.map((li) => {
+      const q = li.quantity ?? 1;
+      const name = (li.descriptionByLang?.[lang] ?? li.description).trim();
+      const details = lineDetailsOf(li);
+      return `<tr data-line><td style="padding:8px 0;border-top:1px solid ${COLOR_LINE};vertical-align:top;"><div data-line-name style="font-size:14px;font-weight:700;color:${COLOR_INK}">${
+        escapeHtml(name)
+      }${
+        q !== 1
+          ? ` <span style="font-weight:400;color:${COLOR_MUTED}">× ${q}</span>`
+          : ""
+      }</div>${
+        details
+          ? `<div data-line-details style="margin-top:3px;font-size:13px;line-height:1.45;color:${COLOR_MUTED};white-space:pre-wrap">${
+            escapeHtml(details)
+          }</div>`
+          : ""
+      }</td><td style="padding:8px 0 8px 12px;border-top:1px solid ${COLOR_LINE};vertical-align:top;text-align:right;white-space:nowrap;font-size:14px;font-weight:700;color:${COLOR_INK}">${
+        fmtUSD((li.price ?? 0) * q)
+      }</td></tr>`;
+    }).join("")
+  }</table>`;
+}
+
 export function renderInvoiceHtml(
   i: Invoice,
   liveCustomer: RenderedCustomer | undefined,
@@ -1859,14 +1894,17 @@ export function renderInvoiceBasicHtml(
   // REQ-1177: the invoice's own description, right under the title — before
   // the visits / the concepts, as on /i and the PDFs.
   const noteBlock = invoiceNoteHtml(i, lang, "0 0 16px");
-  const jobBlock = (jobName || description || visits || noteBlock)
+  // REQ-1221: the bill's own services, each with its own description under
+  // its name and its amount at the end (a batch keeps its visits above)
+  const linesBlock = visits ? "" : invoiceLinesHtml(i, lang);
+  const jobBlock = (jobName || description || visits || noteBlock || linesBlock)
     ? `${
       jobName
         ? `<div style="font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-weight:900;font-size:22px;letter-spacing:-0.02em;color:${COLOR_TEAL};margin-bottom:${
-          description || visits || noteBlock ? "10" : "16"
+          description || visits || noteBlock || linesBlock ? "10" : "16"
         }px">${escapeHtml(jobName)}</div>`
         : ""
-    }${noteBlock}${visitsBlock}${
+    }${noteBlock}${visitsBlock}${linesBlock}${
       description
         ? `<p style="margin:0 0 16px;font-size:15px;line-height:1.55;color:${COLOR_INK};white-space:pre-wrap">${
           escapeHtml(description)

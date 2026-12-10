@@ -25,7 +25,6 @@ import {
   rgb,
   StandardFonts,
 } from "#pdf-lib";
-import { qrcode } from "#qrcode";
 import { type Lang, t } from "@core/i18n/mod.ts";
 import { InvoiceStore } from "@paperwork/domain/data/invoice-store/mod.ts";
 import { CustomerStore } from "@crm/domain/data/customer-store/mod.ts";
@@ -35,6 +34,8 @@ import { BusinessAddressStore } from "@profile/domain/data/business-address-stor
 import { LoadBusinessLogo } from "@paperwork/domain/coordinators/load-business-logo/mod.ts";
 import { winAnsiSafeDeep } from "@paperwork/domain/business/pdf-text/mod.ts";
 import { invoiceNoteFor } from "#documents/invoice-note.ts"; // REQ-1177
+import { lineDetailsOf } from "#documents/line-details.ts"; // REQ-1221
+import { payUrlFor, qrRows } from "@paperwork/domain/business/pay-qr/mod.ts"; // REQ-1222
 import {
   drawBrandMark,
   embedLogo,
@@ -492,10 +493,14 @@ function drawInvoice(
     desc: string,
     qty: string,
     amount: string,
-    o: { bold?: boolean } = {},
+    o: { bold?: boolean; details?: string } = {},
   ) => {
     const lines = wrap(desc, o.bold ? bold : reg, 10, QTY_X - M - 40);
-    need(lines.length * 13 + 4);
+    // REQ-1221: the line's own description, under the service's name — in
+    // the description column only (never under the qty or the amount),
+    // wrapped, its line breaks kept, continuing on the next page when long
+    const more = o.details ? wrap(o.details, reg, 8.5, QTY_X - M - 40) : [];
+    need(lines.length * 13 + Math.min(more.length, 6) * 11 + 4);
     for (const [i, l] of lines.entries()) {
       text(l, M, y, { size: 10, font: o.bold ? bold : reg });
       if (i === 0) {
@@ -504,6 +509,12 @@ function drawInvoice(
       }
       y -= 13;
     }
+    for (const l of more) {
+      need(11);
+      if (l) text(l, M + 8, y, { size: 8.5, color: SOFT });
+      y -= l ? 11 : 5;
+    }
+    if (more.length) y -= 3;
     y -= 2;
   };
 
@@ -524,7 +535,9 @@ function drawInvoice(
     header();
     for (const li of inv.lineItems) {
       const q = li.quantity ?? 1;
-      row(li.description || "—", String(q), fmtUSD((li.price ?? 0) * q));
+      row(li.description || "—", String(q), fmtUSD((li.price ?? 0) * q), {
+        details: lineDetailsOf(li), // REQ-1221
+      });
     }
   } else if (inv.description?.trim()) {
     header();
@@ -592,7 +605,7 @@ function drawInvoice(
 
   // ---- How to pay: methods + the link + a QR to it (not on a void / paid bill)
   if (!isVoid && !isPaid) {
-    const url = `${appUrl()}/i/${inv.id}`;
+    const url = payUrlFor(appUrl(), inv.id); // REQ-1222: the detail's QR too
     const QR = 84;
     const textW = R - M - QR - 36;
     const lines = biz.pay.flatMap((p) =>
@@ -664,18 +677,19 @@ function drawQr(
   y: number,
   size: number,
 ) {
-  const m = qrcode(url) as boolean[][];
+  // REQ-1222: the one generator — the owner's detail draws these same rows
+  const m = qrRows(url);
   const n = m.length;
   const cell = size / n;
   for (let r = 0; r < n; r++) {
     let c = 0;
     while (c < n) {
-      if (!m[r][c]) {
+      if (m[r][c] !== "1") {
         c++;
         continue;
       }
       let e = c;
-      while (e < n && m[r][e]) e++;
+      while (e < n && m[r][e] === "1") e++;
       page.drawRectangle({
         x: x + c * cell,
         y: y + size - (r + 1) * cell,

@@ -24,6 +24,7 @@ import {
 } from "#documents/invoice-lang.ts"; // REQ-710
 import { lineItemDescription } from "#quote-flow/quote-translations.ts"; // REQ-710
 import { invoiceNoteFor } from "#documents/invoice-note.ts"; // REQ-1177
+import { lineDetailsOf } from "#documents/line-details.ts"; // REQ-1221
 import {
   customerLines,
   customerOnDocument,
@@ -688,7 +689,14 @@ export class RenderInvoicePdf {
           const q = li.quantity ?? 1;
           const text = li.descriptionByLang?.[lang] ?? li.description ?? "";
           const wrapped = wrap(text || "—", bold, 10.5, W - 2 * M - 150);
-          addPageIfNeeded(wrapped.length * 14 + 12);
+          // REQ-1221: a line and its description start on the same page (a
+          // description longer than ~6 lines may still carry over)
+          const detailRows = lineDetailsOf(li)
+            ? wrap(lineDetailsOf(li)!, reg, 9.5, W - 2 * M - 150).length
+            : 0;
+          addPageIfNeeded(
+            wrapped.length * 14 + 12 + Math.min(detailRows, 6) * 12.5,
+          );
           right(fmtUSD((li.price ?? 0) * q), 10.5);
           if (showQty) {
             const qty = `${q} ${li.unit ?? ""}`.trim();
@@ -703,6 +711,25 @@ export class RenderInvoicePdf {
           for (const w of wrapped) {
             page.drawText(w, { x: M, y, size: 10.5, font: bold, color: INK });
             y -= 14;
+          }
+          // REQ-1221: the line's own description under the service's name,
+          // in the name's column (clear of the qty and the amount), wrapped,
+          // its paragraphs kept, carried onto the next page when long
+          const details = lineDetailsOf(li);
+          if (details) {
+            y -= 1;
+            for (const para of details.split(/\n/)) {
+              if (!para.trim()) {
+                y -= 5;
+                continue;
+              }
+              for (const w of wrap(para.trim(), reg, 9.5, W - 2 * M - 150)) {
+                addPageIfNeeded(14);
+                page.drawText(w, { x: M, y, size: 9.5, font: reg, color: MUTED });
+                y -= 12.5;
+              }
+            }
+            y -= 2;
           }
           y += 5;
           rowRule();

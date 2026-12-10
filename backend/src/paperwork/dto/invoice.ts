@@ -93,6 +93,10 @@ export class CreateInvoiceDto {
   @IsOptional() @IsArray()
   lineItems?: Array<{
     description: string;
+    /** REQ-1221: the line's own description — the service's (from the
+     *  catalogue when picked), as the owner left it; `description` is the
+     *  service's NAME (REQ-921). Optional: older lines have none. */
+    details?: string;
     quantity: number;
     unit: string;
     price: number;
@@ -219,6 +223,10 @@ export class UpdateInvoiceDto {
   @IsOptional() @IsArray()
   lineItems?: Array<{
     description: string;
+    /** REQ-1221: the line's own description — the service's (from the
+     *  catalogue when picked), as the owner left it; `description` is the
+     *  service's NAME (REQ-921). Optional: older lines have none. */
+    details?: string;
     quantity: number;
     unit: string;
     price: number;
