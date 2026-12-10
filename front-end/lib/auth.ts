@@ -38,6 +38,9 @@ export interface User {
   idleLogoutMinutes?: number;
   /** REQ-1225 — the top-bar search: "simple" or "full" (unset = full) */
   searchMode?: "full" | "simple";
+  /** REQ-1226 — the owner's rule for everyone on the account: sign out after this many idle
+   *  minutes (0/unset = each person decides) */
+  accountIdleLogoutMinutes?: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -85,6 +88,7 @@ function getInProcessBackend(): BackendFetch | undefined {
 async function fetchMeInProcess(
   handler: BackendFetch,
   sessionId: string,
+  onIdle?: () => void,
 ): Promise<User | undefined> {
   const probe = new Request("http://internal/me", {
     method: "GET",
@@ -100,14 +104,24 @@ async function fetchMeInProcess(
   try {
     bodyName = ((await res.clone().json()) as { name?: string })?.name ?? "";
   } catch { /* non-JSON body */ }
+  if (bodyName === "IdleTimeoutError") onIdle?.(); // REQ-1226
   if (
     res.status === 401 || res.status === 403 ||
-    bodyName === "UnauthorizedError"
+    bodyName === "UnauthorizedError" || bodyName === "IdleTimeoutError"
   ) {
     return undefined;
   }
   throw new Error(`/me failed: ${res.status} ${bodyName}`);
 }
+
+/** REQ-1226 — requests whose session the server just signed out for inactivity (it answered
+ *  401 `IdleTimeoutError`); the landing route sends those to the login page's notice */
+const idledOut = new WeakSet<Request>();
+export function signedOutForIdle(req: Request): boolean {
+  return idledOut.has(req);
+}
+const isIdleBody = (body: unknown) =>
+  (body as { name?: unknown } | null)?.name === "IdleTimeoutError";
 
 export async function loadUser(req: Request): Promise<User | undefined> {
   const sessionId = readSessionCookie(req.headers.get("cookie"));
@@ -122,10 +136,13 @@ export async function loadUser(req: Request): Promise<User | undefined> {
   }
 
   try {
-    if (inProcess) return await fetchMeInProcess(inProcess, sessionId);
+    if (inProcess) {
+      return await fetchMeInProcess(inProcess, sessionId, () => idledOut.add(req));
+    }
     return await api.get<User>("/me", { sessionId });
   } catch (err) {
     if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+      if (isIdleBody(err.body)) idledOut.add(req); // REQ-1226
       return undefined;
     }
     if (DEV_BYPASS) return DEV_USER;

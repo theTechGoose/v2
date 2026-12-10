@@ -149,6 +149,9 @@ export interface ProfileUser {
   idleLogoutMinutes?: number;
   /** REQ-1225 — the top-bar search: "simple" (client names only) or "full" (unset = full) */
   searchMode?: "full" | "simple";
+  /** REQ-1226 — the owner's rule for everyone on the account: sign out after this many idle
+   *  minutes (0/unset = each person decides) */
+  accountIdleLogoutMinutes?: number;
   /** Super-admin flag — drives the sidebar Admin tab. Server-enforced. */
   superAdmin?: boolean;
   /** ISO timestamp of the first time the user reached the end of the /welcome

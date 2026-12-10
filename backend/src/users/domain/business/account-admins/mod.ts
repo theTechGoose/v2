@@ -74,6 +74,8 @@ export interface PersonPatch {
   idleLogoutMinutes?: number;
   /** REQ-1225 */
   searchMode?: "full" | "simple";
+  /** REQ-1226 — the OWNER's rule for the account: never an invited person's to set (dropped while acting) */
+  accountIdleLogoutMinutes?: number;
 }
 
 export function splitActingPatch(
@@ -82,6 +84,7 @@ export function splitActingPatch(
   actor: PersonPatch;
   account: Record<string, never>;
 } {
+  // REQ-1226: `accountIdleLogoutMinutes` is the owner's alone — it reaches neither record here
   const actor: PersonPatch = {};
   if (patch.name !== undefined) actor.name = patch.name;
   if (patch.email !== undefined) actor.email = patch.email;

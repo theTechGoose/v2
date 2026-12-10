@@ -22,7 +22,13 @@ export interface Session {
   readOnly?: boolean;
   /** REQ-806: the session is dead after this (an ops view: 30 minutes) */
   expiresAt?: string;
+  /** REQ-1226: when a request last used it — written only while the person has a
+   *  sign-out-after-inactivity limit, at most once a minute */
+  lastSeenAt?: string;
 }
+
+/** REQ-1226: how long "this session idled out" is remembered, so the next page can say why */
+const IDLED_OUT_TTL_MS = 60 * 60 * 1_000;
 
 const TTL_MS = 30 * 24 * 60 * 60 * 1_000; // 30 days
 
@@ -132,6 +138,40 @@ export class SessionStore {
   async delete(sessionId: string): Promise<void> {
     const kv = await getKv();
     await kv.delete(["session", sessionId]);
+  }
+
+  /**
+   * REQ-1226: stamp the session as used at `now`. Atomic on the record's version: a sign-out
+   * (or an expiry) racing this request wins, and a deleted session is never written back.
+   * Keeps the record's remaining life. Resolves false when there was nothing to stamp.
+   */
+  async touch(sessionId: string, now: number): Promise<boolean> {
+    const kv = await getKv();
+    const entry = await kv.get<Session>(["session", sessionId]);
+    if (!entry.value) return false;
+    const born = Date.parse(entry.value.createdAt);
+    const end = entry.value.expiresAt ? Date.parse(entry.value.expiresAt) : born + TTL_MS;
+    const left = Math.max(1_000, (Number.isFinite(end) ? end : now + TTL_MS) - now);
+    const res = await kv.atomic()
+      .check(entry)
+      .set(["session", sessionId], { ...entry.value, lastSeenAt: new Date(now).toISOString() }, { expireIn: left })
+      .commit();
+    return res.ok;
+  }
+
+  /** REQ-1226: the session sat idle past the person's limit — it is gone, and remembered as such */
+  async expireIdle(sessionId: string): Promise<void> {
+    const kv = await getKv();
+    await kv.atomic()
+      .delete(["session", sessionId])
+      .set(["session_idled", sessionId], { at: new Date().toISOString() }, { expireIn: IDLED_OUT_TTL_MS })
+      .commit();
+  }
+
+  /** REQ-1226: was this (now dead) session signed out for inactivity in the last hour? */
+  async idledOut(sessionId: string): Promise<boolean> {
+    const kv = await getKv();
+    return (await kv.get(["session_idled", sessionId])).value !== null;
   }
 
   /**

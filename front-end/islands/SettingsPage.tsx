@@ -129,10 +129,12 @@ import { Icon } from "../components/ui/Icon.tsx";
 import AddressAutocomplete from "../components/AddressAutocomplete.tsx"; // REQ-861
 import { addressPick, type AddressSuggestion } from "../lib/mapbox.ts"; // REQ-861
 import {
+  accountIdleMinutes,
   IDLE_LOGOUT_CHOICES,
   IDLE_MINUTES_EVENT,
   idleMinutesOf,
-} from "../../shared/idle-logout/mod.ts"; // REQ-929
+  ownIdleMinutes,
+} from "../../shared/idle-logout/mod.ts"; // REQ-929, REQ-1226
 import {
   isSearchMode,
   SEARCH_MODE_EVENT,
@@ -3686,10 +3688,15 @@ function IdleLogoutCard(
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-  const value = idleMinutesOf({
+  // REQ-1226: the select shows the person's OWN choice; what applies may be the account's rule
+  const subject = {
     idleLogoutMinutes: snapshot.user.idleLogoutMinutes,
+    accountIdleLogoutMinutes: snapshot.user.accountIdleLogoutMinutes,
     actor: snapshot.actor,
-  });
+  };
+  const value = ownIdleMinutes(subject);
+  const accountRule = accountIdleMinutes(subject);
+  const isOwner = !snapshot.actor;
   const label = (m: number) =>
     m === 0
       ? tFor(lang, "settings.idleNever")
@@ -3699,17 +3706,24 @@ function IdleLogoutCard(
       ? tFor(lang, "settings.idleHours", { n: String(m / 60) })
       : tFor(lang, "settings.idleMinutes", { n: String(m) });
 
-  async function save(minutes: number) {
+  /** save the person's own minutes, or (REQ-1226, the owner only) the account's rule */
+  async function save(
+    patch: { idleLogoutMinutes: number } | { accountIdleLogoutMinutes: number },
+  ) {
     setBusy(true);
     setErr(null);
     setSaved(false);
     try {
-      const { actor, ...u } = await profileClient.updateUser({
-        idleLogoutMinutes: minutes,
-      });
+      const { actor, ...u } = await profileClient.updateUser(patch);
       onSaved({
         user: { ...snapshot.user, ...u } as typeof snapshot.user,
         ...(actor ? { actor } : {}),
+      });
+      // the shell's timer follows what now APPLIES: the shorter of the two
+      const minutes = idleMinutesOf({
+        idleLogoutMinutes: u.idleLogoutMinutes,
+        accountIdleLogoutMinutes: u.accountIdleLogoutMinutes,
+        actor: actor ?? snapshot.actor,
       });
       globalThis.dispatchEvent(
         new CustomEvent(IDLE_MINUTES_EVENT, { detail: { minutes } }),
@@ -3742,7 +3756,10 @@ function IdleLogoutCard(
           style={inputStyle}
           value={String(value)}
           disabled={busy}
-          onChange={(e) => save(Number((e.target as HTMLSelectElement).value))}
+          onChange={(e) =>
+            save({
+              idleLogoutMinutes: Number((e.target as HTMLSelectElement).value),
+            })}
         >
           {IDLE_LOGOUT_CHOICES.map((m) => (
             <option key={m} value={String(m)}>{label(m)}</option>
@@ -3752,6 +3769,46 @@ function IdleLogoutCard(
           {tFor(lang, "settings.idleLogoutHint")}
         </span>
       </label>
+      {
+        /* REQ-1226 — the owner's rule for everyone on the account; an invited person reads it */
+      }
+      {isOwner
+        ? (
+          <label style="display:block;margin-top:16px">
+            <span style={labelStyle}>{tFor(lang, "settings.idleAccount")}</span>
+            <select
+              data-cy="settings-idle-account"
+              style={inputStyle}
+              value={String(accountRule)}
+              disabled={busy}
+              onChange={(e) =>
+                save({
+                  accountIdleLogoutMinutes: Number(
+                    (e.target as HTMLSelectElement).value,
+                  ),
+                })}
+            >
+              {IDLE_LOGOUT_CHOICES.map((m) => (
+                <option key={m} value={String(m)}>
+                  {m === 0 ? tFor(lang, "settings.idleAccountEach") : label(m)}
+                </option>
+              ))}
+            </select>
+            <span style="display:block;margin-top:4px;font-size:12px;line-height:1.45;color:var(--fg-muted)">
+              {tFor(lang, "settings.idleAccountHint")}
+            </span>
+          </label>
+        )
+        : accountRule > 0 && (
+          <p
+            data-cy="settings-idle-account-rule"
+            style="margin:12px 0 0;font-size:12.5px;line-height:1.45;color:var(--fg-muted)"
+          >
+            {tFor(lang, "settings.idleAccountRule", {
+              time: label(accountRule),
+            })}
+          </p>
+        )}
     </EditPanel>
   );
 }

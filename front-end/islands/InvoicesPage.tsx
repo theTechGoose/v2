@@ -5879,10 +5879,10 @@ export function NewInvoiceModal(
   });
   return (
     <Backdrop
-      dirty={dirty}
-      onKept={() => setKept(true)}
       onClose={() => !busy && onClose()}
       style="position:fixed;inset:0;background:rgba(20,40,45,0.45);display:flex;align-items:flex-start;justify-content:center;z-index:1000;padding:20px 20px calc(20px + var(--demo-pill-h, 0px));scroll-padding-bottom:var(--demo-pill-h, 0px);overflow-y:auto"
+      dirty={dirty}
+      onKept={() => setKept(true)}
     >
       <form
         data-cy="new-invoice-modal"
