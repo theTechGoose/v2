@@ -99,6 +99,21 @@ export class FieldWorkerStore extends OwnedStore<FieldWorker> {
     const id = (await kv.get<string>(["field_worker_by_phone", digits])).value;
     return id ? await this.find(id) : null;
   }
+  /**
+   * REQ-1245: the worker saved under a new cell — the old login key goes, the new one is taken in
+   * the same commit only if nobody holds it (false when another worker got there first)
+   */
+  async putMoved(w: FieldWorker, oldPhone: string): Promise<boolean> {
+    const kv = await getKv();
+    const r = await kv.atomic()
+      .check({ key: ["field_worker_by_phone", w.phoneNumber], versionstamp: null })
+      .delete(["field_worker_by_phone", oldPhone])
+      .set([this.prefix, w.id], w)
+      .set([this.index, w.userId, w.id], w.id)
+      .set(["field_worker_by_phone", w.phoneNumber], w.id)
+      .commit();
+    return r.ok;
+  }
 }
 
 @Injectable()

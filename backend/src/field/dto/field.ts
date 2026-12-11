@@ -21,6 +21,8 @@ export interface FieldWorker {
   crewId?: string;
   /** REQ-1224: where the assignment digest's email goes — optional; no email, no email */
   email?: string;
+  /** REQ-1245: when the owner last changed the cell or the PIN — a worker session from before it is signed out */
+  signInChangedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -65,6 +67,8 @@ export interface Absence {
   coverWorkerId?: string;
   note?: string;
   createdAt: string;
+  /** REQ-1246: the last edit */
+  updatedAt?: string;
 }
 
 /** REQ-139: a task type, created on the fly from the combobox. REQ-839: the service catalogue's row — a description, archivable. */

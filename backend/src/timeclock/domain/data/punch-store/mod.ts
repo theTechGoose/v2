@@ -98,6 +98,29 @@ export class PunchStore extends OwnedStore<Punch> {
     return r.ok;
   }
 
+  /** REQ-1247: an edited punch — its worker/time key moves with it, in one commit */
+  async replace(before: Punch, after: Punch): Promise<void> {
+    const kv = await getKv();
+    await kv.atomic()
+      .delete([
+        "timeclock_punch_by_worker",
+        before.userId,
+        before.workerId,
+        before.at,
+        before.id,
+      ])
+      .set(["timeclock_punch", after.id], after)
+      .set([this.index, after.userId, after.id], after.id)
+      .set([
+        "timeclock_punch_by_worker",
+        after.userId,
+        after.workerId,
+        after.at,
+        after.id,
+      ], after.id)
+      .commit();
+  }
+
   /** after a manual punch or a void: the marker follows the worker's latest non-voided punch */
   async recomputeLast(userId: string, workerId: string): Promise<void> {
     const kv = await getKv();

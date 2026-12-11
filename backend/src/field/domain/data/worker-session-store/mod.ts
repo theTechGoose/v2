@@ -50,6 +50,10 @@ export class WorkerSessionStore {
     const kv = await getKv();
     await kv.delete(["field_worker_lock", workerId]);
   }
+  /** REQ-1245: a session signed in before the owner changed the worker's cell or PIN no longer counts */
+  static current(s: WorkerSession, w: { signInChangedAt?: string }): boolean {
+    return !w.signInChangedAt || s.createdAt >= w.signInChangedAt;
+  }
   static cookie(token: string): string {
     return `${WORKER_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86_400}`;
   }

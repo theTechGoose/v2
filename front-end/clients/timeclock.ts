@@ -17,6 +17,21 @@ export interface Punch {
   reason: string | null;
   createdAt: string;
   voided: { at: string; reason: string } | null;
+  /** REQ-1247: the edit trail, oldest first */
+  edits?: PunchEdit[];
+}
+
+/** REQ-1247: one edit of a punch — who, when, why, the values before */
+export interface PunchEdit {
+  at: string;
+  by: { userId: string; name?: string };
+  reason: string;
+  before: {
+    workerId: string;
+    type: PunchType;
+    at: string;
+    reason: string | null;
+  };
 }
 
 export interface Shift {
@@ -118,6 +133,18 @@ export const timeclockClient = {
     b: { workerId: string; start: string; end: string; reason: string },
     opts?: ApiOptions,
   ) => api.post<{ in: Punch; out: Punch }>("/timeclock/shifts", b, opts),
+  /** REQ-1247: a punch's time, type, worker or note changed, with a reason (kept in its edit trail) */
+  edit: (
+    id: string,
+    b: {
+      workerId?: string;
+      type?: PunchType;
+      at?: string;
+      note?: string;
+      reason: string;
+    },
+    opts?: ApiOptions,
+  ) => api.put<Punch>(`/timeclock/punches/${id}`, b, opts),
   void: (id: string, reason: string, opts?: ApiOptions) =>
     api.post<Punch>(`/timeclock/punches/${id}/void`, { reason }, opts),
 };
