@@ -196,14 +196,16 @@ describe("REQ-395 the quotes page", () => {
       src.indexOf("function QuoteLineEditor("),
       src.indexOf("function OpenQuotePanel("),
     );
-    for (const key of ["description", "qty", "price"]) {
+    // REQ-1265: the unit is edited too
+    for (const key of ["description", "qty", "unit", "price"]) {
       expect(editor).toMatch(
         new RegExp(
           `aria-label=\\{\`\\$\\{tFor\\(lang, "quotesPage\\.edit\\.${key}"\\)\\} \\$\\{i \\+ 1\\}\`\\}`,
         ),
       );
     }
-    expect((editor.match(/placeholder=\{/g) ?? []).length).toBe(3);
+    // REQ-1265: + the unit and the line's translation
+    expect((editor.match(/placeholder=\{/g) ?? []).length).toBe(5);
   });
 
   it("REQ-395 both languages carry the new copy", () => {

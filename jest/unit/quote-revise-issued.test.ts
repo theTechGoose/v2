@@ -281,9 +281,15 @@ describe("REQ-315 wiring — the islands use the pure rules and the copy exists 
   it("REQ-315 QuotesPage gates Edit → Version N+1 on canReviseQuote, seeds the editor from editableLines and saves linesPatch through quotesClient.update", () => {
     const src = read("front-end/islands/QuotesPage.tsx");
     expect(src).toContain('from "../lib/quote-line-edit.ts"');
-    expect(src).toContain("canReviseQuote(");
-    expect(src).toContain("editableLines(");
-    expect(src).toContain("linesPatch(");
+    // REQ-1265: the panel reaches these through lib/quote-edit.ts (which
+    // also edits a draft and every other field of the quote)
+    const lib = read("front-end/lib/quote-edit.ts");
+    expect(src).toContain("quoteEditMode(");
+    expect(lib).toContain("canReviseQuote(");
+    expect(src).toContain("quoteLinesForEdit(");
+    expect(lib).toContain("editableLines(");
+    expect(src).toContain("quoteLinesPatch(");
+    expect(lib).toContain("linesPatch(");
     expect(src).toContain('data-cy="quote-edit"');
     expect(src).toContain('data-cy="quote-edit-save"');
     expect(src).toContain("data-cy={`quote-edit-line-price-${");
