@@ -106,6 +106,14 @@ export class AccountAdmins {
       phoneNumber: phone,
       name,
     });
+    return { ...rec, ...(await this.textInvite(owner, phone)) };
+  }
+
+  /** the invite text to `phone`; its failure is logged, never thrown (REQ-523, REQ-601) */
+  private async textInvite(
+    owner: User,
+    phone: string,
+  ): Promise<{ texted: boolean; signInUrl: string; shareText: string }> {
     const lang = owner.language === "es" ? "es" : "en";
     const identity = await this.identities.get(owner.id);
     // "Raphael (Monster RG) added you…": the person, the business after them when there is one
@@ -121,7 +129,47 @@ export class AccountAdmins {
       );
     }
     // REQ-601 — the sign-in address and the very text, so the page can hand them over when the text failed
-    return { ...rec, texted: sent.ok, signInUrl: url, shareText: body };
+    return { texted: sent.ok, signInUrl: url, shareText: body };
+  }
+
+  /**
+   * REQ-1252 — the owner edits a team member: the name and/or the phone, with the invite's checks
+   * (name required and not the placeholder, a real number, not the owner's own, not already on
+   * the team). The phone is the team member's identity: a new one is re-keyed in place, so from
+   * the next request the old number's acting sessions die (requireSession finds no record for it)
+   * and its next sign-in is its own account, while the new number signs in as this team member.
+   * The new number is texted the invite, as an invite would be; a name fix texts nobody.
+   */
+  async update(
+    owner: User,
+    id: string,
+    input: { phoneNumber?: unknown; name?: unknown },
+  ): Promise<AccountAdmin & { texted?: boolean; signInUrl?: string; shareText?: string }> {
+    const rec = await this.admins.getOwned(id, owner.id);
+    let phone = rec.phoneNumber;
+    if (input.phoneNumber !== undefined) {
+      try {
+        phone = normalizePhone(typeof input.phoneNumber === "string" ? input.phoneNumber : "");
+      } catch {
+        throw new AccountAdminError("bad_phone", 400);
+      }
+    }
+    let name = rec.name;
+    if (input.name !== undefined) {
+      const n = inviteName(input.name);
+      if (n === null) throw new AccountAdminError("name_required", 400);
+      name = n;
+    }
+    const refused = inviteCheck(owner.phoneNumber, phone);
+    if (refused) throw new AccountAdminError(refused, 400);
+    const moved = phone !== rec.phoneNumber;
+    if (moved && await this.admins.find(phone, owner.id)) {
+      throw new AccountAdminError("already_invited", 409);
+    }
+    const next = await this.admins.update(rec, { phoneNumber: phone, name });
+    if (!next) throw new AccountAdminError("already_invited", 409);
+    if (!moved) return next;
+    return { ...next, ...(await this.textInvite(owner, phone)) };
   }
 
   list(owner: User): Promise<AccountAdmin[]> {

@@ -3,6 +3,8 @@
  * department's page (`?dept=<id>`): the signing packet (documents, checked and ordered) and the
  * accounts to create (connected systems). The department is the configuration unit: a new hire
  * in it gets exactly this. Data: /hr/departments, /hr/documents, /hr/systems. Strings: hr.depts.*.
+ * REQ-1256: each row shows Edit (under the name, so it stays on screen on a phone) — it opens
+ * the department's page, the editor it always had (the old "Configure" column is gone).
  */
 import { useEffect, useState } from "preact/hooks";
 import {
@@ -109,7 +111,6 @@ export default function HrDepartmentsPage(
                 <th>{t("hr.depts.col.division")}</th>
                 <th>{t("hr.depts.col.docs")}</th>
                 <th>{t("hr.depts.col.systems")}</th>
-                <th />
               </tr>
             </thead>
             <tbody>
@@ -124,6 +125,17 @@ export default function HrDepartmentsPage(
                     <span class="hr-who__name" data-cy="hr-dept-name">
                       {d.name}
                     </span>
+                    <button
+                      type="button"
+                      class="btn btn--ghost btn--sm hr-row-edit"
+                      data-cy="hr-dept-edit"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        go(d);
+                      }}
+                    >
+                      <I d={ICN.pencil} size={12} /> {t("hr.depts.edit")}
+                    </button>
                   </td>
                   <td>
                     <span class="chip chip--muted">
@@ -132,11 +144,6 @@ export default function HrDepartmentsPage(
                   </td>
                   <td>{t("hr.depts.nDocs", { n: d.docIds.length })}</td>
                   <td>{t("hr.depts.nSystems", { n: d.systemIds.length })}</td>
-                  <td style="text-align:right">
-                    <span class="btn btn--ghost btn--sm">
-                      {t("hr.depts.config")} <I d={ICN.arrow} size={14} />
-                    </span>
-                  </td>
                 </tr>
               ))}
             </tbody>

@@ -47,6 +47,7 @@ import {
   fullName,
   isExpired,
   mintPacket,
+  moveToDepartment,
   packetProgress,
   pipeline,
   type PipelineStep,
@@ -435,8 +436,29 @@ export class HrController {
       }
       next.webhookUrl = url || null;
     }
-    if (b.name !== undefined && str(b.name, 80)) next.name = str(b.name, 80);
+    // REQ-1256 — a custom system's words are the owner's to edit, with the add form's checks;
+    // a built-in (catalog) system keeps its fixed name, description and kind
+    const words = b.name !== undefined || b.desc !== undefined || b.kind !== undefined;
+    if (words && sys.key !== "custom") {
+      throw new HrError("builtin_fixed", 400, "a built-in system keeps its name");
+    }
+    if (b.name !== undefined) {
+      const name = str(b.name, 80);
+      if (!name) throw new HrError("name_required", 400, "a name is required");
+      const all = await this.systems.listByUser(user.id);
+      if (all.some((s) => s.id !== sys.id && s.name.toLowerCase() === name.toLowerCase())) {
+        throw new HrError("system_exists", 409, `${name} is already attached`);
+      }
+      next.name = name;
+    }
     if (b.desc !== undefined) next.desc = str(b.desc, 120);
+    if (b.kind !== undefined) {
+      const kind = str(b.kind, 20);
+      if (!KINDS.includes(kind as SystemKind)) {
+        throw new HrError("kind_invalid", 400, "pick a kind from the list");
+      }
+      next.kind = kind as SystemKind;
+    }
     return await this.systems.put(next);
   }
 
@@ -823,6 +845,85 @@ export class HrController {
   async getHire(@Context() ctx: ExecutionContext, @Param("id") id: string) {
     const user = await requireUser(ctx, this.sessions, this.users);
     return view(this, await ownHire(this, user.id, id));
+  }
+
+  /**
+   * REQ-1253 — edit a hire in place: first/last name, phone, email, start date, department. The
+   * create form's checks (a first name; a textable phone; a department of the account's), plus a
+   * real date and one way to reach the person. A department change runs moveToDepartment (the
+   * packet follows it until the packet is complete; signed documents stay signed records). A
+   * phone edited after accounts were built from it keeps the built-from number for offboarding.
+   * Nothing is re-sent: the link stays the same; Send / Re-send is the owner's call.
+   */
+  @Put("hires/:id")
+  async updateHire(
+    @Context() ctx: ExecutionContext,
+    @Param("id") id: string,
+    @Body() raw: unknown,
+  ) {
+    const user = await requireUser(ctx, this.sessions, this.users);
+    const h = await ownHire(this, user.id, id);
+    const b = body(raw);
+    const next: Hire = { ...h, updatedAt: nowIso() };
+    if (b.firstName !== undefined) {
+      const firstName = str(b.firstName, 60);
+      if (!firstName) {
+        throw new HrError("name_required", 400, "add at least a first name");
+      }
+      next.firstName = firstName;
+    }
+    if (b.lastName !== undefined) next.lastName = str(b.lastName, 80);
+    if (b.email !== undefined) next.email = str(b.email, 200);
+    if (b.phone !== undefined) {
+      let phone = "";
+      if (str(b.phone)) {
+        try {
+          phone = normalizePhone(str(b.phone, 40));
+        } catch {
+          throw new HrError(
+            "phone_invalid",
+            400,
+            "that mobile number cannot be texted",
+          );
+        }
+      }
+      if (phone !== h.phone && h.provisioning.length > 0 && !h.provisionedPhone) {
+        next.provisionedPhone = h.phone;
+      }
+      next.phone = phone;
+    }
+    if (!next.phone && !next.email) {
+      throw new HrError("contact_required", 400, "add a mobile number or an email");
+    }
+    if (b.startDate !== undefined) {
+      const startDate = str(b.startDate);
+      if (startDate && !/^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
+        throw new HrError("date_invalid", 400, "the start date is not a date");
+      }
+      next.startDate = startDate;
+    }
+    if (b.departmentId !== undefined && str(b.departmentId, 80) !== h.departmentId) {
+      const dept = await ownDept(this, user.id, str(b.departmentId, 80));
+      const moved = moveToDepartment(h, dept, await this.docs.listByUser(user.id));
+      next.departmentId = dept.id;
+      next.departmentName = dept.name;
+      next.packet = moved.packet;
+      next.systemIds = moved.systemIds;
+    }
+    // a move that left nothing unsigned completes the packet, as the last signature would
+    const completes = ["invited", "opened", "signing", "expired"].includes(h.status) &&
+      allDone(next.packet) && !allDone(h.packet);
+    if (completes) {
+      next.status = "signed";
+      next.signedAt = next.updatedAt;
+    }
+    let out = await this.hires.put(next);
+    if (completes) {
+      await this.notices.notifyComplete(out);
+      const settings = await this.notices.settingsFor(user.id);
+      if (settings.autoProvision) out = await this.provisioner.run(out);
+    }
+    return view(this, out);
   }
 
   /** REQ-884b — resend, or re-issue an expired link with a rotated token */

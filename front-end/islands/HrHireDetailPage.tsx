@@ -4,6 +4,7 @@
  * and email previews, the frozen packet with each document's proof (the signature image or the
  * acknowledgment, the printed name, the audit line), the accounts (each system's arm: created,
  * manual step → Mark done, failed → Retry), and Offboard. Strings: hr.detail.*, hr.proof.*.
+ * REQ-1253: Edit in the head — the hire's six fields, saved in place (any status, offboarded too).
  */
 import { useEffect, useState } from "preact/hooks";
 import {
@@ -13,6 +14,7 @@ import {
   type Proof,
 } from "../clients/hr.ts";
 import Backdrop from "../components/Backdrop.tsx";
+import HireEditModal from "../components/hr/HireEditModal.tsx";
 import {
   friendlyHr,
   Progress,
@@ -32,6 +34,7 @@ export default function HrHireDetailPage({ id }: { id: string }) {
   const [missing, setMissing] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
   const [offOpen, setOffOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [proof, setProof] = useState<
     { proof: Proof; name: string } | null
@@ -105,6 +108,15 @@ export default function HrHireDetailPage({ id }: { id: string }) {
         </div>
         <StatusChip status={h.status} />
         <div class="field-actions">
+          <button
+            type="button"
+            class="btn btn--ghost btn--sm"
+            data-cy="hr-detail-edit"
+            disabled={busy}
+            onClick={() => setEditOpen(true)}
+          >
+            <I d={ICN.pencil} size={14} /> {t("hr.hires.edit")}
+          </button>
           {!closed && (
             <button
               type="button"
@@ -388,6 +400,16 @@ export default function HrHireDetailPage({ id }: { id: string }) {
             </div>
           </div>
         </Backdrop>
+      )}
+      {editOpen && (
+        <HireEditModal
+          hire={h}
+          onClose={() => setEditOpen(false)}
+          onSaved={(saved) => {
+            setEditOpen(false);
+            setH(saved);
+          }}
+        />
       )}
       {offOpen && (
         <Backdrop
