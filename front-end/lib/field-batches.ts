@@ -134,3 +134,20 @@ export function batchDeletedFlash(
     ? `${t("field.lt.deleted")} ${t("field.lt.deletedKept", { n: r.kept })}`
     : t("field.lt.deleted");
 }
+
+/**
+ * REQ-1260: the batch the page shows once `deletedId` is gone from `rows`
+ * (the list as the server now has it) — the open batch stays open unless it
+ * was the one deleted; then the newest batch left, or none. `moved` says the
+ * open batch changed, so the page resets what belonged to the old one.
+ */
+export function openAfterDelete<B extends { id: string }>(
+  rows: B[],
+  open: B | null,
+  deletedId: string,
+): { open: B | null; moved: boolean } {
+  if (open && open.id !== deletedId) {
+    return { open: rows.find((b) => b.id === open.id) ?? open, moved: false };
+  }
+  return { open: rows[0] ?? null, moved: true };
+}

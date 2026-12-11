@@ -2357,6 +2357,63 @@ Deno.test("REQ-1237 delete a batch — its drafts are deleted and their tasks un
   });
 });
 
+// REQ-1260 — "in v2 earlier batches is not deleteable only the current."
+Deno.test("REQ-1260 delete an EARLIER batch — its draft goes and its tasks are free, its sent invoice stays; the current batch, its draft and its tasks' stamps are untouched, though both ranges cover the same day", async () => {
+  await withServer(async (call) => {
+    const H = await login(call);
+    const today = fieldToday();
+    const mk = async (name: string, address: string) => {
+      const c = (await call("POST", "/customers", { name, email: `${name.replace(/\W+/g, ".").toLowerCase()}@blackhole.postmarkapp.com` }, H)).body;
+      const s = await call("POST", "/field/subscriptions", { customerId: c.id, address, startDate: today, items: [{ taskTypeName: "Lawn", priceCents: 6500 }] }, H);
+      assertEquals(s.status, 201, JSON.stringify(s.body));
+      return c as { id: string };
+    };
+    const ana = await mk("Ana Torres", "725 Frederick Rd, Rockingham, VA");
+    const cal = await mk("Cal Ortiz", "785 Frederick Rd, Rockingham, VA");
+    const bob = await mk("Bob Reyes", "845 Frederick Rd, Rockingham, VA");
+    const w = (await call("POST", "/field/workers", { name: "Mario", phoneNumber: "8435550997", pin: "2468" }, H)).body;
+    for (const r of (await call("GET", "/field/regions", undefined, H)).body) await call("PUT", `/field/regions/${r.id}/worker`, { workerId: w.id }, H);
+    await call("POST", "/field/tasks/generate", { date: today }, H);
+    const tasks = async () => (await call("GET", `/field/tasks?date=${today}`, undefined, H)).body as { id: string; customerId: string; invoiceId?: string }[];
+    const done = async (...cs: { id: string }[]) => {
+      for (const t of (await tasks()).filter((t) => cs.some((c) => c.id === t.customerId))) {
+        assertEquals((await call("PUT", `/field/tasks/${t.id}`, { status: "complete" }, H)).status, 200);
+      }
+    };
+    const invOf = (batch: { invoices: { id: string; customerId: string }[] }, c: { id: string }) => batch.invoices.find((i) => i.customerId === c.id)!;
+    const stamp = async (c: { id: string }) => (await tasks()).filter((t) => t.customerId === c.id).map((t) => t.invoiceId);
+
+    // the EARLIER batch: last week → today, Ana (then sent) and Cal (a draft)
+    await done(ana, cal);
+    const earlier = (await call("POST", "/field/batches/pull", { from: shiftDate(today, -7), to: today }, H)).body;
+    assertEquals(earlier.invoices.length, 2, JSON.stringify(earlier));
+    assertEquals((await call("PUT", `/invoices/${invOf(earlier, ana).id}`, { status: "sent" }, H)).status, 200);
+    // the CURRENT batch: today, Bob (a draft)
+    await done(bob);
+    const current = (await call("POST", "/field/batches/pull", { from: today, to: today }, H)).body;
+    assertEquals(current.invoices.map((i: { customerId: string }) => i.customerId), [bob.id], JSON.stringify(current));
+    const listed = (await call("GET", "/field/batches", undefined, H)).body;
+    assertEquals(listed.map((b: { id: string }) => b.id), [current.id, earlier.id], "newest first");
+
+    const r = await call("DELETE", `/field/batches/${earlier.id}`, undefined, H);
+    assertEquals([r.status, r.body], [200, { ok: true, deleted: 1, kept: 1 }], JSON.stringify(r.body));
+    // the earlier batch: gone, its draft deleted and freed, its sent invoice a real invoice still
+    assertEquals((await call("GET", `/field/batches/${earlier.id}`, undefined, H)).status, 404);
+    assertEquals((await call("GET", `/invoices/${invOf(earlier, cal).id}`, undefined, H)).status, 404, "Cal's draft is deleted");
+    assertEquals(await stamp(cal), [undefined], "Cal's task can be billed again");
+    assertEquals((await call("GET", `/invoices/${invOf(earlier, ana).id}`, undefined, H)).body.status, "sent");
+    assertEquals(await stamp(ana), [invOf(earlier, ana).id], "Ana's task stays billed");
+    // the current batch: untouched
+    const left = (await call("GET", "/field/batches", undefined, H)).body;
+    assertEquals(left.map((b: { id: string; invoiceIds: string[] }) => [b.id, b.invoiceIds]), [[current.id, [invOf(current, bob).id]]]);
+    assertEquals((await call("GET", `/invoices/${invOf(current, bob).id}`, undefined, H)).body.status, "draft", "Bob's draft is still a draft");
+    assertEquals(await stamp(bob), [invOf(current, bob).id], "Bob's task is still on the current batch's draft");
+    // a later pull bills only what the deleted batch freed
+    const again = await call("POST", "/field/batches/pull", { from: today, to: today }, H);
+    assertEquals([again.status, again.body.invoices.map((i: { customerId: string }) => i.customerId)], [201, [cal.id]]);
+  });
+});
+
 Deno.test("REQ-810 remove a line — exactly its task is freed and the amount drops; the overhead line just leaves; a stale guard is 409 with the current invoice; the last task line removes the invoice; a sent invoice is 409", async () => {
   await withServer(async (call) => {
     const { H, ana, batch, anaInv, bobInv, tasks } = await pulledTwo(call);

@@ -798,6 +798,66 @@
 .lt-delete .inv__ask {
   justify-content: flex-end;
 }
+/* REQ-1260: every row of Earlier batches has its own Delete batch, at the row's right end;
+   its question opens under the row (no rule between them), at the right like the open batch's */
+.lt-past__del {
+  width: 1%;
+  white-space: nowrap;
+  text-align: right;
+}
+.lt-past .lt-past__row--asking td {
+  border-bottom: 0;
+}
+.lt-past__ask td {
+  padding-top: 0;
+}
+.lt-past__ask .inv__ask {
+  justify-content: flex-end;
+}
+.lt-past__note {
+  width: fit-content;
+  max-width: 100%;
+  margin-bottom: 10px;
+}
+/* on a phone a row is two lines — its dates, then its counts, its total and the bin (named for a
+   screen reader; the words would not fit) — so nothing is squeezed into a column a word wide */
+@media (max-width: 720px) {
+  .lt-past,
+  .lt-past tbody {
+    display: block;
+  }
+  .lt-past tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    border-bottom: 1px solid rgba(26,83,92,.06);
+  }
+  .lt-past tr:last-child,
+  .lt-past tr.lt-past__row--asking {
+    border-bottom: 0;
+  }
+  .lt-past td {
+    border-bottom: 0;
+  }
+  .lt-past__row td:first-child {
+    grid-column: 1 / -1;
+    padding-bottom: 0;
+  }
+  .lt-past__del {
+    width: auto;
+  }
+  .lt-past__del-word {
+    display: none;
+  }
+  .lt-past__del .btn {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .lt-past tr.lt-past__ask,
+  .lt-past__ask td {
+    display: block;
+  }
+}
 .inv__ask {
   display: flex;
   gap: 6px;
