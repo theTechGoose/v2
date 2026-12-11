@@ -141,6 +141,8 @@ import {
 import { Icon } from "../components/ui/Icon.tsx";
 import AddressAutocomplete from "../components/AddressAutocomplete.tsx"; // REQ-861
 import { addressPick, type AddressSuggestion } from "../lib/mapbox.ts"; // REQ-861
+import { type LegalField, legalFieldPatch } from "../lib/identity-legal.ts"; // REQ-1254
+import { payLinkEditError, replacePayLink } from "../lib/pay-link-edit.ts"; // REQ-1255
 import {
   accountIdleMinutes,
   IDLE_LOGOUT_CHOICES,
@@ -528,6 +530,14 @@ function EditCard(
   const [biz, setBiz] = useState(snapshot.identity?.businessName ?? "");
   // REQ-038 (NW-06b): the business website — surfaces on every From block.
   const [site, setSite] = useState(snapshot.identity?.websiteUrl ?? "");
+  // REQ-1254: the legal name and license number — shown on the identity card, edited here
+  const [legal, setLegal] = useState<Record<LegalField, string>>({
+    legalName: snapshot.identity?.legalName ?? "",
+    businessLicense: snapshot.identity?.businessLicense ?? "",
+  });
+  const [legalErr, setLegalErr] = useState<
+    Partial<Record<LegalField, string>>
+  >({});
   // REQ-174: the default days a customer has to pay an invoice
   const [netDays, setNetDays] = useState(
     String(accountNetDays(snapshot.identity?.invoiceNetDays)),
@@ -777,6 +787,72 @@ function EditCard(
             aria-label={t.ariaEditWebsite}
           />
         </label>
+        {/* REQ-1254: the legal name and license number, saved on blur like the boxes above */}
+        {([
+          [
+            "legalName",
+            "settings-legal-name",
+            t.legalName,
+            "settings.legalNamePh",
+          ],
+          [
+            "businessLicense",
+            "settings-license",
+            t.license,
+            "settings.licensePh",
+          ],
+        ] as const).map(([field, cy, label, ph]) => (
+          <label key={field} style="display:block;grid-column:1 / -1">
+            <span style={labelStyle}>{label}</span>
+            <input
+              type="text"
+              class="settings-edit__input"
+              style={inputStyle}
+              data-cy={cy}
+              value={legal[field]}
+              placeholder={tFor(fieldLang, ph)}
+              disabled={busy === "identity"}
+              aria-invalid={legalErr[field] ? "true" : undefined}
+              aria-label={label}
+              onInput={(e) => {
+                setSaved(false);
+                const v = (e.target as HTMLInputElement).value;
+                setLegal((cur) => ({ ...cur, [field]: v }));
+                setLegalErr((cur) => ({ ...cur, [field]: undefined }));
+              }}
+              onBlur={() => {
+                const res = legalFieldPatch(
+                  field,
+                  legal[field],
+                  snapshot.identity?.[field],
+                );
+                if (!res) {
+                  return;
+                }
+                if ("error" in res) {
+                  setLegalErr((cur) => ({ ...cur, [field]: res.error }));
+                  return;
+                }
+                setLegal((cur) => ({
+                  ...cur,
+                  [field]: res.patch[field] ?? "",
+                }));
+                saveIdentity(res.patch);
+              }}
+            />
+            {legalErr[field]
+              ? (
+                <span
+                  role="alert"
+                  data-cy={`${cy}-error`}
+                  style="display:block;margin-top:4px;font-size:12px;color:#a83b3b"
+                >
+                  {tFor(fieldLang, legalErr[field]!)}
+                </span>
+              )
+              : null}
+          </label>
+        ))}
         <label style="display:block;grid-column:1 / -1">
           <span style={labelStyle}>{t.netDays}</span>
           <input
@@ -1924,6 +2000,30 @@ function PayLinksCard(
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  // REQ-1255: one row open for editing at a time — its name and URL in place
+  const [editId, setEditId] = useState<string | null>(null);
+  const [draft, setDraft] = useState({ name: "", url: "" });
+  const [editErr, setEditErr] = useState<string | null>(null);
+
+  function openEdit(l: { id: string; name: string; url: string }) {
+    setEditId(l.id);
+    setDraft({ name: l.name, url: l.url });
+    setEditErr(null);
+    setErr(null);
+  }
+
+  async function saveEdit(id: string) {
+    // the same rules as Add link, said in the row; nothing is sent when they fail
+    const key = payLinkEditError(links, id, draft);
+    if (key) {
+      setEditErr(tFor(lang, key));
+      return;
+    }
+    if (await persist(replacePayLink(links, id, draft))) {
+      setEditId(null);
+      setEditErr(null);
+    }
+  }
 
   async function persist(next: Array<Record<string, unknown>>) {
     const checked = checkPayLinks(next);
@@ -2000,33 +2100,130 @@ function PayLinksCard(
               <li
                 key={l.id}
                 data-cy={`pay-link-row-${l.id}`}
-                style="display:flex;align-items:center;gap:10px;border:1px solid var(--brand-green,#519843);border-radius:10px;padding:10px 12px;background:#fff"
+                style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;border:1px solid var(--brand-green,#519843);border-radius:10px;padding:10px 12px;background:#fff"
               >
-                <span style="flex:1;min-width:0;display:grid">
-                  <span style="font-weight:700;font-size:14px;color:var(--fg);overflow-wrap:anywhere">
-                    {l.name}
-                  </span>
-                  <span style="font-size:12px;color:var(--fg-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
-                    {l.url}
-                  </span>
-                </span>
-                <a
-                  href={l.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style="flex:none;font-size:13px;font-weight:600;color:var(--fg-muted);text-decoration:none;padding:8px 6px"
-                >
-                  {tFor(lang, "settings.payLinks.test")}
-                </a>
-                <button
-                  type="button"
-                  style={`${btnSecondary};flex:none`}
-                  disabled={busy}
-                  data-cy={`pay-link-remove-${l.id}`}
-                  onClick={() => persist(links.filter((x) => x.id !== l.id))}
-                >
-                  {tFor(lang, "settings.payLinks.remove")}
-                </button>
+                {editId === l.id
+                  ? (
+                    // REQ-1255: the link's name and URL in place — Save (the one primary), Cancel (ghost)
+                    <div style="flex:1 1 100%;min-width:0;display:grid;gap:10px">
+                      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px">
+                        <label style="display:block;min-width:0">
+                          <span style={labelStyle}>
+                            {tFor(lang, "settings.payLinks.name")}
+                          </span>
+                          <input
+                            type="text"
+                            style={inputStyle}
+                            value={draft.name}
+                            maxLength={40}
+                            data-cy={`pay-link-edit-name-${l.id}`}
+                            onInput={(e) => {
+                              setEditErr(null);
+                              setDraft({
+                                ...draft,
+                                name: (e.target as HTMLInputElement).value,
+                              });
+                            }}
+                          />
+                        </label>
+                        <label style="display:block;min-width:0">
+                          <span style={labelStyle}>
+                            {tFor(lang, "settings.payLinks.url")}
+                          </span>
+                          <input
+                            type="url"
+                            inputMode="url"
+                            style={inputStyle}
+                            value={draft.url}
+                            autocomplete="off"
+                            spellcheck={false}
+                            data-cy={`pay-link-edit-url-${l.id}`}
+                            onInput={(e) => {
+                              setEditErr(null);
+                              setDraft({
+                                ...draft,
+                                url: (e.target as HTMLInputElement).value,
+                              });
+                            }}
+                          />
+                        </label>
+                      </div>
+                      {editErr
+                        ? (
+                          <span
+                            role="alert"
+                            data-cy={`pay-link-edit-err-${l.id}`}
+                            style="font-size:12px;color:#a83b3b"
+                          >
+                            {editErr}
+                          </span>
+                        )
+                        : null}
+                      <div style="display:flex;flex-wrap:wrap;gap:8px">
+                        <button
+                          type="button"
+                          style={btnPrimary}
+                          disabled={busy}
+                          data-cy={`pay-link-edit-save-${l.id}`}
+                          onClick={() => saveEdit(l.id)}
+                        >
+                          {tFor(lang, "settings.payLinks.save")}
+                        </button>
+                        <button
+                          type="button"
+                          style="padding:8px 14px;border-radius:8px;border:0;background:transparent;color:var(--fg-muted);cursor:pointer;font:inherit;font-weight:600"
+                          disabled={busy}
+                          data-cy={`pay-link-edit-cancel-${l.id}`}
+                          onClick={() => {
+                            setEditId(null);
+                            setEditErr(null);
+                          }}
+                        >
+                          {tFor(lang, "settings.payLinks.cancel")}
+                        </button>
+                      </div>
+                    </div>
+                  )
+                  : (
+                    <>
+                      <span style="flex:1 1 140px;min-width:0;display:grid">
+                        <span style="font-weight:700;font-size:14px;color:var(--fg);overflow-wrap:anywhere">
+                          {l.name}
+                        </span>
+                        <span style="font-size:12px;color:var(--fg-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+                          {l.url}
+                        </span>
+                      </span>
+                      <a
+                        href={l.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style="flex:none;font-size:13px;font-weight:600;color:var(--fg-muted);text-decoration:none;padding:8px 6px"
+                      >
+                        {tFor(lang, "settings.payLinks.test")}
+                      </a>
+                      {/* REQ-1255: Edit on the row — no remove-and-add-again */}
+                      <button
+                        type="button"
+                        style={`${btnSecondary};flex:none`}
+                        disabled={busy}
+                        data-cy={`pay-link-edit-${l.id}`}
+                        onClick={() => openEdit(l)}
+                      >
+                        {tFor(lang, "settings.payLinks.edit")}
+                      </button>
+                      <button
+                        type="button"
+                        style={`${btnSecondary};flex:none`}
+                        disabled={busy}
+                        data-cy={`pay-link-remove-${l.id}`}
+                        onClick={() =>
+                          persist(links.filter((x) => x.id !== l.id))}
+                      >
+                        {tFor(lang, "settings.payLinks.remove")}
+                      </button>
+                    </>
+                  )}
               </li>
             ))}
           </ul>

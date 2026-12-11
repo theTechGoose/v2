@@ -2,6 +2,7 @@
 import { api, type ApiOptions } from "../lib/api.ts";
 import type { CatalogEntry, HrSystem } from "./hr.ts";
 
+/** REQ-1258: `label` — the owner's name for a bought line, when they gave one */
 export type LineSummary =
   | { status: "none" }
   | { status: "active"; number: string; kind: "env" }
@@ -11,10 +12,17 @@ export type LineSummary =
     kind: "subaccount";
     /** REQ-920d — the line's texting registration */
     a2p: "none" | "pending" | "registered" | "failed";
+    label?: string;
   }
   /** REQ-920d — a house line (REQ-920b): registered through the platform's verified campaign */
-  | { status: "active"; number: string; kind: "main"; a2p: "house" }
-  | { status: "released"; number: string; kind: "subaccount" };
+  | {
+    status: "active";
+    number: string;
+    kind: "main";
+    a2p: "house";
+    label?: string;
+  }
+  | { status: "released"; number: string; kind: "subaccount"; label?: string };
 
 export interface SystemsSummary {
   email: { provider: "postmark"; configured: boolean; from: string };

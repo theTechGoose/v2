@@ -5,7 +5,8 @@
  *                                   imagery's provider/date/resolution, nearby building outlines
  *   GET  /roof/image?lat&lng&m&px   that window as a PNG (the USGS NAIP export, proxied)
  *   GET/POST /roof/measurements, GET/PUT/DELETE /roof/measurements/:id — the account's
- *   measurements, each answered with its summary (shared/roof-geometry).
+ *   measurements, each answered with its summary (shared/roof-geometry) and its name
+ *   (REQ-1257: the owner's, else the address).
  */
 import {
   Body,
@@ -40,7 +41,12 @@ const newId = () => crypto.randomUUID();
 
 export function view(m: RoofMeasurement): RoofMeasurementView {
   const { userId: _owner, ...rest } = m;
-  return { ...rest, summary: summarize(m.facets, m.wastePct) };
+  // REQ-1257 — a measurement with no name of its own reads as its address
+  return {
+    ...rest,
+    name: m.name || m.address,
+    summary: summarize(m.facets, m.wastePct),
+  };
 }
 
 @Controller("roof")
@@ -132,12 +138,13 @@ export class RoofController {
   @Post("measurements")
   async create(@Context() ctx: ExecutionContext, @Body() raw: unknown) {
     const user = await requireUser(ctx, this.sessions, this.users);
-    const input = parseMeasurementInput(raw);
+    const { name, ...input } = parseMeasurementInput(raw);
     const now = new Date().toISOString();
     const m: RoofMeasurement = {
       id: newId(),
       userId: user.id,
       ...input,
+      ...(name ? { name } : {}),
       createdAt: now,
       updatedAt: now,
     };
@@ -159,10 +166,15 @@ export class RoofController {
   ) {
     const user = await requireUser(ctx, this.sessions, this.users);
     const cur = await this.store.getOwned(id, user.id);
-    const input = parseMeasurementInput(raw);
+    // REQ-1257 — the edit lands on THIS measurement, a new address included; no name sent keeps
+    // the one it has, "" goes back to the address
+    const { name, ...input } = parseMeasurementInput(raw);
+    const { name: curName, ...rest } = cur;
+    const nextName = name === undefined ? curName : name;
     const m: RoofMeasurement = {
-      ...cur,
+      ...rest,
       ...input,
+      ...(nextName ? { name: nextName } : {}),
       updatedAt: new Date().toISOString(),
     };
     await this.store.put(m);

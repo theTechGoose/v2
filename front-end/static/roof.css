@@ -221,9 +221,33 @@
   margin-bottom: 8px;
   flex-wrap: wrap;
 }
+.roof__scard-main {
+  flex: 1 1 220px;
+  min-width: 0;
+}
 .roof__scard-addr {
   font-weight: 700;
   color: var(--fg, #144852);
+  overflow-wrap: anywhere;
+}
+/* REQ-1257 — the bar that says which saved measurement is open */
+.roof__editing {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--border, #e3e7e2);
+  border-radius: 12px;
+  background: var(--mint-100, #f3faf2);
+}
+.roof__editing-name {
+  font-weight: 700;
+  color: var(--fg, #144852);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .roof__scard-meta {
   font-size: 13px;
