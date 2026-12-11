@@ -31,7 +31,7 @@ async function verify(http: StoryTools["http"], phone: string) {
   return { cookie, auth: { ...JSON_HEADERS, cookie } };
 }
 
-Deno.test("REQ-359: /customers highlights Customers; no sidebar link is underlined on /customers or /assistant (demo p15-4)", (t) =>
+Deno.test("REQ-359: /customers highlights Customers; no sidebar link is underlined on /customers or /assistant (demo p15-4) (REQ-1240: on the customer page)", (t) =>
   story(t, async ({ page, expect, http, baseUrl }) => {
     const user = await verify(http, `+1512${digits()}`);
     await (await http("/api/me", {
@@ -60,12 +60,13 @@ Deno.test("REQ-359: /customers highlights Customers; no sidebar link is underlin
 
     await page.goto("/customers");
     const nav = page.locator(".sb__nav");
-    // REQ-924 AMENDMENT: /customers rests on the Customers context — its "All customers" row
-    // (a link to /customers) is the active one; the root's Billing folder is behind Back
-    await nav.locator("[data-cy='nav-customers-all']").waitFor({
+    // REQ-924 AMENDMENT: /customers rests on the Customers context; the root's Billing folder is
+    // behind Back. REQ-1240: there is no "All customers" row — on /customers with no customer yet
+    // (the new view's empty state) the Customers context's New customer row is the active one
+    await nav.locator("[data-cy='nav-customers-new']").waitFor({
       timeout: 20_000,
     });
-    await page.locator("a.nav-item[href='/customers']").waitFor({
+    await page.locator("[data-cy='customers-home']").waitFor({
       timeout: 20_000,
     });
     expect.eq(
@@ -74,9 +75,9 @@ Deno.test("REQ-359: /customers highlights Customers; no sidebar link is underlin
       "exactly one active row on /customers",
     );
     expect.eq(
-      await nav.locator("a.nav-item--active[href='/customers']").count(),
+      await nav.locator("a.nav-item--active[data-cy='nav-customers-new']").count(),
       1,
-      "the Customers row is the active one",
+      "the Customers context's New customer row is the active one",
     );
     let lines = await underlined();
     expect(

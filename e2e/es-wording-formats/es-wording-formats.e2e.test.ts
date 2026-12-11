@@ -34,7 +34,7 @@ async function signInEs(http: StoryTools["http"], page: StoryTools["page"], base
 
 const ES_MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 
-Deno.test("REQ-276: a Spanish contractor reads Spanish formats and wording — the date line is 'Miércoles · 11 de noviembre', no calque, no 'pipeline'", (t) =>
+Deno.test("REQ-276: a Spanish contractor reads Spanish formats and wording — the date line is 'Miércoles · 11 de noviembre', no calque, no 'pipeline' (REQ-1240: on the customer page)", (t) =>
   story(t, async ({ page, expect, http, baseUrl }) => {
     await signInEs(http, page, baseUrl);
 
@@ -51,8 +51,9 @@ Deno.test("REQ-276: a Spanish contractor reads Spanish formats and wording — t
     expect(text.includes(want), `date line in Spanish order ("${want}"): "${text}"`);
     expect(/^[A-ZÁÉÍÓÚÑ]/.test(text), `date line opens with a capital: "${text}"`);
 
+    // REQ-1240: the board's hero ("Son los que te dan de comer.") is gone — the new view's empty state
     await page.goto("/customers");
-    await expect.see("Son los que te dan de comer.");
+    await page.locator("[data-cy='customers-home']").waitFor({ timeout: 20_000 });
     const customers = await page.locator("body").innerText();
     expect(!/luces encendidas/i.test(customers), "no 'luces encendidas' calque on /customers");
 

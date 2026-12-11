@@ -9,6 +9,8 @@
  *   - DashTopbar exposes `pageTitleKey` and hands it to topbarGreeting;
  *   - every app page except /dashboard passes its sidebar label key (nav.* / appNav.settings),
  *     so the greeting lives on /dashboard only; each key exists in en and es.
+ * REQ-1240: /customers (routes/clients/index.tsx) is the customer page now; its top bar is the
+ * customer page's (REQ-924 (b): menu, search, EN/ES — no greeting), so it carries no pageTitleKey.
  */
 import * as fs from "fs";
 import * as path from "path";
@@ -31,7 +33,6 @@ const tIn =
 const PAGES: Record<string, string> = {
   "front-end/routes/invoices/index.tsx": "nav.invoices",
   "front-end/routes/quotes/index.tsx": "nav.quotes",
-  "front-end/routes/clients/index.tsx": "nav.clients",
   "front-end/routes/payments/index.tsx": "nav.payments",
   "front-end/routes/settings/index.tsx": "appNav.settings",
   "front-end/routes/field/subscriptions.tsx": "nav.subscriptions",
@@ -93,6 +94,12 @@ describe("REQ-619 (cycle 4, p4-p3d) the topbar names the page; the greeting is /
       expect(dicts.es[key]).toBeTruthy();
     },
   );
+
+  test("REQ-619 front-end/routes/clients/index.tsx never greets: it draws the customer page's top bar (REQ-1240: on the customer page)", () => {
+    const src = read("front-end/routes/clients/index.tsx");
+    expect(src).toMatch(/<DashTopbar\s+minimal\b/);
+    expect(src).not.toMatch(/greetingOverride|greetingName/);
+  });
 
   test("REQ-619 /dashboard is the one page that greets (no pageTitleKey)", () => {
     expect(read("front-end/routes/dashboard/index.tsx")).not.toMatch(

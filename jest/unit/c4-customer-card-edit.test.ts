@@ -11,6 +11,8 @@
  *    /customers, and /customers had no way to open one card from the URL.
  *
  * Pure logic: front-end/lib/customer-card-edit.ts; wiring: the island sources.
+ * REQ-1240: the board's tests were removed with the board (SUPERSEDED). `?open=<id>` and the fix
+ * link now open the customer's own page, where Edit details carries the phone, email and address.
  */
 import * as fs from "fs";
 import * as path from "path";
@@ -35,10 +37,10 @@ describe("REQ-600 (cycle 4, M5) customer-card-edit — the card's contact edits"
     expect(openIdFromSearch(undefined)).toBeNull();
   });
 
-  it("REQ-600 customerFixHref points at the customer's own card", () => {
+  it("REQ-600 customerFixHref points at the customer's own page (REQ-1240: on the customer page)", () => {
     const { customerFixHref } = ce();
-    expect(customerFixHref("c-42")).toBe("/customers?open=c-42");
-    expect(customerFixHref("a b")).toBe("/customers?open=a%20b");
+    expect(customerFixHref("c-42")).toBe("/customers/c-42");
+    expect(customerFixHref("a b")).toBe("/customers/a%20b");
     expect(customerFixHref(undefined)).toBe("/customers");
     expect(customerFixHref("")).toBe("/customers");
   });
@@ -77,54 +79,23 @@ describe("REQ-600 (cycle 4, M5) customer-card-edit — the card's contact edits"
   });
 });
 
-describe("REQ-600 (cycle 4, M5) wiring — the card can be edited and deep-linked", () => {
-  const board = read("front-end/islands/ClientsBoard.tsx");
-  const page = read("front-end/islands/ClientsPage.tsx");
+describe("REQ-600 (cycle 4, M5) wiring — the customer can be deep-linked", () => {
+  const route = read("front-end/routes/clients/index.tsx");
   const batches = read("front-end/islands/FieldBatchesPage.tsx");
 
-  it("REQ-600 the Phone and Email rows render even when empty", () => {
-    expect(board).not.toMatch(/\{c\.phoneNumber && \(/);
-    expect(board).not.toMatch(/\{c\.email && \(/);
-    // one in-place editor per row, each always rendered
-    for (const cy of ["edit", "input", "save"]) {
-      expect(board).toContain("`ccard2-" + cy + "-${field}`");
-    }
-    for (const f of ["phone", "email", "address"]) {
-      expect(board).toMatch(new RegExp(`<EditRow\\s+field="${f}"`));
-    }
-  });
-
-  it("REQ-600 the card saves through clientsClient.update with the shared rule", () => {
-    expect(board).toContain("clientsClient.update");
-    expect(board).toContain("cardFieldPatch");
-    expect(board).toContain("apiFieldErrorKey");
-  });
-
-  it("REQ-600 the Address row is no dead <div> with an arrow", () => {
-    expect(board).not.toMatch(
-      /<div class="ccard2__panel-row">\s*<span class="ccard2__panel-row-icon">\s*<I d=\{ICN\.pin\}/,
-    );
-  });
-
-  it("REQ-600 /customers?open=<id> opens that card", () => {
-    expect(board + page).toContain("openIdFromSearch");
+  it("REQ-600 /customers?open=<id> opens that customer (REQ-1240: on the customer page)", () => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { customersEntry } = require("../../front-end/lib/customers-home");
+    expect(customersEntry("?open=c-42")).toEqual({
+      kind: "page",
+      href: "/customers/c-42",
+    });
+    expect(route).toMatch(/customersEntry\(ctx\.url\.searchParams\)/);
+    expect(route).toMatch(/entry\.kind === "page"\) return goTo\(entry\.href\)/);
   });
 
   it("REQ-600 the batch send's fix opens the customer's card", () => {
     expect(batches).not.toContain('href="/customers"');
     expect(batches).toContain("customerFixHref(f.customerId)");
-  });
-
-  it("REQ-600 en and es carry the card's edit copy", () => {
-    for (const k of [
-      "clientsBoard.panel.addPhone",
-      "clientsBoard.panel.addEmail",
-      "clientsBoard.panel.addAddress",
-      "clientsBoard.panel.saveError",
-    ]) {
-      expect(typeof en[k]).toBe("string");
-      expect(typeof es[k]).toBe("string");
-      expect(en[k]).not.toBe(es[k]);
-    }
   });
 });

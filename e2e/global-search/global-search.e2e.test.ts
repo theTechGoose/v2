@@ -96,7 +96,7 @@ async function searchFor(
   return await page.locator(`${panel} ${selector}`).innerText();
 }
 
-Deno.test("REQ-207 + REQ-799: '742 ever' and 'inv-1' bring up invoice INV-001 for Zelda Ortiz, Enter opens the invoice itself, 'C-001' brings up the customer and a click opens her sheet, a quote row opens the quote panel", (t) =>
+Deno.test("REQ-207 + REQ-799: '742 ever' and 'inv-1' bring up invoice INV-001 for Zelda Ortiz, Enter opens the invoice itself, 'C-001' brings up the customer and a click opens her page (REQ-1240: on the customer page), a quote row opens the quote panel", (t) =>
   story(t, async ({ page, expect, http, baseUrl }) => {
     const { auth } = await signIn(http, page, baseUrl);
     // a new account's /dashboard lands on the /welcome wizard until every question is answered (REQ-091)
@@ -184,22 +184,20 @@ Deno.test("REQ-207 + REQ-799: '742 ever' and 'inv-1' bring up invoice INV-001 fo
       byCustomerNumber.includes("1 invoice"),
       `the customer row counts its documents (${byCustomerNumber})`,
     );
+    // REQ-799: the customer herself, not the bare roster — REQ-1240: her own page (the sheet is gone)
     await clickUntil(
       page,
       row("customer", "C-001"),
-      () => Promise.resolve(new URL(page.url()).pathname === "/customers"),
+      () =>
+        Promise.resolve(
+          new URL(page.url()).pathname === `/customers/${customer.id}`,
+        ),
     );
-    // REQ-799: the customer herself — her sheet, not the bare roster
-    expect.eq(
-      new URL(page.url()).searchParams.get("open"),
-      customer.id,
-      `the row click opened the customer (${page.url()})`,
-    );
-    await page.locator("[data-cy='client-sheet']").waitFor({ timeout: 15_000 });
+    await page.locator("[data-cy='cws-name']").waitFor({ timeout: 15_000 });
     expect(
-      (await page.locator("[data-cy='client-sheet-name']").innerText())
+      (await page.locator("[data-cy='cws-name']").innerText())
         .includes("Zelda Ortiz"),
-      "the client sheet names her",
+      "her page names her",
     );
 
     // REQ-799: a quote row opens the quote's panel
@@ -258,7 +256,7 @@ Deno.test("REQ-519 (demo cycle 3, M33): the header search is accent-blind and wo
     }
   }));
 
-Deno.test("REQ-799 phone: at 390px the topbar search is the Customers page's search — visible, it finds Zelda and opens her sheet", (t) =>
+Deno.test("REQ-799 phone: at 390px the topbar search is the Customers page's search — visible, it finds Zelda and opens her page (REQ-1240: on the customer page)", (t) =>
   story(t, async ({ page, expect, http, baseUrl }) => {
     const { auth } = await signIn(http, page, baseUrl);
     await answerQuestions(http, auth, { name: "Search Story" });
@@ -270,8 +268,17 @@ Deno.test("REQ-799 phone: at 390px the topbar search is the Customers page's sea
         address: "742 Evergreen Terrace",
       }),
     })).json();
+    // REQ-1240: /customers opens the first customer's page — make it another one's, so the search
+    // has somewhere to go
+    await (await http("/api/customers", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ name: "Aaron Abbott" }),
+    })).body?.cancel();
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/customers");
+    await page.locator("[data-cy='cws-name']", { hasText: "Aaron Abbott" })
+      .waitFor({ timeout: 20_000 });
     // no search box of the page's own; the topbar's is visible on the phone
     expect.eq(
       await page.locator("[data-cy='clients-search']").count(),

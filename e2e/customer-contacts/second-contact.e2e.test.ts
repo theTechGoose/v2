@@ -5,13 +5,15 @@
  * In a browser, on a fresh account: New customer → "Add a second phone" and
  * "Add a second email" reveal the second fields; the customer is saved with two
  * phones and two emails; all four show — each a tel: / mailto: link — on the
- * board's card, the client sheet and the customer's page, and again after a
- * reload; the top bar finds the customer by the second phone. Looked at
- * 1280 px and 390 px wide, nothing clipped, overlapping or wider than the
- * screen.
+ * customer's page, and again after a reload; the top bar finds the customer by
+ * the second phone. Looked at 1280 px and 390 px wide, nothing clipped,
+ * overlapping or wider than the screen.
+ * REQ-1240: the board's card and the client sheet are gone (SUPERSEDED) — the
+ * form opens in the new view and the customer's page is where the four show.
  */
 import { story, type StoryTools } from "#shots";
-import { clickUntil, shows, signIn, typeKeys } from "../_shared/story-kit.ts";
+import { signIn, typeKeys } from "../_shared/story-kit.ts";
+import { openEditForm, openNewCustomerForm } from "../_shared/customer-page.ts";
 
 type Page = StoryTools["page"];
 
@@ -66,6 +68,26 @@ async function layoutProblems(
   }, selectors);
 }
 
+/** the customer saved under `name`, read back through the API */
+async function savedByName(
+  http: StoryTools["http"],
+  auth: Record<string, string>,
+  name: string,
+): Promise<
+  {
+    id: string;
+    phoneNumber?: string;
+    phoneNumber2?: string;
+    email?: string;
+    email2?: string;
+  }
+> {
+  const list = await (await http("/api/customers", { headers: auth })).json();
+  const c = list.find((x: { name: string }) => x.name === name);
+  if (!c) throw new Error(`no customer named ${name}`);
+  return c;
+}
+
 /** the hrefs of the links matching each selector, read at once */
 async function hrefs(
   page: Page,
@@ -80,100 +102,6 @@ async function hrefs(
       ),
     sels,
   );
-}
-
-/** the card's flip (and any other finite animation) has ended — for a still screenshot */
-async function settled(page: Page) {
-  await page.evaluate(() =>
-    Promise.race([
-      Promise.all(
-        document.getAnimations()
-          .filter((a) => a.effect?.getTiming().iterations !== Infinity)
-          .map((a) => a.finished.catch(() => null)),
-      ),
-      new Promise((r) => setTimeout(r, 4_000)),
-    ])
-  );
-}
-
-async function openCard(page: Page, name: string) {
-  await page.locator(".ccard2", { hasText: name }).waitFor({ timeout: 20_000 });
-  await clickUntil(
-    page,
-    `.ccard2:has-text("${name}") .ccard2__name`,
-    async () => (await page.locator(".ccard2--open").count()) > 0,
-  );
-  await settled(page);
-}
-
-async function checkCard(
-  page: Page,
-  expect: StoryTools["expect"],
-  name: string,
-) {
-  await openCard(page, name);
-  const links = await hrefs(page, [
-    ".ccard2--open [data-cy='ccard2-link-phone']",
-    ".ccard2--open [data-cy='ccard2-link-phone2']",
-    ".ccard2--open [data-cy='ccard2-link-email']",
-    ".ccard2--open [data-cy='ccard2-link-email2']",
-  ]);
-  expect.eq(
-    links[".ccard2--open [data-cy='ccard2-link-phone']"],
-    "tel:+15125550141",
-    "card: phone 1 dials",
-  );
-  expect.eq(
-    links[".ccard2--open [data-cy='ccard2-link-phone2']"],
-    "tel:+17375550172",
-    "card: phone 2 dials",
-  );
-  expect.eq(
-    links[".ccard2--open [data-cy='ccard2-link-email']"],
-    `mailto:${E1}`,
-    "card: email 1 writes",
-  );
-  expect.eq(
-    links[".ccard2--open [data-cy='ccard2-link-email2']"],
-    `mailto:${E2}`,
-    "card: email 2 writes",
-  );
-}
-
-async function checkSheet(page: Page, expect: StoryTools["expect"]) {
-  await clickUntil(
-    page,
-    ".ccard2--open [data-cy='ccard2-open']",
-    () => shows(page, "[data-cy='client-sheet']"),
-  );
-  const links = await hrefs(page, [
-    "[data-cy='client-sheet-phone']",
-    "[data-cy='client-sheet-phone2']",
-    "[data-cy='client-sheet-email']",
-    "[data-cy='client-sheet-email2']",
-  ]);
-  expect.eq(
-    links["[data-cy='client-sheet-phone']"],
-    "tel:+15125550141",
-    "sheet: phone 1",
-  );
-  expect.eq(
-    links["[data-cy='client-sheet-phone2']"],
-    "tel:+17375550172",
-    "sheet: phone 2",
-  );
-  expect.eq(
-    links["[data-cy='client-sheet-email']"],
-    `mailto:${E1}`,
-    "sheet: email 1",
-  );
-  expect.eq(
-    links["[data-cy='client-sheet-email2']"],
-    `mailto:${E2}`,
-    "sheet: email 2",
-  );
-  await expect.see("Phone 2");
-  await expect.see("Email 2");
 }
 
 async function checkWorkspace(
@@ -205,20 +133,14 @@ async function checkWorkspace(
   }
 }
 
-Deno.test("REQ-1220: a customer with two phones and two emails — added through New customer, shown as links on the card, the sheet and the customer's page, again after a reload, found by the second phone in the top bar", (t) =>
+Deno.test("REQ-1220: a customer with two phones and two emails — added through New customer, shown as links on the customer's page, again after a reload, found by the second phone in the top bar (REQ-1240: on the customer page)", (t) =>
   story(t, async ({ page, expect, http, baseUrl, folder }) => {
     const { auth } = await signIn(http, page, baseUrl, {
       name: "Two Contacts",
     });
     const name = `Rosa Delgado ${Math.floor(Math.random() * 90_000) + 10_000}`;
     await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto("/customers");
-    await page.locator(".ph2__cta").waitFor({ timeout: 20_000 });
-    await clickUntil(
-      page,
-      ".ph2__cta",
-      () => shows(page, "[data-cy='customer-form']"),
-    );
+    await openNewCustomerForm(page);
     const form = page.locator("[data-cy='customer-form']");
 
     // the common case stays light: no second fields until asked for
@@ -281,7 +203,8 @@ Deno.test("REQ-1220: a customer with two phones and two emails — added through
       true,
       `POST /customers answered ${res.status()}`,
     );
-    const created = await res.json();
+    // the page moves on to her own page at once (REQ-1240), so read the saved record back
+    const created = await savedByName(http, auth, name);
     await form.waitFor({ state: "detached", timeout: 15_000 });
     expect.eq(
       JSON.stringify([
@@ -294,27 +217,12 @@ Deno.test("REQ-1220: a customer with two phones and two emails — added through
       "stored: two phones (as typed, like the first always was), two emails",
     );
 
-    // the board's card
-    await checkCard(page, expect, name);
-    const cardProblems = await layoutProblems(page, [
-      ".ccard2--open [data-cy='ccard2-row-phone']",
-      ".ccard2--open [data-cy='ccard2-row-phone2']",
-      ".ccard2--open [data-cy='ccard2-row-email']",
-      ".ccard2--open [data-cy='ccard2-row-email2']",
-    ]);
-    expect.eq(JSON.stringify(cardProblems), "[]", "card rows at 1280 px");
-    await page.screenshot({ path: `${folder}/card-1280.png` });
-
-    // the client sheet
-    await checkSheet(page, expect);
-    await page.screenshot({ path: `${folder}/sheet-1280.png` });
-
-    // reload: still there, on the card and the sheet
+    // the saved customer's own page opens (REQ-1240), and a fresh load of it
+    await page.waitForURL((u) => u.pathname === `/customers/${created.id}`, {
+      timeout: 20_000,
+    });
+    await checkWorkspace(page, expect, created.id);
     await page.reload();
-    await checkCard(page, expect, name);
-    await checkSheet(page, expect);
-
-    // the customer's page
     await checkWorkspace(page, expect, created.id);
     expect.eq(
       JSON.stringify(
@@ -332,12 +240,8 @@ Deno.test("REQ-1220: a customer with two phones and two emails — added through
       fullPage: true,
     });
 
-    // Edit customer opens with both second fields already shown and filled
-    await clickUntil(
-      page,
-      "[data-cy='customer-workspace'] .cws-info .cws-btn--ghost",
-      () => shows(page, "[data-cy='customer-form']"),
-    );
+    // Edit details (More) opens with both second fields already shown and filled
+    await openEditForm(page);
     expect.eq(
       await form.locator("[data-cy='cf-phone2']").inputValue(),
       P2,
@@ -384,7 +288,7 @@ Deno.test("REQ-1220: a customer with two phones and two emails — added through
     );
   }));
 
-Deno.test("REQ-1220: at 390 px — the New customer form's second fields, the card, the sheet and the customer's page: nothing clipped, overlapping or wider than the screen", (t) =>
+Deno.test("REQ-1220: at 390 px — the New customer form's second fields and the customer's page: nothing clipped, overlapping or wider than the screen (REQ-1240: on the customer page)", (t) =>
   story(t, async ({ page, expect, http, baseUrl, folder }) => {
     const { auth } = await signIn(http, page, baseUrl, {
       name: "Two Contacts",
@@ -392,13 +296,7 @@ Deno.test("REQ-1220: at 390 px — the New customer form's second fields, the ca
     await page.setViewportSize({ width: 390, height: 844 });
     const name = `Rosa Delgado ${Math.floor(Math.random() * 90_000) + 10_000}`;
 
-    await page.goto("/customers");
-    await page.locator(".ph2__cta").waitFor({ timeout: 20_000 });
-    await clickUntil(
-      page,
-      ".ph2__cta",
-      () => shows(page, "[data-cy='customer-form']"),
-    );
+    await openNewCustomerForm(page);
     const form = page.locator("[data-cy='customer-form']");
     await form.locator("[data-cy='cf-add-phone2']").click();
     await form.locator("[data-cy='cf-add-email2']").click();
@@ -424,37 +322,10 @@ Deno.test("REQ-1220: at 390 px — the New customer form's second fields, the ca
       r.url().includes("/api/customers") && r.request().method() === "POST"
     );
     await form.locator("[data-cy='cf-save']").click();
-    const created = await (await saved).json();
+    expect((await saved).status() < 300, "POST /customers saved");
+    const created = await savedByName(http, auth, name);
     await form.waitFor({ state: "detached", timeout: 15_000 });
 
-    await checkCard(page, expect, name);
-    expect.eq(
-      JSON.stringify(
-        await layoutProblems(page, [
-          ".ccard2--open [data-cy='ccard2-row-phone']",
-          ".ccard2--open [data-cy='ccard2-row-phone2']",
-          ".ccard2--open [data-cy='ccard2-row-email']",
-          ".ccard2--open [data-cy='ccard2-row-email2']",
-        ]),
-      ),
-      "[]",
-      "card at 390 px",
-    );
-    await page.screenshot({ path: `${folder}/card-390.png` });
-    await checkSheet(page, expect);
-    expect.eq(
-      JSON.stringify(
-        await layoutProblems(page, [
-          "[data-cy='client-sheet-phone']",
-          "[data-cy='client-sheet-phone2']",
-          "[data-cy='client-sheet-email']",
-          "[data-cy='client-sheet-email2']",
-        ]),
-      ),
-      "[]",
-      "sheet at 390 px",
-    );
-    await page.screenshot({ path: `${folder}/sheet-390.png` });
     await checkWorkspace(page, expect, created.id);
     expect.eq(
       JSON.stringify(

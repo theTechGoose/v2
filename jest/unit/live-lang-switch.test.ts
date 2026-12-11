@@ -17,6 +17,7 @@
  * made in the client from raw data. The rendered proof is front-end/lib/live-lang.test.tsx, the
  * HTTP proof backend/src/analytics/entrypoints/clients-controller/lang.int.test.ts, the browser
  * proof e2e/live-lang-switch/live-lang-switch.e2e.test.ts.
+ * REQ-1240: the board's tests were removed with the board (SUPERSEDED).
  */
 import * as fs from "fs";
 import * as path from "path";
@@ -307,16 +308,13 @@ describe("REQ-367 the customer card's words are made in the client, in the live 
     );
   });
 
-  it("REQ-367 the card type carries raw data only: no lastWhenRel, jobsSub is a kind; the board words the time itself", () => {
+  it("REQ-367 the card type carries raw data only: no lastWhenRel, jobsSub is a kind", () => {
     const types = code(read("front-end/clients/clients.ts"));
     expect(types).not.toMatch(/lastWhenRel/);
     expect(types).toMatch(/jobsSub: CustomerJobsSub;/);
     expect(types).toMatch(
       /export type CustomerJobsSub =\s*\|?\s*"overdue"\s*\|\s*"active"\s*\|\s*"scheduled"\s*\|\s*"none";/,
     );
-    const board = code(read("front-end/islands/ClientsBoard.tsx"));
-    expect(board).not.toMatch(/lastWhenRel/);
-    expect(board).toMatch(/lastWhenFor\(c, lang\)/);
     const dto = code(read("backend/src/crm/dto/customer.ts"));
     expect(dto).not.toMatch(/lastWhenRel/);
     expect(dto).toMatch(/jobsSub: CustomerJobsSub;/);

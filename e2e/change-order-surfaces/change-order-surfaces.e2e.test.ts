@@ -4,8 +4,9 @@
  *  - its row on the signed quote's panel has Copy link, Text, Email and View
  *    as customer (each carrying its own /co link) and says the customer also
  *    sees it as a banner on her quote link;
- *  - the customer's card lists the change orders, and the quote at its agreed
- *    total (the quote plus its approved change orders).
+ *  - the customer's page lists the change orders on its Quotes tab, and the
+ *    quote at its agreed total (the quote plus its approved change orders).
+ *    REQ-1240: the card that listed them is gone.
  */
 import { story, type StoryTools } from "#shots";
 
@@ -101,7 +102,7 @@ async function clickUntil(
   throw new Error(`${selector}: the click never took`);
 }
 
-Deno.test("REQ-565 m33: a change order's row has Copy link / Text / Email / View as customer and the banner line; the customer's card lists the change orders and the quote at its agreed total", (t) =>
+Deno.test("REQ-565 m33: a change order's row has Copy link / Text / Email / View as customer and the banner line; the customer's page lists the change orders and the quote at its agreed total", (t) =>
   story(t, async ({ page, expect, http, baseUrl }) => {
     const { auth } = await signIn(http, page, baseUrl);
     const maria = await call(http, auth, "POST", "/api/customers", {
@@ -205,24 +206,34 @@ Deno.test("REQ-565 m33: a change order's row has Copy link / Text / Email / View
       "the row says she also sees it on her quote link",
     );
 
-    // 2) the customer's card lists both change orders, and the quote at
-    //    $7,050 + $1,200 approved = $8,250
-    await page.goto("/customers");
-    await expect.see("Maria Lopez");
-    const card = page.locator(".ccard2", { hasText: "Maria Lopez" });
-    await clickUntil(
-      page,
-      ".ccard2:has-text('Maria Lopez') .ccard2__name",
-      async () =>
-        (await card.getAttribute("class"))?.includes("ccard2--open") ?? false,
-    );
-    const docs = card.locator("[data-cy='ccard2-doc']");
-    const all = (await docs.allInnerTexts()).join("\n");
+    // 2) the customer's page (REQ-1240: the card is gone) lists both change
+    //    orders on its Quotes tab, and the quote at $7,050 + $1,200 approved
+    //    = $8,250
+    await page.goto(`/customers/${maria.id}?tab=quotes`);
+    const table = page.locator("[data-cy='cws-quote-table']");
+    await table.waitFor({ timeout: 30_000 });
+    await page.locator("[data-cy='cws-co-row']").first().waitFor({
+      timeout: 20_000,
+    });
+    const all = await table.innerText();
     expect(all.includes(approved.number), `${approved.number} is listed`);
     expect(all.includes(pending.number), `${pending.number} is listed`);
     expect(
-      all.toLowerCase().includes("change order ·"),
+      all.toLowerCase().includes("change order"),
       "labelled as a change order",
+    );
+    expect.eq(
+      await table.locator(
+        `[data-cy='cws-co-row'][data-id='${approved.id}'] a[href='/co/${approved.id}']`,
+      ).count() > 0,
+      true,
+      "a change order opens its own page",
+    );
+    expect(
+      (await table.locator(
+        `[data-cy='cws-co-row'][data-id='${approved.id}']`,
+      ).innerText()).includes("+$1,200.00"),
+      "the approved change order says what it adds",
     );
     expect(
       all.includes("$8,250.00"),

@@ -8,6 +8,7 @@ import { asset, Head } from "fresh/runtime";
 import { define } from "../../utils.ts";
 import { resolveSsrLang } from "../../lib/ssr-lang.ts";
 import DocTitle from "../../components/DocTitle.tsx";
+import SiteFooter from "../../components/SiteFooter.tsx";
 import { type Lang, tFor } from "../../lib/i18n.ts";
 import DashSidebar from "../../islands/DashSidebar.tsx";
 import DashTopbar from "../../islands/DashTopbar.tsx";
@@ -64,6 +65,8 @@ export default define.page(async function CustomerRoute(ctx) {
           />
           <div class="content">
             <CustomerWorkspace customerId={id} />
+            {/* REQ-425 / REQ-1240: the customers page is this page now — it ends with the app's footer */}
+            <SiteFooter lang={lang} compact />
           </div>
         </main>
       </div>

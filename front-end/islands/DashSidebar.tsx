@@ -381,7 +381,7 @@ export default function DashSidebar(
                   <CustomersNav
                     lang={lang}
                     activeId={activeCustomerId(active)}
-                    onAllCustomers={active === "customers"}
+                    onNew={active === "customers"}
                     collapsed={collapsed}
                     onBack={() => setPath([])}
                     named={named}

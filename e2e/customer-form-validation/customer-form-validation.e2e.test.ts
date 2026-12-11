@@ -98,14 +98,15 @@ async function fieldMessage(
   return { invalid, text };
 }
 
-Deno.test("REQ-352 M38/setup-m15/p15-5: the New customer modal shows its own message under each field — 'bob@@gmail' under Email (no native bubble), '555-12' under Phone, 'name required' for an empty Add — and confirms '<name> added'", (t) =>
+Deno.test("REQ-352 M38/setup-m15/p15-5: the New customer modal shows its own message under each field — 'bob@@gmail' under Email (no native bubble), '555-12' under Phone, 'name required' for an empty Add — and the saved customer's page opens (REQ-1240: on the customer page)", (t) =>
   story(t, async ({ page, expect, http, baseUrl }) => {
     const { auth } = await signIn(http, page, baseUrl);
+    // REQ-1240: no customer yet — the empty state of the new view, and its New customer
     await page.goto("/customers");
     const modal = page.locator("form[role='dialog']");
     await clickUntil(
       page,
-      "button.ph2__cta",
+      "[data-cy='customers-home-new']",
       async () => (await modal.count()) > 0,
     );
 
@@ -166,15 +167,16 @@ Deno.test("REQ-352 M38/setup-m15/p15-5: the New customer modal shows its own mes
       `nothing saved after the refusals (${none.length})`,
     );
 
-    // a good customer saves and the page says so
+    // a good customer saves and her own page opens (REQ-1240: the board's "<name> added" flash is gone)
     await phone.fill("5125550199");
     await email.fill("bob@gmail.com");
     await add.click();
-    await expect.see("Bob added");
-    const status = await page.locator("[role='status']").filter({
-      hasText: "Bob added",
-    }).count();
-    expect(status > 0, "the confirmation is a role=status toast");
+    await page.waitForURL((u) => /^\/customers\/[^/]+$/.test(u.pathname), {
+      timeout: 20_000,
+    });
+    await page.locator("[data-cy='cws-name']", { hasText: "Bob" }).waitFor({
+      timeout: 20_000,
+    });
   }));
 
 /** type into a wizard field until the island has hydrated and taken it (Continue enables) */

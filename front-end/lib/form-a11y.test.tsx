@@ -130,11 +130,19 @@ Deno.test("REQ-289: the assistant's new-customer phone and email inputs carry an
 
 Deno.test("REQ-289: the /customers New customer modal is a labelled modal dialog that Escape closes", () => {
   // REQ-289 AMENDMENT — reconciled with develop on demo-fixes: the add-client
-  // modal is develop's CustomerFormDialog (REQ-625), opened from ClientsPage
-  const page = src("../islands/ClientsPage.tsx");
+  // modal is develop's CustomerFormDialog (REQ-625).
+  // REQ-1240: ClientsPage is gone with the board — the modal opens from
+  // CustomersHome (the empty state / `?new=1`) and from the customer page's
+  // More → Edit details.
+  const home = src("../islands/CustomersHome.tsx");
   assert(
-    /\{addOpen && \(\s*<CustomerFormDialog/.test(page),
-    "the add-client modal",
+    /\{formOpen && \(\s*<CustomerFormDialog/.test(home),
+    "CustomersHome's add-client modal",
+  );
+  const ws = src("../islands/CustomerWorkspace.tsx");
+  assert(
+    /modal\?\.kind === "edit" && \(\s*<CustomerFormDialog/.test(ws),
+    "the customer page's Edit details modal",
   );
   const s = src("../components/CustomerForm.tsx");
   const modal = s.slice(
@@ -152,5 +160,22 @@ Deno.test("REQ-289: the /customers New customer modal is a labelled modal dialog
   assert(
     /onEscape=\{\(\) => !busy && onClose\(\)\}/.test(modal),
     "an Escape key handler closes it",
+  );
+});
+
+Deno.test("REQ-289 / REQ-1240: the customer page's Delete customer ask is a labelled modal alert dialog", () => {
+  // REQ-1240: Delete customer moved from the board to the customer page's More
+  const s = src("../islands/CustomerWorkspace.tsx");
+  const ask = s.slice(s.indexOf('modal?.kind === "delete"'));
+  const sheet = ask.match(/<section\b[^>]*data-cy="cws-delete-sheet"[^>]*>/)
+    ?.[0];
+  assert(sheet, "the delete ask's sheet");
+  assert(/role="alertdialog"/.test(sheet), 'role="alertdialog"');
+  assert(/aria-modal="true"/.test(sheet), 'aria-modal="true"');
+  const labelledBy = sheet.match(/aria-labelledby="([\w-]+)"/)?.[1];
+  assert(labelledBy, "aria-labelledby");
+  assert(
+    ask.includes(`id="${labelledBy}"`),
+    `the heading carries id="${labelledBy}"`,
   );
 });

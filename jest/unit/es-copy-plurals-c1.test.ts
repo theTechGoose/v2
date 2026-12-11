@@ -5,6 +5,7 @@
  * "1 ganadas", "EDITORES · 1 INVITADOS", "$600 pendiente · owes.",
  * "Términos y Condiciones"), "1 quotes · 0 invoices", and "View as client"
  * vs "View as customer".
+ * REQ-1240: the board's tests were removed with the board (SUPERSEDED).
  */
 import * as fs from "fs";
 import * as path from "path";
@@ -430,29 +431,13 @@ describe("REQ-413 (p7) plain copy instead of idioms", () => {
       );
     }
   });
-  test("clients hero: no 'keep the lights on' / 'te dan de comer'", () => {
+  test("clients hero: no 'keep the lights on' / 'te dan de comer' (REQ-1240: the hero is gone; no dictionary string carries the idiom)", () => {
     for (const d of [en, es]) {
       expect(Object.values(d).join("\n")).not.toMatch(
         /lights on|dan de comer|da de comer/,
       );
       expect(d["clientsHero.emptyTitlePost"]).toBeUndefined();
     }
-    expect(
-      `${en["clientsHero.titlePre"]} ${
-        tn("en", "clientsHero.people", 5, { word: "five" })
-      } ${en["clientsHero.titlePost"]}`,
-    )
-      .toBe("The five people you work for.");
-    expect(
-      `${es["clientsHero.titlePre.one"]} ${es["clientsHero.people.one"]} ${
-        es["clientsHero.titlePost.one"]
-      }`,
-    )
-      // REQ-530 (cycle 3, p7): the singular names a customer, not a boss.
-      .toBe("Tu primer cliente ya está en tu lista.");
-    expect(read("front-end/components/ClientsSections.tsx")).not.toMatch(
-      /emptyTitlePost/,
-    );
   });
 });
 

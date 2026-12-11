@@ -167,8 +167,8 @@ Deno.test("REQ-691 (demo p15, cycle 5): preview Ask is as muted as Decline; Text
     expect.eq(await add.count(), 1, "an Add a phone link instead");
     expect.eq(
       await add.getAttribute("href"),
-      `/customers?open=${encodeURIComponent(jorge.id)}`,
-      "it opens Jorge's customer card",
+      `/customers/${encodeURIComponent(jorge.id)}`,
+      "it opens Jorge's customer page (REQ-1240)",
     );
 
     const withPhone = await backText("Con telefono");

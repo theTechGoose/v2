@@ -89,7 +89,7 @@ async function sentInvoice(
   return inv;
 }
 
-Deno.test("REQ-275: the empty invoices page says 'Once an agreement is signed' and the empty clients hero reads 'customer. They'll'", (t) =>
+Deno.test("REQ-275: the empty invoices page says 'Once an agreement is signed' (REQ-1240: the empty clients hero's line went with the board)", (t) =>
   story(t, async ({ page, expect, http, baseUrl }) => {
     await signIn(http, page, baseUrl, "en");
     await page.goto("/invoices");
@@ -99,15 +99,6 @@ Deno.test("REQ-275: the empty invoices page says 'Once an agreement is signed' a
     expect(
       subText.includes("Once an agreement is signed"),
       `the empty sub says 'Once an agreement' (${subText.slice(0, 40)})`,
-    );
-
-    await page.goto("/clients");
-    const h1 = page.locator("h1.ph2__title");
-    await h1.waitFor({ timeout: 15_000 });
-    const title = ((await h1.textContent()) ?? "").replace(/\s+/g, " ");
-    expect(
-      title.includes("first customer. They'll"),
-      `the hero's text keeps a space between its sentences (${title})`,
     );
   }));
 

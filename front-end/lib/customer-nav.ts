@@ -6,6 +6,8 @@
  * island words the line in the live language.
  */
 
+import { compareForNav } from "../../shared/customers/nav-order.ts"; // REQ-1240: one order rule
+
 /** the sidebar path that means "the Customers context" (not a folder of NAV) */
 export const CUSTOMERS_CONTEXT = "@customers";
 
@@ -32,6 +34,8 @@ export interface CustomerNavRow {
   amountCents: number;
   /** rec: the active repeat visit's schedule */
   schedule?: { en: string; es: string };
+  /** REQ-390: set when another row has the same name — "C-002" / "···0177" / the email */
+  tag?: string;
 }
 
 export interface NavCard {
@@ -39,6 +43,10 @@ export interface NavCard {
   name: string;
   balanceCents: number;
   overdueCents?: number;
+  /** what tells two customers of one name apart (REQ-390) */
+  number?: string | null;
+  phoneNumber?: string | null;
+  email?: string | null;
 }
 export interface NavSub {
   active: boolean;
@@ -52,18 +60,44 @@ export function initialsOf(name: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
-const RANK: Record<CustomerNavTone, number> = {
-  late: 0,
-  owes: 1,
-  rec: 2,
-  paid: 2,
-};
+/**
+ * REQ-390 (demo-loop cycle 2, M18) — two customers with the same name ("Bob" and "Bob") must not
+ * look the same in a list. For every customer whose accent- and case-folded name another one
+ * shares, the short tag that tells them apart: the customer's number ("C-002"), else the phone's
+ * last four ("···0177"), else the email. A name nobody shares gets nothing.
+ */
+export function sameNameTags(
+  cards: ReadonlyArray<
+    Pick<NavCard, "id" | "name" | "number" | "phoneNumber" | "email">
+  >,
+): Map<string, string> {
+  const fold = (s: string | null | undefined) =>
+    (s ?? "").normalize("NFD").replace(/\p{M}/gu, "").replace(/\s+/g, " ")
+      .trim().toLowerCase();
+  const seen = new Map<string, number>();
+  for (const c of cards) {
+    const k = fold(c.name);
+    seen.set(k, (seen.get(k) ?? 0) + 1);
+  }
+  const out = new Map<string, string>();
+  for (const c of cards) {
+    if ((seen.get(fold(c.name)) ?? 0) < 2) continue;
+    const digits = (c.phoneNumber ?? "").replace(/\D/g, "");
+    const tag = c.number?.trim() ||
+      (digits.length >= 4 ? `···${digits.slice(-4)}` : "") ||
+      (c.email ?? "").trim();
+    if (tag) out.set(c.id, tag);
+  }
+  return out;
+}
 
 export function customerNavRows(
   cards: readonly NavCard[],
   subsByCustomer: ReadonlyMap<string, readonly NavSub[]> = new Map(),
 ): CustomerNavRow[] {
-  return cards
+  const tags = sameNameTags(cards); // REQ-390
+  return [...cards]
+    .sort(compareForNav)
     .map((c): CustomerNavRow => {
       const overdue = Math.max(0, c.overdueCents ?? 0);
       const owed = Math.max(0, c.balanceCents);
@@ -73,6 +107,7 @@ export function customerNavRows(
         name: c.name,
         initials: initialsOf(c.name),
         href: `/customers/${encodeURIComponent(c.id)}`,
+        ...(tags.has(c.id) ? { tag: tags.get(c.id) } : {}),
       };
       if (overdue > 0) return { ...base, tone: "late", amountCents: overdue };
       if (owed > 0) return { ...base, tone: "owes", amountCents: owed };
@@ -85,12 +120,7 @@ export function customerNavRows(
         };
       }
       return { ...base, tone: "paid", amountCents: 0 };
-    })
-    .sort((a, b) =>
-      RANK[a.tone] - RANK[b.tone] ||
-      b.amountCents - a.amountCents ||
-      a.name.localeCompare(b.name)
-    );
+    });
 }
 
 /** whole dollars under $1,000, else thousands with one decimal: $980, $4.5k, $12k */

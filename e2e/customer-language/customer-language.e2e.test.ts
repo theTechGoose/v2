@@ -6,17 +6,21 @@
  *
  *  1. /customers → New customer: "Customer's language" → Español is saved
  *     on the customer.
- *  2. Her card shows the language and changes it in place.
+ *  2. Her page's Edit details shows the language and changes it.
  *  3. /quotes?open=<her quote> → Send ▾ → Email: "Sends in" starts on
  *     Español, and the send goes out in Spanish (the quote records it).
  *  4. A visitor with no cookies opens her quote's bare /q link (no ?lang=):
  *     the contract opens in Español, her language (English first otherwise,
  *     REQ-048).
  *
- * Pages: /customers (ClientsPage.tsx + ClientsBoard.tsx), /quotes
+ * REQ-1240: the board of cards is gone — the form opens in the new view and
+ * the language changes through the customer page's More → Edit details.
+ *
+ * Pages: /customers (CustomersHome + CustomerWorkspace), /quotes
  * (QuotesPage.tsx + components/QuoteSendDialog.tsx), /q (PublicQuoteView).
  */
 import { story, type StoryTools } from "#shots";
+import { openEditForm, openNewCustomerForm } from "../_shared/customer-page.ts";
 
 const JSON_HEADERS = { "content-type": "application/json" };
 const phone = () =>
@@ -110,19 +114,14 @@ async function languageOf(
   return row;
 }
 
-Deno.test("REQ-715 m31: a customer saved as Spanish-speaking keeps it — the card shows and changes it, her quote's send dialog starts on Español, and her bare /q link opens in Spanish", (t) =>
+Deno.test("REQ-715 m31: a customer saved as Spanish-speaking keeps it — Edit details shows and changes it, her quote's send dialog starts on Español, and her bare /q link opens in Spanish (REQ-1240: on the customer page)", (t) =>
   story(t, async ({ page, expect, http, baseUrl }) => {
     const auth = await signIn(http, page, baseUrl);
     await page.setViewportSize({ width: 1280, height: 900 });
 
-    // 1 — New customer with a language
-    await page.goto("/customers");
+    // 1 — New customer with a language (REQ-1240: the form in the new view)
+    await openNewCustomerForm(page);
     const modal = page.locator("form").filter({ hasText: "New customer" });
-    await clickUntil(
-      page,
-      "button.ph2__cta",
-      async () => (await modal.count()) > 0,
-    );
     const language = modal.locator("[data-cy='cf-language']");
     expect.eq(
       await language.count(),
@@ -136,9 +135,12 @@ Deno.test("REQ-715 m31: a customer saved as Spanish-speaking keeps it — the ca
     );
     await language.selectOption("es");
     await modal.locator("button[type='submit']").click();
-    // the durable result — her card on the board (the "added" toast lives
-    // 4 s, less than one stamped frame takes on a loaded machine)
-    await expect.see("Carmen Núñez");
+    // the durable result — her own page opens
+    await page.waitForURL((u) => /^\/customers\/[^/]+$/.test(u.pathname), {
+      timeout: 20_000,
+    });
+    await page.locator("[data-cy='cws-name']", { hasText: "Carmen Núñez" })
+      .waitFor({ timeout: 20_000 });
     const saved = await languageOf(http, auth, "Carmen Núñez", "es");
     expect.eq(
       saved?.language,
@@ -147,25 +149,23 @@ Deno.test("REQ-715 m31: a customer saved as Spanish-speaking keeps it — the ca
     );
     const id = saved!.id;
 
-    // 2 — the card shows it and changes it in place
-    const card = page.locator(`.ccard2[data-customer-id='${id}']`);
-    await card.waitFor({ state: "visible", timeout: 15_000 });
-    const row = card.locator("[data-cy='ccard2-row-language'] select");
-    await clickUntil(
-      page,
-      `.ccard2[data-customer-id='${id}'] .ccard2__name`,
-      async () =>
-        (await card.getAttribute("class"))?.includes("ccard2--open") ?? false,
-    );
-    await row.waitFor({ state: "visible", timeout: 10_000 });
-    expect.eq(await row.inputValue(), "es", "the card shows Español");
-    await row.selectOption("en");
+    // 2 — her page's Edit details shows it and changes it (REQ-1240: the card's in-place row is gone)
+    const changeTo = async (want: "en" | "es", was: string) => {
+      await openEditForm(page);
+      const edit = page.locator("[data-cy='customer-form'][data-mode='edit']");
+      const pick = edit.locator("[data-cy='cf-language']");
+      expect.eq(await pick.inputValue(), was, `Edit details shows ${was}`);
+      await pick.selectOption(want);
+      await edit.locator("[data-cy='cf-save']").click();
+      await edit.waitFor({ state: "detached", timeout: 15_000 });
+    };
+    await changeTo("en", "es");
     expect.eq(
       (await languageOf(http, auth, "Carmen Núñez", "en"))?.language,
       "en",
-      "the card saves a change of language",
+      "Edit details saves a change of language",
     );
-    await row.selectOption("es");
+    await changeTo("es", "en");
     expect.eq(
       (await languageOf(http, auth, "Carmen Núñez", "es"))?.language,
       "es",

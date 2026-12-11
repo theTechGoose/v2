@@ -179,12 +179,13 @@ Deno.test("REQ-289: the customer's name fields on /q are found by their labels �
     );
   }));
 
-Deno.test("REQ-289: /customers — New customer opens a modal dialog named by its heading, and Escape closes it", (t) =>
+Deno.test("REQ-289: /customers — New customer opens a modal dialog named by its heading, and Escape closes it (REQ-1240: on the customer page)", (t) =>
   story(t, async ({ page, expect, http, baseUrl }) => {
     await signIn(http, page, baseUrl, true);
     await page.goto("/customers");
     const dialog = page.getByRole("dialog", { name: "New customer" });
-    const cta = page.locator("button.ph2__cta");
+    // REQ-1240: no customer yet — the empty state of the new view, and its New customer
+    const cta = page.locator("[data-cy='customers-home-new']");
     await cta.waitFor({ timeout: 15_000 });
     await clickUntil(
       page,

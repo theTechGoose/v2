@@ -47,12 +47,13 @@ async function clickUntil(page: StoryTools["page"], selector: string, done: () =
   throw new Error(`${selector}: the click never took`);
 }
 
-Deno.test("REQ-278 M16: the New customer modal refuses '555-12' and 'davis@@gmail', saves nothing, then saves a good contact", (t) =>
+Deno.test("REQ-278 M16: the New customer modal refuses '555-12' and 'davis@@gmail', saves nothing, then saves a good contact (REQ-1240: on the customer page)", (t) =>
   story(t, async ({ page, expect, http, baseUrl }) => {
     const { auth } = await signIn(http, page, baseUrl);
     await page.goto("/customers");
     const modal = page.locator("form").filter({ hasText: "New customer" });
-    await clickUntil(page, "button.ph2__cta", async () => (await modal.count()) > 0);
+    // REQ-1240: no customer yet — the empty state of the new view, and its New customer
+    await clickUntil(page, "[data-cy='customers-home-new']", async () => (await modal.count()) > 0);
 
     const inputs = modal.locator("input");
     await inputs.nth(0).fill("Davis");

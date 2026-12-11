@@ -6,6 +6,8 @@
  * (PUT /customers/:id). Phone and email validation is lenient.
  *
  * Part 1 pins the pure rules (shared/customer-form); part 2 the wiring.
+ * REQ-1240: the Clients page is gone; its two entry points now read
+ * CustomersHome (New customer) and CustomerWorkspace (Edit details).
  */
 import * as fs from "fs";
 import * as path from "path";
@@ -204,17 +206,20 @@ describe("REQ-625 one form, every entry point", () => {
     expect(form).not.toMatch(/gradient/);
   });
 
-  test("the Clients page's Add client uses the shared dialog", () => {
-    const page = read("front-end/islands/ClientsPage.tsx");
+  test("the Clients page's Add client uses the shared dialog (REQ-1240: CustomersHome's New customer)", () => {
+    const page = read("front-end/islands/CustomersHome.tsx");
     expect(page).toMatch(/from "\.\.\/components\/CustomerForm\.tsx"/);
     expect(page).toMatch(/<CustomerFormDialog[\s\S]{0,200}mode="create"/);
     expect(page).not.toMatch(/setAddPhone|setAddEmail/);
   });
 
-  test("the Clients page's edit uses the same dialog, prefilled, and refreshes the board", () => {
-    const page = read("front-end/islands/ClientsPage.tsx");
-    expect(page).toMatch(/<CustomerFormDialog[\s\S]{0,300}mode="edit"/);
-    expect(page).toMatch(/onEdit=/);
+  test("the Clients page's edit uses the same dialog, prefilled, and refreshes the board (REQ-1240: the customer page's Edit details, which re-reads the page)", () => {
+    const page = read("front-end/islands/CustomerWorkspace.tsx");
+    expect(page).toMatch(/from "\.\.\/components\/CustomerForm\.tsx"/);
+    expect(page).toMatch(/data-cy="cws-edit"[\s\S]{0,200}setModal\(\{ kind: "edit" \}\)|setModal\(\{ kind: "edit" \}\)[\s\S]{0,200}data-cy="cws-edit"/);
+    expect(page).toMatch(
+      /<CustomerFormDialog[\s\S]{0,300}mode="edit"[\s\S]{0,300}customer=\{c\}[\s\S]{0,300}await changed\(/,
+    );
   });
 
   test("the new invoice's New client uses the shared fields and posts the full payload", () => {

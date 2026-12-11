@@ -221,12 +221,12 @@ export interface SearchOptions {
 
 // ---- urls ----
 
-/** The dashboard page that opens the record. Customers have no deep link yet: the roster. */
+/** The dashboard page that opens the record. */
 export function urlFor(type: SearchType, id: string): string {
   switch (type) {
     case "customer":
-      // REQ-799: the customer's sheet (REQ-626), not the bare roster
-      return `/customers?open=${encodeURIComponent(id)}`;
+      // REQ-1240: the customer's own page (REQ-924) — there is no card or sheet any more
+      return `/customers/${encodeURIComponent(id)}`;
     case "quote":
       return `/quotes?open=${id}`;
     case "invoice":

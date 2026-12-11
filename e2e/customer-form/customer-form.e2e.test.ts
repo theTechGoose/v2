@@ -3,10 +3,17 @@
  * the name and phone." In a browser: the Clients page's New customer form has
  * every field A2Z's QuickBooks customers carry (name, company, phone, email,
  * street, city, state, zip) plus notes; the saved customer shows its address;
- * the client's card → Open card → Edit opens the same form prefilled and the
- * change shows at once; on a phone the form stacks without clipping.
+ * Edit opens the same form prefilled and the change shows at once; on a phone
+ * the form stacks without clipping.
+ * REQ-1240: the board of cards is gone — the form opens in the new view
+ * (`/customers?new=1`) and Edit is the customer page's More → Edit details.
  */
 import { story, type StoryTools } from "#shots";
+import {
+  customerIdFromUrl,
+  openEditForm,
+  openNewCustomerForm,
+} from "../_shared/customer-page.ts";
 
 const JSON_HEADERS = { "content-type": "application/json" };
 const digits = () => String(Math.floor(Math.random() * 9_000_000) + 1_000_000);
@@ -54,42 +61,11 @@ async function signIn(
   return { auth };
 }
 
-/** an island may still be hydrating when its button appears: click until the effect lands */
-async function clickUntil(
-  page: StoryTools["page"],
-  selector: string,
-  done: () => Promise<boolean>,
-): Promise<void> {
-  for (let attempt = 0; attempt < 10; attempt++) {
-    if (await done()) return;
-    try {
-      await page.locator(selector).first().click({ timeout: 2_000 });
-    } catch {
-      // not clickable yet — the polls below say whether the effect landed
-    }
-    for (let i = 0; i < 5; i++) {
-      if (await done()) return;
-      await page.waitForTimeout(200);
-    }
-  }
-  throw new Error(`${selector}: the click never took`);
-}
-
-const visible = (page: StoryTools["page"], sel: string) => async () =>
-  (await page.locator(sel).count()) > 0 &&
-  await page.locator(sel).first().isVisible();
-
-Deno.test("REQ-625: Clients → New customer takes name, company, phone, email, street, city, state, zip and notes; the customer shows its address; Open card → Edit changes it and it shows at once", (t) =>
+Deno.test("REQ-625: New customer takes name, company, phone, email, street, city, state, zip and notes; the customer shows its address; Edit changes it and it shows at once (REQ-1240: on the customer page)", (t) =>
   story(t, async ({ page, expect, http, baseUrl }) => {
     const { auth } = await signIn(http, page, baseUrl);
     const name = `Maria Lopez ${digits()}`;
-    await page.goto("/customers");
-    await page.locator(".ph2__cta").waitFor({ timeout: 20_000 });
-    await clickUntil(
-      page,
-      ".ph2__cta",
-      visible(page, "[data-cy='customer-form']"),
-    );
+    await openNewCustomerForm(page);
     await expect.see("New customer");
     for (
       const cy of [
@@ -128,15 +104,22 @@ Deno.test("REQ-625: Clients → New customer takes name, company, phone, email, 
       "the phone is not cut to ten digits",
     );
     await form.locator("[data-cy='cf-save']").click();
-    await page.locator("[data-cy='customer-form']").waitFor({
-      state: "detached",
-      timeout: 15_000,
+
+    // the new customer's own page opens
+    await page.waitForURL((u) => /^\/customers\/[^/]+$/.test(u.pathname), {
+      timeout: 20_000,
     });
+    await page.waitForFunction(
+      (n) => document.querySelector("[data-cy='cws-name']")?.textContent?.trim() === n,
+      name,
+      { timeout: 20_000 },
+    );
 
     // stored: the parts and the composed address
     const list = await (await http("/api/customers", { headers: auth })).json();
     const saved = list.find((c: { name: string }) => c.name === name);
     expect(!!saved, "the customer was saved");
+    expect.eq(customerIdFromUrl(page), saved.id, "her page is the one open");
     expect.eq(
       saved.address,
       "4410 Ranch Rd, Austin, TX 78735",
@@ -146,26 +129,14 @@ Deno.test("REQ-625: Clients → New customer takes name, company, phone, email, 
     expect.eq(saved.phoneNumber, "+52 55 1234 5678", "the phone as typed");
     expect.eq(saved.notes, "Gate code 4411", "the notes");
 
-    // on the board (REQ-799: the page has no search box; the card is on page one): its panel shows the address
-    const card = page.locator(".ccard2", { hasText: name });
-    await card.waitFor({ timeout: 15_000 });
-    await clickUntil(
-      page,
-      `.ccard2:has-text("${name}") .ccard2__name`,
-      async () => (await page.locator(".ccard2--open").count()) > 0,
-    );
-    await expect.see("4410 Ranch Rd, Austin, TX 78735");
+    // her page shows the address
+    await page.locator(".cws-contact", {
+      hasText: "4410 Ranch Rd, Austin, TX 78735",
+    }).waitFor({ timeout: 15_000 });
 
-    // REQ-625/626: Open card → the sheet → Edit → the same form, prefilled
-    await clickUntil(
-      page,
-      ".ccard2--open [data-cy='ccard2-open']",
-      visible(page, "[data-cy='client-sheet']"),
-    );
-    await expect.see("Gate code 4411");
-    await page.locator("[data-cy='client-sheet-edit']").click();
+    // More → Edit details → the same form, prefilled
+    await openEditForm(page);
     const edit = page.locator("[data-cy='customer-form'][data-mode='edit']");
-    await edit.waitFor({ timeout: 10_000 });
     await expect.see("Edit customer");
     expect.eq(
       await edit.locator("[data-cy='cf-city']").inputValue(),
@@ -182,8 +153,8 @@ Deno.test("REQ-625: Clients → New customer takes name, company, phone, email, 
     await edit.locator("[data-cy='cf-zip']").fill("78664");
     await edit.locator("[data-cy='cf-save']").click();
     await edit.waitFor({ state: "detached", timeout: 15_000 });
-    // shows at once — in the sheet, no reload
-    await page.locator("[data-cy='client-sheet-address']", {
+    // shows at once — on her page, no reload
+    await page.locator(".cws-contact", {
       hasText: "88 Creek Bend, Round Rock, TX 78664",
     }).waitFor({ timeout: 10_000 });
     const got =
@@ -195,28 +166,13 @@ Deno.test("REQ-625: Clients → New customer takes name, company, phone, email, 
       "saved via PUT /customers/:id",
     );
     expect.eq(got.number, saved.number, "the customer keeps its number");
-    // and on the board, once the sheet is closed
-    await page.locator("[data-cy='client-sheet-close']").click();
-    await page.locator(".ccard2", { hasText: name }).waitFor();
-    await clickUntil(
-      page,
-      `.ccard2:has-text("${name}") .ccard2__name`,
-      async () => (await page.locator(".ccard2--open").count()) > 0,
-    );
-    await expect.see("88 Creek Bend, Round Rock, TX 78664");
   }));
 
-Deno.test("REQ-625: on a phone (390px) the New customer form stacks — every field inside the dialog, none overlapping; in Spanish too", (t) =>
+Deno.test("REQ-625: on a phone (390px) the New customer form stacks — every field inside the dialog, none overlapping; in Spanish too (REQ-1240: on the customer page)", (t) =>
   story(t, async ({ page, expect, http, baseUrl }) => {
     await signIn(http, page, baseUrl, "es");
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("/customers");
-    await page.locator(".ph2__cta").waitFor({ timeout: 20_000 });
-    await clickUntil(
-      page,
-      ".ph2__cta",
-      visible(page, "[data-cy='customer-form']"),
-    );
+    await openNewCustomerForm(page);
     await expect.see("Nuevo cliente");
     await expect.see("Calle y número");
     await expect.see("Código postal");

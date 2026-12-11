@@ -2,6 +2,7 @@
  * REQ-275 — demo issue i18n-formatting-m13: the copy typos the 20-agent demo read
  * ("Once a agreement", "pagó por por Zelle", "1 confirmadas", "CANCELATION",
  * "Note ·", "customer.They'll"). RCA: demo-rca.md / i18n-m13.
+ * REQ-1240: the board's tests were removed with the board (SUPERSEDED).
  */
 import * as fs from "fs";
 import * as path from "path";
@@ -115,16 +116,5 @@ describe("REQ-275 the worker's note button shows a labelled marker, not a stray 
     expect(src).toMatch(/aria-label=\{t\("worker\.hasNote"\)\}/);
     expect(en["worker.hasNote"]).toBeTruthy();
     expect(es["worker.hasNote"]).toBeTruthy();
-  });
-});
-
-describe("REQ-275 the clients empty hero keeps a space between its sentences (demo i18n-formatting-m13)", () => {
-  // REQ-413 (demo-loop cycle 2, p7) dropped the second sentence ("They'll
-  // keep the lights on."): the empty headline is one sentence that ends on
-  // "first customer." — so no <br /> can glue two sentences together.
-  test("the empty headline is one sentence ending after </em>", () => {
-    const src = read("front-end/components/ClientsSections.tsx");
-    expect(src).toMatch(/clientsHero\.emptyTitleEm"\)\}<\/em>\.\n\s*<\/h1>/);
-    expect(src).not.toMatch(/clientsHero\.emptyTitlePost/);
   });
 });

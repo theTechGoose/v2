@@ -21,6 +21,7 @@
     "#payment-split": "../front-end/lib/payment-split.ts",
     "#quote-flow/": "../shared/quote-flow/",
     "#documents/": "../shared/documents/",
+    "#customers/": "../shared/customers/",
     "#payments/": "../shared/payments/",
     "#customer-address/": "../shared/customer-address/",
     "#person-name/": "../shared/person-name/",

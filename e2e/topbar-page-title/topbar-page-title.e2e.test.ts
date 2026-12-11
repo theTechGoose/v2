@@ -30,7 +30,7 @@ async function clickUntil(
   throw new Error(`${selector}: the click never took`);
 }
 
-Deno.test("REQ-619 (demo p4-p3d): on a phone every app page's topbar names the page; only /dashboard greets", (t) =>
+Deno.test("REQ-619 (demo p4-p3d): on a phone every app page's topbar names the page; only /dashboard greets (REQ-1240: /customers opens the customer page)", (t) =>
   story(t, async ({ page, expect, http, baseUrl }) => {
     const r = await http("/api/auth/verify", {
       method: "POST",
@@ -83,7 +83,8 @@ Deno.test("REQ-619 (demo p4-p3d): on a phone every app page's topbar names the p
       ["/invoices", "Invoices"],
       // REQ-746 (cycle 5, c1-p15-18): the quotes page holds the agreements too
       ["/quotes", "Quotes & agreements"],
-      ["/customers", "Customers"],
+      // REQ-1240: /customers is no longer a page of its own — it opens a customer's page (or the
+      // empty Customers screen), whose top bar is REQ-924's menu + search + EN/ES, with no heading
       ["/payments", "Payments"],
       ["/settings", "Settings"],
       ["/field/tasks", "Tasks"],

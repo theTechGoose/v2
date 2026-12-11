@@ -157,7 +157,7 @@
 .cws-stmt__actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .cws-stmt__actions a[aria-disabled="true"] { opacity: 0.6; cursor: default; }
 
-.cws-toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--brand-teal, #1a535c); color: #fff; padding: 11px 18px; border-radius: 12px; font-weight: 600; z-index: 1100; max-width: min(92vw, 560px); box-shadow: 0 10px 30px rgba(20, 72, 82, 0.25); }
+.cws-toast { position: fixed; bottom: calc(22px + var(--demo-pill-h, 0px)); left: 50%; transform: translateX(-50%); background: var(--brand-teal, #1a535c); color: #fff; padding: 11px 18px; border-radius: 12px; font-weight: 600; z-index: 1100; max-width: min(92vw, 560px); box-shadow: 0 10px 30px rgba(20, 72, 82, 0.25); }
 .cws-toast--err { background: #a83b3b; }
 
 @media (max-width: 1400px) {
@@ -177,9 +177,31 @@
   .cws-rowact { flex-direction: column; align-items: stretch; }
   .cws-inv-act__in { flex-direction: column; gap: 6px; }
   .cws-inv-act__in .inv-activity__list { width: 100%; }
-  /* REQ-1242: on a phone an invoice is a block — number and status, due, total, balance, its
-     buttons, its events. As a table it was 408 px wide in a 322 px card at 390 px and the page
-     clips: Remind and Mark paid were cut off, and so would the events be. */
+}
+
+/* REQ-1215: the payments table's Edit column and the "Edited <date>" mark */
+.cws-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.cws-edited { display: block; font-size: 11.5px; font-weight: 700; color: var(--cws-coffee); white-space: nowrap; }
+/* REQ-1240: Delete customer (More, and the question in the page) */
+.cws-menu .cws-menu__danger { color: #a83b3b; }
+.cws-sheet--ask { max-width: 440px; }
+.cws-sheet--ask p { margin: 0; color: var(--fg-muted); font-size: 14.5px; line-height: 1.45; }
+.cws-sheet__err { color: #a83b3b !important; font-weight: 600; }
+.cws-sheet__ft { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+.cws-btn--danger { background: #a83b3b; border-color: #a83b3b; color: #fff; }
+.cws-btn--danger:hover { background: #8f2f2f; border-color: #8f2f2f; }
+/* REQ-1241: the PDF button sits with the row's other buttons */
+.cws-rowact .cws-btn { white-space: nowrap; }
+.cws-rowact a.cws-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; text-decoration: none; }
+/* REQ-1242 / REQ-1241: where its list is narrow an invoice is a block — number and status, due,
+   total, balance, its buttons, its events. As a table it was 408 px wide in a 322 px card at 390 px
+   and the page clips: Remind and Mark paid were cut off, and so would the events be. The list's own
+   width decides (.cws-invwrap, a container query), so the same holds on a tablet and in the
+   Overview's column on a desktop, where PDF, Remind and Mark paid do not fit beside the figures.
+   Three buttons share the line, each keeping its words, and wrap before they clip.
+   The media query is the same rules for a browser with no container queries. */
+.cws-invwrap { container-type: inline-size; }
+@container (max-width: 680px) {
   .cws-table--inv, .cws-table--inv tbody { display: block; width: 100%; }
   .cws-table--inv thead { display: none; }
   .cws-table--inv tr.cws-inv-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 4px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--cws-line); }
@@ -194,13 +216,32 @@
   .cws-table--inv tr.cws-inv-row td.cws-c-balance { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
   .cws-table--inv tr.cws-inv-row td[data-label]::before { content: attr(data-label); color: var(--cws-coffee); font-weight: 600; }
   .cws-table--inv tr.cws-inv-row td.cws-c-act { grid-column: 1 / -1; margin-top: 6px; }
-  .cws-table--inv .cws-rowact { flex-direction: row; flex-wrap: nowrap; justify-content: stretch; }
-  .cws-table--inv .cws-rowact > * { flex: 1 1 0; min-width: 0; text-align: center; justify-content: center; }
+  .cws-table--inv .cws-rowact { flex-direction: row; flex-wrap: wrap; justify-content: stretch; }
+  .cws-table--inv .cws-rowact > * { flex: 1 1 auto; text-align: center; justify-content: center; }
   .cws-table--inv tr.cws-inv-act { display: block; border-bottom: 1px solid var(--cws-line); }
   .cws-table--inv tr.cws-inv-act:last-child { border-bottom: 0; }
   .cws-table--inv tr.cws-inv-act td { display: block; padding: 0 0 12px; }
 }
-
-/* REQ-1215: the payments table's Edit column and the "Edited <date>" mark */
-.cws-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-.cws-edited { display: block; font-size: 11.5px; font-weight: 700; color: var(--cws-coffee); white-space: nowrap; }
+@supports not (container-type: inline-size) {
+  @media (max-width: 640px) {
+    .cws-table--inv, .cws-table--inv tbody { display: block; width: 100%; }
+    .cws-table--inv thead { display: none; }
+    .cws-table--inv tr.cws-inv-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 4px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--cws-line); }
+    .cws-table--inv tr.cws-inv-row.cws-row--has-act { border-bottom: 0; padding-bottom: 8px; }
+    .cws-table--inv tr.cws-inv-row:last-child { border-bottom: 0; }
+    .cws-table--inv tr.cws-inv-row td { display: block; padding: 0; border: 0; min-width: 0; }
+    .cws-table--inv tr.cws-inv-row td.cws-c-doc { grid-column: 1; grid-row: 1; }
+    .cws-table--inv tr.cws-inv-row td.cws-c-status { grid-column: 2; grid-row: 1; justify-self: end; }
+    .cws-table--inv tr.cws-inv-row td.cws-c-sent { display: none; }
+    .cws-table--inv tr.cws-inv-row td.cws-c-due,
+    .cws-table--inv tr.cws-inv-row td.cws-c-total,
+    .cws-table--inv tr.cws-inv-row td.cws-c-balance { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
+    .cws-table--inv tr.cws-inv-row td[data-label]::before { content: attr(data-label); color: var(--cws-coffee); font-weight: 600; }
+    .cws-table--inv tr.cws-inv-row td.cws-c-act { grid-column: 1 / -1; margin-top: 6px; }
+    .cws-table--inv .cws-rowact { flex-direction: row; flex-wrap: wrap; justify-content: stretch; }
+    .cws-table--inv .cws-rowact > * { flex: 1 1 auto; text-align: center; justify-content: center; }
+    .cws-table--inv tr.cws-inv-act { display: block; border-bottom: 1px solid var(--cws-line); }
+    .cws-table--inv tr.cws-inv-act:last-child { border-bottom: 0; }
+    .cws-table--inv tr.cws-inv-act td { display: block; padding: 0 0 12px; }
+  }
+}

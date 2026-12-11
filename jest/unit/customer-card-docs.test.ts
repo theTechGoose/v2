@@ -3,6 +3,7 @@
  * quote / invoice and no customer number, and a brand-new lead with an open $9,500 quote and
  * no invoice read "BALANCE Settled". The DTO now carries `number` and `documents`; the card
  * back lists them; the zero-balance label says "Nothing billed yet" until something was billed.
+ * REQ-1240: the board's tests were removed with the board (SUPERSEDED).
  */
 import * as fs from "fs";
 import * as path from "path";
@@ -87,19 +88,6 @@ describe("REQ-323 zero balance reads 'Nothing billed yet' until something was bi
 });
 
 describe("REQ-323 the card back shows the C-number and the documents list", () => {
-  const island = read("front-end/islands/ClientsBoard.tsx");
-  it("renders the customer number on the panel", () => {
-    expect(island).toMatch(/data-cy="ccard2-number"[\s\S]{0,200}\{c\.number\}/);
-  });
-  it("renders every document as a link to its url with number, state and amount", () => {
-    expect(island).toContain('data-cy="ccard2-docs"');
-    expect(island).toMatch(/c\.documents\.map\(/);
-    const row = island.slice(island.indexOf("c.documents.map("));
-    expect(row.slice(0, 400)).toContain('data-cy="ccard2-doc"');
-    expect(row.slice(0, 400)).toContain("href={d.url}");
-    expect(island).toMatch(/clientsBoard\.docState\.\$\{d\.state\}/);
-    expect(island).toContain("clientsBoard.panel.docsNone");
-  });
   it("the backend builds quote links to /quotes?open= and invoice links to /i/", () => {
     const mod = read(
       "backend/src/analytics/domain/coordinators/build-customer-cards/mod.ts",
