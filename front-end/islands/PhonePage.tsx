@@ -51,6 +51,7 @@ import {
   VOICE_SDK_URL,
 } from "../lib/softphone.ts";
 import { I, ICN } from "../lib/dash-icons.tsx";
+import { lineLabelError, lineTitle } from "../lib/line-label.ts"; // REQ-1258
 import { PHONE_PLACEHOLDER } from "../lib/field.ts";
 import { t } from "../lib/i18n.ts";
 
@@ -98,6 +99,9 @@ export default function PhonePage() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [toast, say] = useToast();
+  // REQ-1258 — the line's name, edited in its row (null = closed)
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
+  const [nameErr, setNameErr] = useState<string | null>(null);
 
   async function load() {
     try {
@@ -155,6 +159,33 @@ export default function PhonePage() {
     }
   }
 
+  /** REQ-1258 — save the line's name on our record (PUT /communications/lines/:id) */
+  async function saveName(e?: Event) {
+    e?.preventDefault();
+    if (!line || nameDraft === null || busy) return;
+    const key = lineLabelError(nameDraft);
+    if (key) {
+      setNameErr(t(key));
+      return;
+    }
+    setBusy(true);
+    setErr(null);
+    try {
+      const { line: saved } = await commsClient.renameLine(
+        line.id,
+        nameDraft.trim(),
+      );
+      setLine(saved);
+      setNameDraft(null);
+      setNameErr(null);
+      say(t("comms.line.nameSaved"));
+    } catch (ex) {
+      setNameErr(friendly(ex));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const number = line?.number ?? threads[0]?.line ?? "";
 
   return (
@@ -186,7 +217,9 @@ export default function PhonePage() {
               <I d={ICN.phone} size={18} />
             </span>
             <div class="comms-line__main">
-              <div class="comms-line__label">{t("comms.line.label")}</div>
+              <div class="comms-line__label" data-cy="comms-line-title">
+                {lineTitle(line, t("comms.line.label"))}
+              </div>
               <div class="comms-line__number" data-cy="comms-line-number">
                 {number ? formatPhone(number) : t("comms.line.house")}
               </div>
@@ -197,16 +230,76 @@ export default function PhonePage() {
             >
               {line ? t("comms.line.active") : t("comms.line.houseChip")}
             </span>
-            {line && (
-              <button
-                type="button"
-                class="btn btn--ghost btn--sm"
-                data-cy="comms-release"
-                disabled={busy}
-                onClick={release}
-              >
-                <I d={ICN.trash} size={14} /> {t("comms.line.release")}
-              </button>
+            {line && nameDraft === null && (
+              <div class="comms-line__actions">
+                {/* REQ-1258 — name the line, in its row */}
+                <button
+                  type="button"
+                  class="btn btn--ghost btn--sm"
+                  data-cy="comms-line-edit"
+                  disabled={busy}
+                  onClick={() => {
+                    setNameDraft(line.label ?? "");
+                    setNameErr(null);
+                  }}
+                >
+                  {t("comms.line.edit")}
+                </button>
+                <button
+                  type="button"
+                  class="btn btn--ghost btn--sm"
+                  data-cy="comms-release"
+                  disabled={busy}
+                  onClick={release}
+                >
+                  <I d={ICN.trash} size={14} /> {t("comms.line.release")}
+                </button>
+              </div>
+            )}
+            {line && nameDraft !== null && (
+              <form class="comms-line__edit" onSubmit={saveName}>
+                <label class="comms-line__field">
+                  <span class="comms-line__label">{t("comms.line.name")}</span>
+                  <input
+                    value={nameDraft}
+                    maxLength={60}
+                    placeholder={t("comms.line.namePh")}
+                    data-cy="comms-line-name"
+                    aria-invalid={nameErr ? "true" : undefined}
+                    onInput={(e) => {
+                      setNameDraft((e.target as HTMLInputElement).value);
+                      setNameErr(null);
+                    }}
+                  />
+                </label>
+                {nameErr && (
+                  <p class="alert" role="alert" data-cy="comms-line-name-err">
+                    {nameErr}
+                  </p>
+                )}
+                <div class="comms-line__actions">
+                  <button
+                    type="submit"
+                    class="btn btn--teal btn--sm"
+                    data-cy="comms-line-save"
+                    disabled={busy}
+                  >
+                    {t("comms.line.save")}
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn--sm comms-line__cancel"
+                    data-cy="comms-line-cancel"
+                    disabled={busy}
+                    onClick={() => {
+                      setNameDraft(null);
+                      setNameErr(null);
+                    }}
+                  >
+                    {t("comms.line.cancel")}
+                  </button>
+                </div>
+              </form>
             )}
           </section>
           {line && <HouseLinePanel line={line} onChanged={load} />}

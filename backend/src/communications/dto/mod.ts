@@ -153,6 +153,8 @@ export interface Line {
   apiKeySid: string;
   twimlAppSid: string;
   friendlyName?: string;
+  /** REQ-1258 — the owner's own name for the line ("Office", "Mike's truck"); ours only, never sent to Twilio */
+  label?: string;
   /** REQ-920b: the main-account messaging service (MG…) the number texts through, and its verified campaign's use case */
   messagingServiceSid?: string;
   campaignUsecase?: string;
@@ -183,6 +185,22 @@ export interface AvailableNumber {
 export interface BuyNumberInput {
   phoneNumber: string;
   friendlyName?: string;
+}
+
+/** REQ-1258 — a line's label is a short name: at most this many characters */
+export const LINE_LABEL_MAX = 40;
+
+/** REQ-1258 — PUT /communications/lines/:id {label}: trimmed text, "" clears, over the cap is a 400 */
+export function parseLineLabel(body: unknown): string {
+  const b = (body ?? {}) as Record<string, unknown>;
+  if (typeof b.label !== "string") {
+    throw new BadRequestError("label must be text");
+  }
+  const label = b.label.trim();
+  if (label.length > LINE_LABEL_MAX) {
+    throw new BadRequestError(`label must be at most ${LINE_LABEL_MAX} characters`);
+  }
+  return label;
 }
 
 export function parseBuyNumber(body: unknown): BuyNumberInput {

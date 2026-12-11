@@ -42,9 +42,13 @@ export interface RoofMeasurementInput {
   facets: RoofFacet[];
   wastePct: number;
   note?: string;
+  /** REQ-1257 — absent keeps the name it has; "" puts it back to the address */
+  name?: string;
 }
 
 export interface RoofMeasurementView extends RoofMeasurementInput {
+  /** REQ-1257 — the owner's name for it, else its address */
+  name: string;
   id: string;
   createdAt: string;
   updatedAt: string;

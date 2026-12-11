@@ -102,6 +102,8 @@ export interface PublicLine {
   apiKeySid: string;
   twimlAppSid: string;
   friendlyName?: string;
+  /** REQ-1258 — the owner's own name for the line */
+  label?: string;
   status: "active" | "released";
   createdAt: string;
   updatedAt: string;
@@ -189,6 +191,12 @@ export const commsClient = {
     api.get<{ line: PublicLine | null }>("/communications/line", opts),
   release: () =>
     api.post<{ line: PublicLine | null }>("/communications/line/release", {}),
+  /** REQ-1258 — name the line (our record only); "" clears the name */
+  renameLine: (id: string, label: string) =>
+    api.put<{ line: PublicLine }>(
+      `/communications/lines/${encodeURIComponent(id)}`,
+      { label },
+    ),
   threads: (opts?: ApiOptions) =>
     api.get<Thread[]>("/communications/threads", opts),
   thread: (peer: string, opts?: ApiOptions) =>

@@ -145,3 +145,51 @@ export async function typeKeys(
   }
   throw new Error(`${selector}: never held "${text}"`);
 }
+
+/**
+ * REQ-1243 — a row's controls fit: each visible one sits inside `row` and the screen, its words
+ * are not cut, and no two of them overlap. Answers the problems found, one line each ([] = fits).
+ */
+export async function layoutProblems(
+  page: Page,
+  row: string,
+  controls: string[],
+): Promise<string[]> {
+  return await page.evaluate(({ row, controls }) => {
+    const out: string[] = [];
+    const box = document.querySelector(row);
+    if (!box) return [`${row}: not on the page`];
+    const r = box.getBoundingClientRect();
+    const rects: Array<[string, DOMRect]> = [];
+    for (const sel of controls) {
+      const el = box.querySelector(sel) as HTMLElement | null;
+      if (!el) {
+        out.push(`${sel}: not in ${row}`);
+        continue;
+      }
+      const c = el.getBoundingClientRect();
+      if (c.width === 0 || c.height === 0) {
+        out.push(`${sel}: not visible`);
+        continue;
+      }
+      if (c.left < r.left - 1 || c.right > r.right + 1 || c.top < r.top - 1 || c.bottom > r.bottom + 1) {
+        out.push(`${sel}: outside ${row} (${Math.round(c.left)}..${Math.round(c.right)} in ${Math.round(r.left)}..${Math.round(r.right)})`);
+      }
+      if (c.left < -1 || c.right > globalThis.innerWidth + 1) out.push(`${sel}: off the screen`);
+      if (el.tagName !== "INPUT" && el.tagName !== "TEXTAREA" && el.scrollWidth > el.clientWidth + 1) {
+        out.push(`${sel}: its words are cut (${el.scrollWidth} > ${el.clientWidth})`);
+      }
+      rects.push([sel, c]);
+    }
+    for (let i = 0; i < rects.length; i++) {
+      for (let j = i + 1; j < rects.length; j++) {
+        const [a, ra] = rects[i];
+        const [b, rb] = rects[j];
+        const overlap = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left) > 1 &&
+          Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top) > 1;
+        if (overlap) out.push(`${a} overlaps ${b}`);
+      }
+    }
+    return out;
+  }, { row, controls });
+}

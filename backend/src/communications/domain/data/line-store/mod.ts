@@ -139,6 +139,22 @@ export class LineStore {
     return next;
   }
 
+  /** REQ-1258 — the owner's name for the line, on our record only; "" clears it */
+  async setLabel(id: string, label: string): Promise<Line> {
+    const kv = await getKv();
+    const cur = await kv.get<Line>([PREFIX, id]);
+    if (!cur.value) throw new NotFoundError(PREFIX, id);
+    const { label: _old, ...rest } = cur.value;
+    const next: Line = {
+      ...rest,
+      ...(label ? { label } : {}),
+      updatedAt: new Date().toISOString(),
+    };
+    const res = await kv.atomic().check(cur).set([PREFIX, id], next).commit();
+    if (!res.ok) throw new Error("line write failed");
+    return next;
+  }
+
   async markReleased(id: string): Promise<Line> {
     const kv = await getKv();
     const line = await this.get(id);

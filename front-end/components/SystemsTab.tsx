@@ -93,7 +93,10 @@ export default function SystemsTab() {
             name={t("settings.systems.line")}
             kind={t("hr.systems.kind.comms")}
             desc={line && line.status !== "none"
-              ? line.number
+              // REQ-1258 — the line's own name first, when it has one
+              ? ("label" in line && line.label
+                ? `${line.label} · ${line.number}`
+                : line.number)
               : t("settings.systems.lineNone")}
             on={line?.status === "active"}
             onLabel={line?.status === "active"

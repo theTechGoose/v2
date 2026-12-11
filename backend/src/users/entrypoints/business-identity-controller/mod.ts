@@ -32,6 +32,16 @@ class BlankBusinessName extends Error {
   }
 }
 
+/** REQ-1254 — the legal name / license number is a line, not a page: over its cap is a 400 naming its key */
+class FieldTooLong extends Error {
+  readonly status = 400;
+  constructor(key: string) {
+    super(key);
+  }
+}
+const LEGAL_NAME_MAX = 200;
+const LICENSE_MAX = 100;
+
 /** REQ-500 (demo cycle 3, M34) — at least one send-in language stays on: an empty list is a 400, not a stored [] */
 class NoSendLanguage extends Error {
   readonly status = 400;
@@ -99,6 +109,15 @@ export class BusinessIdentityController {
     if (links && patch.acceptedPaymentMethods) patch.acceptedPaymentMethods.links = links;
     if (cardUrl !== undefined && patch.acceptedPaymentMethods?.card) {
       patch.acceptedPaymentMethods.card.url = cardUrl;
+    }
+    // REQ-1254 — the legal name and license number are edited in Settings: trimmed, "" clears, capped
+    if (patch.legalName !== undefined) {
+      patch.legalName = patch.legalName.trim();
+      if (patch.legalName.length > LEGAL_NAME_MAX) throw new FieldTooLong("settings.legalNameTooLong");
+    }
+    if (patch.businessLicense !== undefined) {
+      patch.businessLicense = patch.businessLicense.trim();
+      if (patch.businessLicense.length > LICENSE_MAX) throw new FieldTooLong("settings.licenseTooLong");
     }
     if (patch.timezone !== undefined && !validTimezone(patch.timezone)) {
       throw new BadTimezone(String(patch.timezone));
