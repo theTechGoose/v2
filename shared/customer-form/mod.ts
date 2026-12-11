@@ -76,6 +76,11 @@ export interface CustomerLike {
   /** REQ-1220 */
   phoneNumber2?: string;
   email2?: string;
+  /** REQ-1267: the rest of what POST /customers accepts */
+  language?: string;
+  isBusiness?: boolean;
+  vip?: boolean;
+  segment?: string;
 }
 
 const s = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -218,6 +223,49 @@ export interface CustomerPayload {
   /** REQ-1220: the second phone / email */
   phoneNumber2?: string;
   email2?: string;
+  /** REQ-1267: a business customer, a VIP, the customer's type */
+  isBusiness?: boolean;
+  vip?: boolean;
+  segment?: CustomerSegment;
+}
+
+/**
+ * REQ-1267 — what POST /customers accepts besides the form's text fields and
+ * the language: whether the customer is a business, a VIP, and their type
+ * (the backend's ClientSegment). The edit form carries them, so nothing a
+ * customer can be created with is fixed afterwards.
+ */
+export const CUSTOMER_SEGMENTS = [
+  "property_mgmt",
+  "homeowner",
+  "small_biz",
+  "hoa",
+] as const;
+export type CustomerSegment = typeof CUSTOMER_SEGMENTS[number];
+
+export interface CustomerExtras {
+  isBusiness: boolean;
+  vip: boolean;
+  /** "" is "Not set" */
+  segment: "" | CustomerSegment;
+}
+
+export function emptyCustomerExtras(): CustomerExtras {
+  return { isBusiness: false, vip: false, segment: "" };
+}
+
+/** REQ-1267: the edit form starts from the stored values */
+export function customerExtrasFrom(
+  c: CustomerLike | null | undefined,
+): CustomerExtras {
+  const seg = c?.segment;
+  return {
+    isBusiness: c?.isBusiness === true,
+    vip: c?.vip === true,
+    segment: (CUSTOMER_SEGMENTS as readonly string[]).includes(seg ?? "")
+      ? seg as CustomerSegment
+      : "",
+  };
 }
 
 /**
@@ -248,6 +296,7 @@ const SECOND_API_KEY: Record<SecondContactField, "phoneNumber2" | "email2"> = {
 export function customerCreatePayload(
   form: CustomerFormValues,
   language?: string,
+  extras?: CustomerExtras, // REQ-1267: only what is set
 ): CustomerPayload {
   const v = promoteSecond(form); // REQ-1220
   const out: Record<string, string> = {};
@@ -261,6 +310,10 @@ export function customerCreatePayload(
   }
   out.name = v.name.trim();
   if (language === "en" || language === "es") out.language = language;
+  const flags = out as Record<string, string | boolean>;
+  if (extras?.isBusiness) flags.isBusiness = true;
+  if (extras?.vip) flags.vip = true;
+  if (extras?.segment) flags.segment = extras.segment;
   return out as unknown as CustomerPayload;
 }
 
@@ -270,7 +323,7 @@ export function customerCreatePayload(
  *  (revealed or stored); "" clears. */
 export function customerUpdatePayload(
   form: CustomerFormValues,
-): CustomerPayload & Required<Omit<CustomerPayload, SecondApiKey>> {
+): CustomerPayload & Required<Pick<CustomerPayload, TextApiKey>> {
   const v = promoteSecond(form);
   const out: Record<string, string> = {};
   for (const f of CUSTOMER_FORM_FIELDS) out[API_KEY[f]] = v[f].trim();
@@ -279,7 +332,48 @@ export function customerUpdatePayload(
   }
   return out as unknown as
     & CustomerPayload
-    & Required<Omit<CustomerPayload, SecondApiKey>>;
+    & Required<Pick<CustomerPayload, TextApiKey>>;
 }
 
-type SecondApiKey = "phoneNumber2" | "email2";
+/** the form's text fields as the API names them (every edit sends each one) */
+type TextApiKey =
+  | "name"
+  | "businessName"
+  | "phoneNumber"
+  | "email"
+  | "street"
+  | "city"
+  | "state"
+  | "zip"
+  | "notes";
+
+/** REQ-1267: the PUT body — every field, the language and the type "" when cleared */
+export type CustomerEditPayload =
+  & Omit<CustomerPayload, "language" | "segment">
+  & Required<Pick<CustomerPayload, TextApiKey>>
+  & {
+    language: "" | "en" | "es";
+    isBusiness: boolean;
+    vip: boolean;
+    segment: "" | CustomerSegment;
+  };
+
+/**
+ * REQ-1267 — the edit form's Save: every field the customer can be created
+ * with, in one PUT /customers/:id body. The text fields as
+ * `customerUpdatePayload` sends them; the language always ("" — "Not set" —
+ * clears it); business and VIP as true / false; the type ("" clears it).
+ */
+export function customerEditPayload(
+  form: CustomerFormValues,
+  language: string,
+  extras: CustomerExtras,
+): CustomerEditPayload {
+  return {
+    ...customerUpdatePayload(form),
+    language: language === "en" || language === "es" ? language : "",
+    isBusiness: extras.isBusiness,
+    vip: extras.vip,
+    segment: extras.segment,
+  };
+}

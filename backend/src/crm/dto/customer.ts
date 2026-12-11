@@ -151,9 +151,10 @@ export class UpdateCustomerDto {
   @IsString()
   notes?: string;
 
+  /** REQ-1267: change the customer's type; "" clears it (the edit form's "Not set"). */
   @IsOptional()
-  @IsIn(CLIENT_SEGMENTS)
-  segment?: ClientSegment;
+  @IsIn([...CLIENT_SEGMENTS, ""])
+  segment?: ClientSegment | "";
 
   @IsOptional()
   @IsBoolean()

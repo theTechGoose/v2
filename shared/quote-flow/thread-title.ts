@@ -8,10 +8,15 @@
  */
 
 export interface ThreadTitleParts {
+  /** REQ-1269: the name the person gave the thread — wins over everything */
+  name?: string | null;
   jobName?: string | null;
   customerName?: string | null;
   title?: string | null;
 }
+
+/** REQ-1269: the longest name a person can give a conversation */
+export const THREAD_NAME_MAX = 80;
 
 const NEW_CONVERSATION: Record<"en" | "es", string> = {
   en: "New conversation",
@@ -44,7 +49,8 @@ export function threadTitle(
  * quote is titled the same in both places.
  */
 export function threadLabel(parts: ThreadTitleParts): string | undefined {
-  return threadName(parts) ?? part(parts.title);
+  // REQ-1269: a name the person gave the thread comes first
+  return part(parts.name) ?? threadName(parts) ?? part(parts.title);
 }
 
 /**

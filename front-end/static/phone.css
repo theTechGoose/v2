@@ -177,8 +177,44 @@
 }
 .comms-thread__peer {
   flex: 1;
+  min-width: 0;
   font-weight: 700;
   color: var(--brand-teal);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* REQ-1269 — the row: the thread, then its Edit (in words) */
+.comms-thread-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-top: 1px solid var(--border);
+}
+.comms-thread-row > .comms-thread {
+  flex: 1;
+  min-width: 0;
+  border-top: 0;
+}
+/* the open thread's highlight spans its whole row, Edit included */
+.comms-thread-row:has(> .comms-thread.is-on) {
+  background: rgba(26, 83, 92, .08);
+}
+.comms-thread-row > .comms-thread.is-on {
+  background: none;
+}
+.comms-thread__edit {
+  flex: none;
+  margin-right: 8px;
+  text-decoration: none;
+}
+.comms-thread-name {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+  width: 100%;
+  min-width: 0;
 }
 .comms-thread__time {
   font-size: 11px;

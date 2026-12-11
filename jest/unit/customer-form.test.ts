@@ -199,7 +199,9 @@ describe("REQ-625 one form, every entry point", () => {
     expect(form).toMatch(/validateCustomerForm\(/);
     // create → POST, edit → PUT /customers/:id
     expect(form).toMatch(/clientsClient\.create\(\s*customerCreatePayload\(/);
-    expect(form).toMatch(/clientsClient\.update\([^)]*customerUpdatePayload\(/);
+    // REQ-1267: the edit's body is customerEditPayload — customerUpdatePayload plus the language,
+    // business, VIP and type (shared/customer-form)
+    expect(form).toMatch(/clientsClient\.update\([^)]*customerEditPayload\(/);
     // the action row: one solid primary, a ghost cancel
     expect(form).toContain('data-cy="cf-save"');
     expect(form).toContain('data-cy="cf-cancel"');

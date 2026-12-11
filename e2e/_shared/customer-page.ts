@@ -31,10 +31,9 @@ export async function moreMenu(page: Page, item: string): Promise<void> {
   await page.locator(`[data-cy='cws-menu'] [data-cy='${item}']`).click();
 }
 
-/** More → Edit details: the customer form in edit mode */
+/** the header's Edit (REQ-1267: in plain sight, not under More): the customer form in edit mode */
 export async function openEditForm(page: Page): Promise<void> {
-  await moreMenu(page, "cws-edit");
-  await page.locator(`${FORM}[data-mode='edit']`).waitFor({ timeout: 10_000 });
+  await clickUntil(page, "[data-cy='cws-edit']", () => shows(page, `${FORM}[data-mode='edit']`));
 }
 
 /** the id of the customer whose page is open */
