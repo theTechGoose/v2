@@ -7,9 +7,10 @@
  * known code (or a network failure) is the house fallback, `field.common.error`.
  */
 import { ApiError } from "./api.ts";
+import { isEmailLike } from "../../shared/customer-form/mod.ts"; // REQ-1224
 
 /** the add-form box an error belongs under; null → the form's (or row's) own alert */
-export type WorkerErrField = "name" | "phone" | "pin" | null;
+export type WorkerErrField = "name" | "phone" | "pin" | "email" | null;
 
 export interface WorkerErr {
   key: string;
@@ -25,6 +26,8 @@ const CODES: Record<string, { key: string; field: WorkerErrField }> = {
   // the cell is the worker's login, unique across every account — worded neutrally
   worker_phone_taken: { key: "field.wk.err.phoneTaken", field: "phone" },
   language_invalid: { key: "field.wk.err.language", field: null },
+  // REQ-1224 — the worker's optional email
+  email_invalid: { key: "field.wk.err.email", field: "email" },
   worker_covers_zones: { key: "field.wk.err.coversZones", field: null },
   // REQ-840 — /field/crews
   crew_name_taken: { key: "field.crew.nameTaken", field: null },
@@ -73,18 +76,22 @@ export function workerError(err: unknown, lang: "en" | "es"): WorkerErr {
 }
 
 /** REQ-520 (demo cycle 3, m19) — the add form's own boxes, checked before anything is posted */
-export type AddFormField = "name" | "phone" | "pin";
+export type AddFormField = "name" | "phone" | "pin" | "email";
 
 /**
  * REQ-520 — what is wrong with the new-worker form, box by box (the same
  * `field.wk.err.*` keys the server's refusals map to). Empty when it can be posted.
  */
 export function addFormProblems(
-  f: { name: string; phone: string; pin: string },
+  f: { name: string; phone: string; pin: string; email?: string },
 ): Partial<Record<AddFormField, string>> {
   const out: Partial<Record<AddFormField, string>> = {};
   if (f.name.trim().length === 0) out.name = "field.wk.err.nameRequired";
   if (!/^\d{10}$/.test(f.phone)) out.phone = "field.wk.err.phone10";
   if (!/^\d{4}$/.test(f.pin)) out.pin = "field.wk.err.pin4";
+  // REQ-1224 — optional: blank is fine, something that is not an email is not
+  if (f.email?.trim() && !isEmailLike(f.email)) {
+    out.email = "field.wk.err.email";
+  }
   return out;
 }

@@ -25,6 +25,7 @@
 import { isSampleQuote } from "../quote-flow/pipeline-stats.ts";
 import {
   foldSearch,
+  foldWords,
   textsMatchAllWords,
 } from "../quote-flow/customer-search.ts";
 import { docNumberOf, matchesDocNumber } from "./numbering.ts";
@@ -107,6 +108,9 @@ export interface SearchCustomer {
   businessName?: string;
   email?: string;
   phoneNumber?: string;
+  /** REQ-1220: a customer's second email and phone — found like the first */
+  email2?: string;
+  phoneNumber2?: string;
   address?: string;
   notes?: string;
   createdAt?: string;
@@ -210,6 +214,9 @@ export interface SearchOptions {
   limit?: number;
   /** only these types (default all) */
   types?: readonly SearchType[];
+  /** REQ-1225 — the simple search: customers only, matched by NAME (or business name) alone,
+   *  a name that starts with the query first then A to Z, each opening the customer's own page */
+  namesOnly?: boolean;
 }
 
 // ---- urls ----
@@ -341,11 +348,18 @@ export function matchesDate(value: string | undefined, query: string): boolean {
   return day === null || Number(d.slice(8, 10)) === day;
 }
 
-function hasPhone(phone: string | undefined, q: string): boolean {
-  if (!phone) return false;
+/** REQ-1220: any of the customer's phones (the first, the second) */
+function hasPhone(
+  phone: string | undefined | Array<string | undefined>,
+  q: string,
+): boolean {
+  const phones = (Array.isArray(phone) ? phone : [phone]).filter((
+    p,
+  ): p is string => !!p);
+  if (phones.length === 0) return false;
   const qd = q.replace(/\D/g, "");
   if (qd.length < 3 || /[a-z]/i.test(q)) return false;
-  return phone.replace(/\D/g, "").includes(qd);
+  return phones.some((p) => p.replace(/\D/g, "").includes(qd));
 }
 
 /** A row written before numbering is still found by the start of its id (at least four characters). */
@@ -385,6 +399,7 @@ export function searchRecords(
   const q = raw.toLowerCase();
   if (!q) return [];
   const limit = Math.max(1, opts.limit ?? 10);
+  if (opts.namesOnly) return searchCustomerNames(data.customers, q, limit);
   const types = new Set<SearchType>(opts.types ?? SEARCH_TYPES);
   // REQ-360: the onboarding sample is not the contractor's record.
   data = { ...data, quotes: data.quotes.filter((x) => !isSampleQuote(x)) };
@@ -436,6 +451,7 @@ export function searchRecords(
         c?.businessName,
         c?.address,
         c?.email,
+        c?.email2, // REQ-1220
         doc.customerSnapshot?.name,
         doc.customerSnapshot?.businessName,
         doc.customerSnapshot?.address,
@@ -444,7 +460,7 @@ export function searchRecords(
         doc.billTo?.address,
       ],
       numbers: [c?.number, doc.customerSnapshot?.number, doc.billTo?.number],
-      phone: c?.phoneNumber,
+      phone: [c?.phoneNumber, c?.phoneNumber2], // REQ-1220
     };
   };
   const customerHit = (cust: ReturnType<typeof customerOf>) =>
@@ -461,8 +477,16 @@ export function searchRecords(
       const rank = rankOf(
         c.number,
         raw,
-        anyText(q, c.name, c.businessName, c.email, c.address, c.notes),
-        hasPhone(c.phoneNumber, q),
+        anyText(
+          q,
+          c.name,
+          c.businessName,
+          c.email,
+          c.email2,
+          c.address,
+          c.notes,
+        ),
+        hasPhone([c.phoneNumber, c.phoneNumber2], q), // REQ-1220
         anyDate(q, c.createdAt),
       );
       if (rank === null) continue;
@@ -773,6 +797,44 @@ export function searchHitLine(
   const title = h.customerName ?? h.label;
   return [h.label !== title ? h.label : undefined, second]
     .filter(Boolean).join(" · ") || undefined;
+}
+
+/** REQ-1225 — clients by name only (see `SearchOptions.namesOnly`). */
+function searchCustomerNames(
+  customers: readonly SearchCustomer[],
+  q: string,
+  limit: number,
+): SearchHit[] {
+  const starts = foldWords(q);
+  const rows = customers
+    .filter((c) => anyText(q, c.name, c.businessName))
+    .map((c) => ({
+      c,
+      first: starts !== "" && foldWords(c.name ?? "").startsWith(starts)
+        ? 0
+        : 1,
+    }))
+    .sort((a, b) =>
+      a.first - b.first ||
+      (a.c.name ?? "").localeCompare(b.c.name ?? "", undefined, {
+        sensitivity: "base",
+      }) ||
+      (a.c.number ?? "").localeCompare(b.c.number ?? "")
+    )
+    .slice(0, limit);
+  return rows.map(({ c, first }): SearchHit => ({
+    type: "customer",
+    id: c.id,
+    number: docNumberOf(c),
+    version: 1,
+    rank: first === 0 ? 1 : 2,
+    url: `/customers/${encodeURIComponent(c.id)}`,
+    label: c.name,
+    customerId: c.id,
+    customerName: c.name,
+    customerNumber: c.number,
+    related: [],
+  }));
 }
 
 function take(rows: SearchHit[], limit: number): SearchHit[] {

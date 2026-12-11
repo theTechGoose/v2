@@ -18,6 +18,8 @@ export interface SearchOptions {
   type?: SearchType;
   /** Cap on per-type results. Default 10. */
   limit?: number;
+  /** REQ-1225 — the simple search: customers by name only. */
+  namesOnly?: boolean;
 }
 
 /**
@@ -49,6 +51,14 @@ export class GlobalSearch {
   async run(userId: string, options: SearchOptions): Promise<SearchHit[]> {
     const q = options.q.trim();
     if (!q) return [];
+    if (options.namesOnly) {
+      // REQ-1225: names need the customers alone — no document is read
+      return searchRecords(
+        { customers: await this.customers.listByUser(userId), quotes: [], invoices: [] },
+        q,
+        { limit: options.limit ?? 10, namesOnly: true },
+      );
+    }
     const [customers, quotes, invoices, changeOrders, workOrders] =
       await Promise.all([
         this.customers.listByUser(userId),

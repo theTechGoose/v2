@@ -42,6 +42,7 @@ import PublicInvoiceClaim from "../../islands/PublicInvoiceClaim.tsx";
 import PublicInvoiceRefresh from "../../islands/PublicInvoiceRefresh.tsx";
 import OwnerClaimReview from "../../islands/OwnerClaimReview.tsx";
 import PublicLangToggle from "../../islands/PublicLangToggle.tsx";
+import InvoiceOpenBeacon from "../../islands/InvoiceOpenBeacon.tsx"; // REQ-1230
 import type { CardConfig } from "../../islands/PublicCardPay.tsx"; // REQ-213
 import type { SquareConfig } from "../../../shared/payments/square.ts"; // REQ-803
 import PayByCard from "../../components/PayByCard.tsx"; // REQ-782
@@ -504,6 +505,14 @@ function InvoiceDoc(
 
   return (
     <>
+      {
+        /* REQ-1230 — tells the server the customer has this invoice on screen (never for the
+          business's own session) */
+      }
+      <InvoiceOpenBeacon
+        invoiceId={invoice.id}
+        internal={invoice.internal === true}
+      />
       <article
         data-cy="invoice-doc"
         style={`background:#fff;border-radius:24px;box-shadow:0 14px 50px rgba(20,72,82,0.10);overflow:hidden;border:1px solid rgba(255,107,107,0.10)`}
@@ -969,6 +978,7 @@ function InvoiceDoc(
                   internal={invoice.internal === true}
                   invoiceId={invoice.id}
                   version={square?.version ?? invoice.version}
+                  cardFeeTenths={card?.cardFee?.percentTenths} // REQ-1228
                 />
                 <div data-claim-wrap>
                   <PublicInvoiceClaim

@@ -510,6 +510,15 @@
   font-size: 12.5px;
   color: var(--fg-muted);
 }
+/* REQ-1232 — a foot whose buttons are wider than the card breaks onto a second row
+   instead of pushing its last button out of the card; the destructive one keeps the right edge */
+.sub__foot--wrap {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+.sub__foot--wrap > .btn--danger {
+  margin-left: auto;
+}
 
 /* assignments: map + regions */
 .alay {
@@ -940,4 +949,95 @@
   padding: 0 12px;
   font-size: 13px;
   white-space: nowrap;
+}
+
+/* REQ-1224 — the worker row's email, its own line under the cell: the address (breaks after the @,
+   never clipped) and its Add/Edit; or the edit box with Save + Cancel */
+.wk-email-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.wk-email__value {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.wk-email__value--none {
+  color: var(--fg-muted);
+}
+.wk-email__btn {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+.wk-email-edit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.wk-email-edit input {
+  flex: 1 1 160px;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--fg);
+}
+.wk-email-edit__actions {
+  display: inline-flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+/* REQ-1233 — "More days" of the Add task form: the day box with its button, then the picked days */
+.more-days__pick {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.more-days__pick input {
+  flex: 1 1 150px;
+  min-width: 0;
+  max-width: 260px;
+}
+.more-days__list {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.more-days__day {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 2px 2px 12px;
+  border-radius: 999px;
+  background: var(--mint-200);
+  color: var(--brand-teal);
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.more-days__day button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.more-days__day button:hover,
+.more-days__day button:focus-visible {
+  background: rgba(26,83,92,.12);
 }

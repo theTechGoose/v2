@@ -1468,7 +1468,9 @@ async function withTwilioStub(
 const CUSTOMER_PHONE = "+18435550299"; // REQ-523: 555-01XX numbers are never texted
 
 // REQ-171 — "send text messages to the workers if they get a new one off task for the day" / "… to customers if a one off service is canceled" / "… if their service is canceled or deffered."
-Deno.test("REQ-171 a one-off for today texts the worker, tomorrow's does not; delete / skip / defer text the customer, once", async () => {
+// REQ-171 AMENDMENT (REQ-1224): a worker's news is no longer an instant "today only" text — every assignment
+// (today's and later) is queued into the worker's digest (worker-digest.int.test.ts); the customer texts are unchanged
+Deno.test("REQ-171 a one-off for today or tomorrow is queued for the worker's digest (REQ-1224), never texted at once; delete / skip / defer text the customer, once", async () => {
   await withTwilioStub(async (texts) => {
     await withServer(async (call) => {
       const { H, today, customer, w, task, day } = await todaysRound(
@@ -1479,38 +1481,29 @@ Deno.test("REQ-171 a one-off for today texts the worker, tomorrow's does not; de
       const toWorker = () =>
         texts.filter((x) => x.to === workerPhone && !/PIN/.test(x.body));
       const toCustomer = () => texts.filter((x) => x.to === CUSTOMER_PHONE);
-      // a one-off for today → the worker hears; for tomorrow → nothing
-      await call("POST", "/field/tasks", {
+      // REQ-1224: a one-off for today and one for tomorrow are both queued for the worker's digest; nothing goes at once
+      const forToday = await call("POST", "/field/tasks", {
         customerId: customer.id,
         date: today,
         taskTypeName: "Mulch",
         priceCents: 500,
         workerId: w.id,
       }, H);
-      assertEquals(toWorker().length, 1);
-      assert(
-        toWorker()[0].body.includes("Mulch") &&
-          toWorker()[0].body.includes("Ana Torres"),
-        toWorker()[0].body,
-      );
-      await call("POST", "/field/tasks", {
+      assertEquals(forToday.body.queued, true);
+      const forTomorrow = await call("POST", "/field/tasks", {
         customerId: customer.id,
         date: shiftDate(today, 1),
         taskTypeName: "Mulch",
         priceCents: 500,
         workerId: w.id,
       }, H);
-      assertEquals(
-        toWorker().length,
-        1,
-        "tomorrow's one-off is not today's news",
-      );
-      // a service added to today's visit → the worker hears again; moved to another worker → that worker hears
-      await call("POST", `/field/tasks/${task.id}/services`, {
+      assertEquals(forTomorrow.body.queued, true, "tomorrow's one-off is news too");
+      // a service added to today's visit is queued too; the task moved to another worker
+      const added = await call("POST", `/field/tasks/${task.id}/services`, {
         taskTypeName: "Aeration",
         priceCents: 1000,
       }, H);
-      assertEquals(toWorker().length, 2);
+      assertEquals(added.body.queued, true);
       const w2 = (await call("POST", "/field/workers", {
         name: "Luis",
         phoneNumber: "8435550712",
@@ -1520,8 +1513,8 @@ Deno.test("REQ-171 a one-off for today texts the worker, tomorrow's does not; de
       const toLuis = texts.filter((x) =>
         x.to === "+18435550712" && !/PIN/.test(x.body)
       );
-      assertEquals(toLuis.length, 1);
-      assert(toLuis[0].body.includes("Cut"), toLuis[0].body);
+      assertEquals(toLuis.length, 0, "REQ-1224: the new worker hears in the digest, not at once");
+      assertEquals(toWorker().length, 0, "REQ-1224: nothing to the worker at assignment time");
       // the office deletes today's Edge → the customer hears it was canceled
       const edge = day.find((t: Row) => t.taskTypeName === "Edge")!;
       assertEquals(toCustomer().length, 0);
@@ -1759,7 +1752,9 @@ Deno.test("REQ-170 two reads of the same day at once make one round; a generated
 });
 
 // REQ-177 — "put the texting feature behind a feature flag on the account."
-Deno.test("REQ-177 with the account's fieldTexts flag off nothing is texted and the answers say texted:false; once the flag is on the worker hears", async () => {
+// REQ-177 AMENDMENT (REQ-1224): the worker's assignment notice no longer depends on the fieldTexts flag — it is the
+// business's own Settings switch (both on by default) and goes in a digest; the flag still gates the customer texts
+Deno.test("REQ-177 the worker's new-task notice does not wait for the fieldTexts flag (REQ-1224): queued with the flag off and on, never texted at once", async () => {
   await withTwilioStub(async (texts) => {
     await withServer(async (call) => {
       const { H, today, customer, w } = await todaysRound(
@@ -1777,8 +1772,8 @@ Deno.test("REQ-177 with the account's fieldTexts flag off nothing is texted and 
         priceCents: 500,
         workerId: w.id,
       }, H);
-      assertEquals([off.status, off.body.texted], [201, false]);
-      assertEquals(toWorker().length, 0, "flag off → no text");
+      assertEquals([off.status, off.body.queued], [201, true], "flag off → still queued");
+      assertEquals(toWorker().length, 0, "nothing at assignment time");
       await textsOn(call, H);
       const on = await call("POST", "/field/tasks", {
         customerId: customer.id,
@@ -1787,8 +1782,8 @@ Deno.test("REQ-177 with the account's fieldTexts flag off nothing is texted and 
         priceCents: 500,
         workerId: w.id,
       }, H);
-      assertEquals([on.status, on.body.texted], [201, true]);
-      assertEquals(toWorker().length, 1, "flag on → the worker hears");
+      assertEquals([on.status, on.body.queued], [201, true]);
+      assertEquals(toWorker().length, 0, "flag on → the digest, not an instant text");
     });
   });
 });

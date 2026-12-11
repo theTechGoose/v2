@@ -29,6 +29,7 @@ import { withSendLang } from "#quote-flow/share-link.ts"; // REQ-715
 import type { PaymentMethod } from "@paperwork/dto/invoice.ts";
 import type { PaymentMethod as PaymentStorageMethod } from "@paperwork/dto/payment.ts";
 import { SITE_ORIGIN } from "#quote-flow/site-meta.ts";
+import { percentLabel } from "#payments/card-fee.ts"; // REQ-1228
 import {
   customerOnDocument,
   docRef,
@@ -79,7 +80,12 @@ export class ConfirmPayment {
     /** REQ-930: the reference the owner typed in the "Mark as paid" modal.
      *  When given it replaces the customer's claimed one (trimmed; empty =
      *  no reference). Omitted (voice, card) keeps the claim's. */
-    opts: { reference?: string } = {},
+    opts: {
+      reference?: string;
+      /** REQ-1215: a processor's card charge (RecordCardPayment) — stamped on
+       *  the payment so its amount, method and invoice stay as charged. */
+      processor?: "stripe" | "square";
+    } = {},
   ): Promise<{ ok: boolean; reason?: string; paymentId?: string }> {
     const invoice = await this.invoices.getOwned(invoiceId, userId);
     if (invoice.status === "paid") {
@@ -90,6 +96,9 @@ export class ConfirmPayment {
       return { ok: false, reason: "no_payment_intent" };
     }
     const intent = withOwnerReference(claim, opts.reference);
+    // REQ-1228: a card fee rode the charge — kept on the payment, apart from
+    // the invoice money (`amount`), and shown on the receipt as its own line
+    const cardFee = cardFeeOf(intent);
 
     // 1. Mint the Payment row.
     const payment = await this.payments.create(userId, {
@@ -98,6 +107,13 @@ export class ConfirmPayment {
       method: mapMethod(intent.method),
       receivedAt: new Date().toISOString(),
       ...(intent.reference ? { reference: intent.reference } : {}),
+      ...(opts.processor ? { processor: opts.processor } : {}), // REQ-1215
+      ...(cardFee
+        ? {
+          surchargeCents: cardFee.feeCents,
+          surchargePercentTenths: cardFee.percentTenths,
+        }
+        : {}), // REQ-1228
     });
 
     // 2. REQ-202: one bill, one balance. The ledger decides whether this
@@ -152,6 +168,7 @@ export class ConfirmPayment {
         lang,
         // REQ-628: the business's logo heads the receipt
         logo: await this.logos.run(userId),
+        ...(cardFee ? { cardFee } : {}), // REQ-1228
       });
 
       if (customer?.email) {
@@ -164,6 +181,7 @@ export class ConfirmPayment {
           businessName,
           intent,
           amount: intent.amount,
+          ...(cardFee ? { cardFee } : {}), // REQ-1228
           lang,
           // REQ-628: headed by the business's own logo, or its name as a wordmark
           logoHtml: emailLogoHtml(emailLogo({
@@ -275,6 +293,13 @@ export class ConfirmPayment {
           ? t(lang, "confirmPayment.sms.tail", { name: senderFirst })
           : "";
         // REQ-204: the text names the bill — "… Receipt: <url> (INV-5000)"
+        // REQ-1228: a card fee is named in the text too (what the card was charged)
+        const feeNote = cardFee
+          ? t(lang, "confirmPayment.fee.smsSuffix", {
+            fee: fmtCents(cardFee.feeCents),
+            total: fmtCents(cardFee.chargedCents),
+          })
+          : "";
         const body = `${
           t(lang, "confirmPayment.sms.body", {
             lead,
@@ -282,7 +307,7 @@ export class ConfirmPayment {
             url: shortUrl,
             tail,
           })
-        } (${docRef(updated)})`;
+        } (${docRef(updated)})${feeNote}`;
         // REQ-523: the same guarded dispatch as every other customer text.
         const res = await dispatchCustomerSms(this.sms, {
           account: userId,
@@ -368,6 +393,7 @@ export class ConfirmPayment {
           // REQ-224 (demo M36): integer cents, named as such — the notifier
           // formats the money per viewer. Never the bare number as `amount`.
           amountCents: intent.amount,
+          ...(cardFee ? { surchargeCents: cardFee.feeCents } : {}), // REQ-1228
           method: intent.method,
           ...(customerName ? { customerName } : {}),
           ...(intent.reference ? { reference: intent.reference } : {}),
@@ -379,6 +405,26 @@ export class ConfirmPayment {
 
     return { ok: true, paymentId: payment.id };
   }
+}
+
+/** REQ-1228: the card fee a claim carries (RecordCardPayment sets it), or
+ *  undefined — with what the card was charged in all. */
+export function cardFeeOf(
+  claim: {
+    amount: number;
+    surchargeCents?: number;
+    surchargePercentTenths?: number;
+  },
+):
+  | { feeCents: number; percentTenths: number; chargedCents: number }
+  | undefined {
+  const fee = Math.round(claim.surchargeCents ?? 0);
+  if (!(fee > 0)) return undefined;
+  return {
+    feeCents: fee,
+    percentTenths: Math.round(claim.surchargePercentTenths ?? 0),
+    chargedCents: Math.round(claim.amount) + fee,
+  };
 }
 
 /** REQ-930: the claim with the owner's entered reference in place of the
@@ -420,6 +466,16 @@ function mapMethod(m: PaymentMethod): PaymentStorageMethod {
   }
 }
 
+/** REQ-1228: money to the cent ("$1.95", "$65.00") — the fee breakdown */
+function fmtCents(cents: number): string {
+  return `$${
+    (cents / 100).toLocaleString("en-US", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })
+  }`;
+}
+
 function fmtUSD(cents: number): string {
   return `$${
     (cents / 100).toLocaleString("en-US", {
@@ -454,6 +510,8 @@ export function renderReceiptHtml(opts: {
   businessName?: string;
   intent: { method: PaymentMethod; reference?: string };
   amount: number;
+  /** REQ-1228: the card fee on top of `amount` — its own lines in the receipt */
+  cardFee?: { feeCents: number; percentTenths: number; chargedCents: number };
   lang: Lang;
   /** REQ-628: the business's logo (or wordmark) heading the receipt */
   logoHtml?: string;
@@ -492,9 +550,41 @@ export function renderReceiptHtml(opts: {
       ${
     t(lang, "confirmPayment.email.body", { amount: fmtUSD(opts.amount), ref })
   }
-    </p>
+    </p>${opts.cardFee ? cardFeeHtml(opts.amount, opts.cardFee, lang) : ""}
   </div>
 </body></html>`;
+}
+
+/** REQ-1228: the receipt's fee breakdown — the invoice money, the card fee
+ *  (its percent), and what the card was charged. */
+function cardFeeHtml(
+  amount: number,
+  fee: { feeCents: number; percentTenths: number; chargedCents: number },
+  lang: Lang,
+): string {
+  const row = (label: string, value: string, strong = false) =>
+    `<tr><td style="padding:4px 0;color:${
+      strong ? "#1c2c30" : "#6b7a7e"
+    };font-size:14px${strong ? ";font-weight:800" : ""}">${
+      escapeHtml(label)
+    }</td><td style="padding:4px 0;text-align:right;color:#1c2c30;font-size:14px${
+      strong ? ";font-weight:800" : ""
+    }">${value}</td></tr>`;
+  return `
+    <table data-card-fee role="presentation" style="margin-top:16px;width:100%;border-collapse:collapse;border-top:1px solid #e3e8e6">
+      ${row(t(lang, "confirmPayment.fee.invoicePart"), fmtCents(amount))}
+      ${
+    row(
+      t(lang, "confirmPayment.fee.line", {
+        percent: percentLabel(fee.percentTenths),
+      }),
+      fmtCents(fee.feeCents),
+    )
+  }
+      ${
+    row(t(lang, "confirmPayment.fee.charged"), fmtCents(fee.chargedCents), true)
+  }
+    </table>`;
 }
 
 function escapeHtml(s: string): string {

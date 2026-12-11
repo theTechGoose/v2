@@ -16,7 +16,11 @@ import {
 } from "@analytics/domain/business/clients-page/mod.ts"; // REQ-135 — the one set of paging rules
 import type { ExecutionContext } from "#danet/core";
 import { CustomerStore } from "@crm/domain/data/customer-store/mod.ts";
-import { parseCreateCustomer, parseUpdateCustomer } from "@crm/dto/customer.ts";
+import {
+  assertSecondContact, // REQ-1220
+  parseCreateCustomer,
+  parseUpdateCustomer,
+} from "@crm/dto/customer.ts";
 import { UserStore } from "@users/domain/data/user-store/mod.ts";
 import { SessionStore } from "@users/domain/data/session-store/mod.ts";
 import { requireUser } from "@users/domain/coordinators/require-user/mod.ts";
@@ -124,7 +128,25 @@ export class CustomerController {
     @Body() body: unknown,
   ) {
     const user = await requireUser(ctx, this.sessions, this.users);
-    return await this.store.update(id, user.id, parseUpdateCustomer(body));
+    const patch = parseUpdateCustomer(body);
+    // REQ-1220: a second phone / email is checked against the primary it
+    // will sit next to — the stored one when the patch leaves it out (and a
+    // new primary against the stored second)
+    const touches =
+      (["email", "phoneNumber", "email2", "phoneNumber2"] as const)
+        .some((k) => patch[k] !== undefined);
+    if (touches) {
+      const existing = await this.store.getOwned(id, user.id);
+      const pick = (k: "email" | "phoneNumber" | "email2" | "phoneNumber2") =>
+        patch[k] !== undefined ? patch[k] : existing[k];
+      assertSecondContact({
+        email: pick("email"),
+        phoneNumber: pick("phoneNumber"),
+        email2: pick("email2"),
+        phoneNumber2: pick("phoneNumber2"),
+      });
+    }
+    return await this.store.update(id, user.id, patch);
   }
 
   @Delete(":id")

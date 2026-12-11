@@ -18,16 +18,51 @@ export function isIdleLogoutMinutes(v: unknown): v is IdleLogoutMinutes {
     (IDLE_LOGOUT_CHOICES as readonly number[]).includes(v);
 }
 
-/** the person's own setting: the actor's while acting (never the owner's); unset/bad → 0 */
-export function idleMinutesOf(
-  u?: {
-    idleLogoutMinutes?: unknown;
-    actor?: { idleLogoutMinutes?: unknown } | null;
-  } | null,
-): number {
+/** what the rules below read off a /me view (the account's record, plus the person when acting) */
+export interface IdleSubject {
+  idleLogoutMinutes?: unknown;
+  /** REQ-1226 — the owner's rule for everyone on the account (on the account's record) */
+  accountIdleLogoutMinutes?: unknown;
+  actor?: { idleLogoutMinutes?: unknown } | null;
+}
+
+/** the person's OWN choice: the actor's while acting (never the owner's); unset/bad → 0 */
+export function ownIdleMinutes(u?: IdleSubject | null): number {
   if (!u) return 0;
   const v = u.actor ? u.actor.idleLogoutMinutes : u.idleLogoutMinutes;
   return isIdleLogoutMinutes(v) ? v : 0;
+}
+
+/** REQ-1226 — the owner's rule for the whole account, whoever is signed in; unset/bad → 0 */
+export function accountIdleMinutes(u?: IdleSubject | null): number {
+  const v = u?.accountIdleLogoutMinutes;
+  return isIdleLogoutMinutes(v) ? v : 0;
+}
+
+/**
+ * The minutes that APPLY to the signed-in person: the shorter of their own choice and the
+ * account's rule (REQ-1226) — a person may be stricter for themselves, never looser. 0 (Never)
+ * only when both are Never.
+ */
+export function idleMinutesOf(u?: IdleSubject | null): number {
+  const own = ownIdleMinutes(u);
+  const account = accountIdleMinutes(u);
+  return own > 0 && account > 0 ? Math.min(own, account) : own || account;
+}
+
+/** REQ-1226 — the server rewrites a live session's last-seen stamp at most this often */
+export const IDLE_TOUCH_EVERY_MS = 60_000;
+
+/**
+ * REQ-1226 — the server's rule: has this session sat idle for the person's limit? A session
+ * with no stamp yet (made before the rule, or the limit was just chosen) is not expired — its
+ * clock starts at the request that asks.
+ */
+export function idleExpired(
+  o: { minutes: number; lastSeenAt?: number | null; now: number },
+): boolean {
+  if (!(o.minutes > 0) || o.lastSeenAt == null) return false;
+  return o.now - o.lastSeenAt >= o.minutes * 60_000;
 }
 
 export type IdlePhase = "off" | "active" | "warn" | "expired";

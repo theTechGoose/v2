@@ -86,7 +86,8 @@ Deno.test("compute-invoice-balance: deleting the closing payment reopens the inv
 
   await payments.delete(p.id, "u-1");
   await flow.run(inv.id, "u-1");
-  assertEquals((await invoices.getOwned(inv.id, "u-1")).status, "pending");
+  // REQ-1215 AMENDMENT: nothing paid on it any more → back to "sent"
+  assertEquals((await invoices.getOwned(inv.id, "u-1")).status, "sent");
   await resetKv();
 });
 

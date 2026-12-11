@@ -17,9 +17,20 @@ import { fmtMoneyExact } from "../lib/format.ts";
 import type { CardPayWay } from "../../shared/payments/pay-links.ts";
 import { GREEN, INK, MUTED, TEAL } from "./doc-parts.tsx";
 import SquareCheckout from "../islands/SquareCheckout.tsx"; // REQ-803
+import { percentLabel } from "../../shared/payments/card-fee.ts"; // REQ-1228
 
 export default function PayByCard(
-  { way, lang, amountCents, business, number, internal, invoiceId, version }: {
+  {
+    way,
+    lang,
+    amountCents,
+    business,
+    number,
+    internal,
+    invoiceId,
+    version,
+    cardFeeTenths,
+  }: {
     way: CardPayWay | null;
     lang: Lang;
     amountCents?: number;
@@ -30,6 +41,9 @@ export default function PayByCard(
     number?: string;
     /** the business's own preview of its invoice */
     internal?: boolean;
+    /** REQ-1228 — the business adds a card fee to credit cards on its Stripe portal: the
+     *  button does not promise the invoice amount, and the note says so */
+    cardFeeTenths?: number;
   },
 ) {
   if (!way) {
@@ -63,10 +77,16 @@ export default function PayByCard(
       </section>
     );
   }
-  const amount = typeof amountCents === "number" && amountCents > 0
+  const fee = way.kind === "portal" && (cardFeeTenths ?? 0) > 0;
+  const amount = !fee && typeof amountCents === "number" && amountCents > 0
     ? fmtMoneyExact(amountCents)
     : undefined;
-  const note = way.kind !== "link"
+  const note = fee
+    ? tFor(lang, "payByCard.feeNote", {
+      business,
+      percent: percentLabel(cardFeeTenths!),
+    })
+    : way.kind !== "link"
     ? tFor(lang, "payByCard.portalNote", { business })
     : amount
     ? tFor(

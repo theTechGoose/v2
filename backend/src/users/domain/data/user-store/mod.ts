@@ -7,7 +7,16 @@ import type { Language, User } from "@users/dto/user.ts";
 
 /** the fields a profile patch may change (REQ-113: everything else a PUT /me body carries is dropped) */
 // REQ-929: idleLogoutMinutes — the person's own sign-out-after-inactivity minutes
-const PROFILE_FIELDS: ReadonlySet<string> = new Set(["name", "email", "language", "idleLogoutMinutes"]);
+// REQ-1225: searchMode — the person's own top-bar search (simple | full)
+// REQ-1226: accountIdleLogoutMinutes — the owner's sign-out rule for everyone on the account
+const PROFILE_FIELDS: ReadonlySet<string> = new Set([
+  "name",
+  "email",
+  "language",
+  "idleLogoutMinutes",
+  "searchMode",
+  "accountIdleLogoutMinutes",
+]);
 
 /**
  * Phone numbers that are ALWAYS super admins — hardcoded in source, so the
@@ -193,7 +202,9 @@ export class UserStore {
    */
   async update(
     id: string,
-    patch: Partial<Pick<User, "name" | "email" | "language" | "idleLogoutMinutes">>,
+    patch: Partial<
+      Pick<User, "name" | "email" | "language" | "idleLogoutMinutes" | "searchMode" | "accountIdleLogoutMinutes">
+    >,
   ): Promise<User> {
     const existing = await this.get(id);
     const definedPatch = Object.fromEntries(

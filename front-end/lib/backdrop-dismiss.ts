@@ -27,11 +27,22 @@ export interface BackdropGuard {
   onClick(e: TargetEvent & { detail?: number }): void;
 }
 
+/**
+ * REQ-1218 — a dialog with something written in it: a deliberate click on its
+ * backdrop does not close it (the work would be lost); `onKept` hears that the
+ * click was held back, so the dialog can say the work is still there.
+ */
+export interface BackdropHold {
+  dirty: () => boolean;
+  onKept?: () => void;
+}
+
 /** one guard per opening of the dialog: `now()` at creation is the open time */
 export function createBackdropGuard(
   close: () => void,
   now: () => number = Date.now,
   graceMs: number = BACKDROP_OPEN_GRACE_MS,
+  hold?: BackdropHold,
 ): BackdropGuard {
   const openedAt = now();
   // null: no pointerdown seen since the last click (keyboard/programmatic)
@@ -47,6 +58,10 @@ export function createBackdropGuard(
       if (down === false) return;
       if ((e.detail ?? 0) > 1) return;
       if (now() - openedAt < graceMs) return;
+      if (hold?.dirty()) {
+        hold.onKept?.();
+        return;
+      }
       close();
     },
   };

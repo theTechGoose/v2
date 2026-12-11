@@ -6,6 +6,8 @@ import { FilesModule } from "@files/mod-root.ts";
 import { QuoteController } from "@paperwork/entrypoints/quote-controller/mod.ts";
 import { InvoiceController } from "@paperwork/entrypoints/invoice-controller/mod.ts";
 import { ViewController } from "@paperwork/entrypoints/view-controller/mod.ts";
+import { InvoiceActivityController } from "@paperwork/entrypoints/invoice-activity-controller/mod.ts"; // REQ-1230
+import { InvoiceOpensStore } from "@paperwork/domain/data/invoice-opens-store/mod.ts"; // REQ-1230
 import { PaymentTermsController } from "@paperwork/entrypoints/payment-terms-controller/mod.ts";
 import { PaymentController } from "@paperwork/entrypoints/payment-controller/mod.ts";
 import { PaperworkPublicController } from "@paperwork/entrypoints/public-controller/mod.ts";
@@ -35,6 +37,7 @@ import { RenderInvoicePrintPdf } from "@paperwork/domain/coordinators/render-inv
 import { LoadBusinessLogo } from "@paperwork/domain/coordinators/load-business-logo/mod.ts";
 import { SendSignedConfirmation } from "@paperwork/domain/coordinators/send-signed-confirmation/mod.ts";
 import { SendAcceptedAlert } from "@paperwork/domain/coordinators/send-accepted-alert/mod.ts";
+import { SendClaimAlert } from "@paperwork/domain/coordinators/send-claim-alert/mod.ts"; // REQ-1227
 import { SendInquiryAlert } from "@paperwork/domain/coordinators/send-inquiry-alert/mod.ts";
 import { SendChangeOrderAlert } from "@paperwork/domain/coordinators/send-change-order-alert/mod.ts";
 import { ConfirmPayment } from "@paperwork/domain/coordinators/confirm-payment/mod.ts";
@@ -57,6 +60,11 @@ import { InquiryController } from "@paperwork/entrypoints/inquiry-controller/mod
 import { QuoteInquiryStore } from "@paperwork/domain/data/inquiry-store/mod.ts"; // REQ-701
 import { ReplyToInquiry } from "@paperwork/domain/coordinators/reply-to-inquiry/mod.ts"; // REQ-701
 import { QuoteAllowance } from "@paperwork/domain/coordinators/quote-allowance/mod.ts"; // REQ-766
+import { StatementController } from "@paperwork/entrypoints/statement-controller/mod.ts"; // REQ-1214
+import {
+  BuildAccountStatement,
+  RenderStatementPdf,
+} from "@paperwork/domain/coordinators/account-statement/mod.ts"; // REQ-1214
 
 @Module({
   imports: [UsersModule, CrmModule, CommunicationModule, FilesModule],
@@ -64,6 +72,7 @@ import { QuoteAllowance } from "@paperwork/domain/coordinators/quote-allowance/m
     QuoteController,
     InvoiceController,
     ViewController,
+    InvoiceActivityController, // REQ-1230
     PaymentTermsController,
     PaymentController,
     PaperworkPublicController,
@@ -73,6 +82,7 @@ import { QuoteAllowance } from "@paperwork/domain/coordinators/quote-allowance/m
     RevisionsController, // REQ-201/205
     WorkOrderController, // REQ-210
     InquiryController, // REQ-701
+    StatementController, // REQ-1214
   ],
   injectables: [
     QuoteStore,
@@ -98,6 +108,8 @@ import { QuoteAllowance } from "@paperwork/domain/coordinators/quote-allowance/m
     RenderInvoicePrintPdf, // REQ-629
     SendSignedConfirmation,
     SendAcceptedAlert,
+    SendClaimAlert, // REQ-1227
+    InvoiceOpensStore, // REQ-1230
     SendInquiryAlert,
     SendChangeOrderAlert,
     ConfirmPayment,
@@ -117,6 +129,8 @@ import { QuoteAllowance } from "@paperwork/domain/coordinators/quote-allowance/m
     QuoteInquiryStore, // REQ-701
     ReplyToInquiry, // REQ-701
     QuoteAllowance, // REQ-766
+    BuildAccountStatement, // REQ-1214
+    RenderStatementPdf, // REQ-1214
   ],
 })
 export class PaperworkModule {}

@@ -68,7 +68,10 @@ export default define.page(function ReportsRoute(ctx) {
             greetingName={greetingName}
           />
           <div class="content">
-            <ReportsPage initialLang={lang} />
+            <ReportsPage
+              initialLang={lang}
+              initialMonth={ctx.url.searchParams.get("month")}
+            />
             <SiteFooter lang={lang} compact />
           </div>
         </main>

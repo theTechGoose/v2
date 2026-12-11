@@ -28,6 +28,12 @@ import {
 import { clientsClient } from "../clients/clients.ts";
 import { fieldClient } from "../clients/field.ts"; // REQ-921
 import ServiceSelect from "../components/ServiceSelect.tsx"; // REQ-921
+import LineDetailsBox from "../components/LineDetailsBox.tsx"; // REQ-1221
+import InvoiceDetailLines from "../components/InvoiceDetailLines.tsx"; // REQ-1221
+import PayQrPanel from "../components/PayQrPanel.tsx"; // REQ-1222
+import InvoiceActivity from "../components/InvoiceActivity.tsx"; // REQ-1230
+import PrintLink from "../components/PrintLink.tsx"; // REQ-1222
+import PrintOffer, { rememberPrintOffer } from "../components/PrintOffer.tsx"; // REQ-1222
 import {
   type CatalogService,
   emptyServiceRow,
@@ -114,6 +120,7 @@ import { paymentRecordedText } from "../lib/payment-received.ts";
 import { CustomerFields } from "../components/CustomerForm.tsx"; // REQ-625
 import {
   customerCreatePayload,
+  customerFormContactErrorKey, // REQ-1220
   type CustomerFormValues,
   emptyCustomerForm,
   validateCustomerForm,
@@ -183,6 +190,7 @@ import {
   needsAmountConfirm,
   NET_DAYS_OPTIONS,
   newInvoiceCopy,
+  newInvoiceDirty, // REQ-1218
   type NewInvoiceFieldErrors,
   newInvoiceFieldErrors,
   newInvoiceStatus,
@@ -1013,6 +1021,7 @@ export default function InvoicesPage(_props: { lang?: Lang }) {
 
   return (
     <>
+      <PrintOffer lang={lang} />
       {sendFlash && sendFlash.ok
         ? (
           <p
@@ -1935,6 +1944,8 @@ function strField(inv: Invoice, key: string): string | undefined {
 
 interface EditableLine {
   description: string;
+  /** REQ-1221: the line's own description (the service's, as edited) */
+  details?: string;
   /** Dollars as typed (converted to integer cents on save). */
   price: string;
   quantity: number;
@@ -1950,6 +1961,7 @@ function lineItemsOf(inv: Invoice): EditableLine[] {
     const row = (li ?? {}) as Record<string, unknown>;
     return {
       description: typeof row.description === "string" ? row.description : "",
+      ...(typeof row.details === "string" ? { details: row.details } : {}), // REQ-1221
       price: typeof row.price === "number" ? String(row.price / 100) : "",
       quantity: typeof row.quantity === "number" ? row.quantity : 1,
       ...(typeof row.unit === "string" ? { unit: row.unit } : {}),
@@ -2375,6 +2387,7 @@ function InvoiceDetail(
           (draft as { lineItems?: VisitLine[] }).lineItems,
           editItems.map((li) => ({
             description: li.description,
+            ...(li.details?.trim() ? { details: li.details.trim() } : {}), // REQ-1221
             quantity: li.quantity,
             ...(li.unit ? { unit: li.unit } : {}),
             ...(li.overhead ? { overhead: true } : {}), // REQ-910
@@ -2562,6 +2575,8 @@ function InvoiceDetail(
           </div>
         </div>
       )}
+      {/* REQ-1222: the pay QR itself, for the customer to scan */}
+      <PayQrPanel invoice={inv} lang={lang} />
 
       {
         /* REQ-623 (demo cycle 4, M26): whether automatic reminders run for
@@ -2737,6 +2752,13 @@ function InvoiceDetail(
         >
           {pdfBusy ? "…" : tFor(lang, "invoicesPage.detail.downloadPdf")}
         </button>
+        {/* REQ-1222: the print PDF inline in a new tab */}
+        <PrintLink
+          invoiceId={inv.id}
+          lang={lang}
+          cy="invoice-detail-print"
+          style={`${secondaryBtn};text-decoration:none;display:inline-flex;align-items:center`}
+        />
         {/* REQ-627: a sent invoice (or one with payments) is voided, not deleted */}
         {removal.action === "void" && !voidOpen && (
           <button
@@ -2937,7 +2959,14 @@ function InvoiceDetail(
                     if (!svc) return;
                     setEditItems((items) =>
                       items.map((it, j) =>
-                        j === i ? { ...it, description: svc.name } : it
+                        j === i
+                          ? {
+                            ...it,
+                            description: svc.name,
+                            // REQ-1221: the picked service's own description
+                            details: (svc.description ?? "").trim(),
+                          }
+                          : it
                       )
                     );
                   }}
@@ -2998,6 +3027,17 @@ function InvoiceDetail(
                 >
                   <I d={ICN.minus} size={14} sw={2.5} />
                 </button>
+                {/* REQ-1221: this line's own description */}
+                <LineDetailsBox
+                  value={li.details ?? ""}
+                  lang={lang}
+                  disabled={busy}
+                  data-cy={`invoice-edit-line-details-${i}`}
+                  onInput={(text) =>
+                    setEditItems((items) =>
+                      items.map((it, j) => j === i ? { ...it, details: text } : it)
+                    )}
+                />
               </div>
             ))}
             <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
@@ -3182,6 +3222,13 @@ function InvoiceDetail(
         </div>
       )}
 
+      {/* REQ-1221: each service with its own description */}
+      <InvoiceDetailLines
+        lines={(draft as { lineItems?: Array<Record<string, unknown>> })
+          .lineItems}
+        lang={lang}
+      />
+
       {changeOrders && changeOrders.length > 0 && (
         <div style="margin-top:14px" data-cy="invoice-detail-change-orders">
           <div style={eyebrowStyle}>
@@ -3239,6 +3286,15 @@ function InvoiceDetail(
       <div style="display:flex;justify-content:flex-end">
         <PaymentState inv={inv} lang={lang} />
       </div>
+      {
+        /* REQ-1230 — what happened on this invoice: sent, opened by the customer, says they
+          paid, payments */
+      }
+      <InvoiceActivity
+        invoiceId={inv.id}
+        lang={lang}
+        refreshKey={`${inv.stage}|${inv.status}|${inv.paidCents ?? 0}`}
+      />
     </section>
   );
 }
@@ -4322,6 +4378,13 @@ function InvoiceCard(
         >
           {tFor(lang, "invoicesPage.back.open")} ↗
         </a>
+        {/* REQ-1222: the print PDF (with its pay QR) in one click */}
+        <PrintLink
+          invoiceId={inv.id}
+          lang={lang}
+          cy="invoice-card-print"
+          class="qcard__print-link"
+        />
         {
           /* REQ-555 (M24): send notes live INSIDE the body, so they never
             sit over the back face's hit area; while flipped they render on
@@ -5241,6 +5304,11 @@ export function NewInvoiceModal(
   const [scheduledFor, setScheduledFor] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // REQ-1218: an invoice being written is not closed by a click outside the
+  // box. `typed` hears every key and control change in the form; `kept` is
+  // the line that says the work is still there after such a click.
+  const [typed, setTyped] = useState(false);
+  const [kept, setKept] = useState(false);
   /** REQ-708 (cycle 5, c1-setup-m15): one in-app message per field */
   const [fieldErrs, setFieldErrs] = useState<NewInvoiceFieldErrors>({});
   /** REQ-550: the large total the contractor was asked to confirm. */
@@ -5637,16 +5705,12 @@ export function NewInvoiceModal(
       return;
     }
     if (clientSel === NEW_SENTINEL) {
-      const bad = validateCustomerForm(newClient);
-      if (bad.phone || bad.email) {
-        setError(
-          tFor(
-            lang,
-            bad.phone
-              ? "customerForm.err.phoneInvalid"
-              : "customerForm.err.emailInvalid",
-          ),
-        );
+      // REQ-1220: the second phone / email block the same way
+      const badKey = customerFormContactErrorKey(
+        validateCustomerForm(newClient),
+      );
+      if (badKey) {
+        setError(tFor(lang, badKey));
         return;
       }
     }
@@ -5759,6 +5823,8 @@ export function NewInvoiceModal(
           );
         } catch { /* storage unavailable — the reload still happens */ }
       }
+      // REQ-1222: the page the owner lands on offers Print for it
+      if (invoice?.id) rememberPrintOffer(invoice);
       // Reload so the new invoice enriches into the right track — without the
       // ?new=1 deep link, or the modal would reopen over the fresh card.
       const back = new URL(globalThis.location.href);
@@ -5854,15 +5920,35 @@ export function NewInvoiceModal(
   // REQ-618 (cycle 4, p4-p3b; amends REQ-440(c)): the backdrop is the dim, so it covers the whole
   // window; only the sheet's content keeps clear of the demo pill's band (0 with no demo) — its
   // scroll end and anything scrolled to stop above it.
+  // REQ-1218: the client the page chose (the customer's own page) is not the
+  // person's writing; a pick, a service, a price or any typed field is
+  const dirty = newInvoiceDirty({
+    clientSel,
+    presetClient: customerId ?? "",
+    newClient,
+    lines,
+    note,
+    amount,
+    discount,
+    discountReason,
+    taxRate,
+    serviceFrom,
+    serviceTo,
+    scheduledFor,
+    typed,
+  });
   return (
     <Backdrop
       onClose={() => !busy && onClose()}
       style="position:fixed;inset:0;background:rgba(20,40,45,0.45);display:flex;align-items:flex-start;justify-content:center;z-index:1000;padding:20px 20px calc(20px + var(--demo-pill-h, 0px));scroll-padding-bottom:var(--demo-pill-h, 0px);overflow-y:auto"
+      dirty={dirty}
+      onKept={() => setKept(true)}
     >
       <form
         data-cy="new-invoice-modal"
         noValidate
         onClick={(e) => e.stopPropagation()}
+        onInput={() => typed || setTyped(true)}
         onSubmit={onFormSubmit}
         style="background:#fff;border-radius:16px;padding:24px 26px;max-width:640px;width:100%;box-shadow:0 24px 64px rgba(20,72,82,0.22);display:flex;flex-direction:column;gap:14px;margin:auto"
       >
@@ -6216,6 +6302,14 @@ export function NewInvoiceModal(
                 >
                   <I d={ICN.minus} size={14} sw={2.5} />
                 </button>
+                {/* REQ-1221: this line's own description, from the pick */}
+                <LineDetailsBox
+                  value={l.details}
+                  lang={lang}
+                  disabled={busy}
+                  data-cy={`new-invoice-line-details-${i}`}
+                  onInput={(text) => setLine(i, { details: text })}
+                />
               </div>
             ))}
           </div>
@@ -6500,6 +6594,17 @@ export function NewInvoiceModal(
             style="margin:0;color:#a83b3b;font-size:13.5px;font-weight:600"
           >
             {error}
+          </p>
+        )}
+
+        {/* REQ-1218: a click outside was held back — say the work is still here */}
+        {kept && (
+          <p
+            role="status"
+            data-cy="new-invoice-kept"
+            style="margin:0;font-size:12.5px;font-weight:700;color:var(--brand-teal,#144852);background:rgba(20,72,82,0.06);border-radius:10px;padding:9px 12px"
+          >
+            {tFor(lang, "invoicesPage.new.kept")}
           </p>
         )}
 

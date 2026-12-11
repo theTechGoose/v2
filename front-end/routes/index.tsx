@@ -7,7 +7,7 @@ import {
 import { LEGAL_LINKS } from "../../shared/legal/terms.ts";
 import { COMPANY_PAGES } from "../../shared/site/company-pages.ts";
 import { define } from "../utils.ts";
-import { loadUser } from "../lib/auth.ts";
+import { loadUser, signedOutForIdle } from "../lib/auth.ts";
 import { tFor } from "../lib/i18n.ts";
 import { langFromCookie, pickLangFromAcceptLanguage } from "../lib/lang.ts";
 import {
@@ -215,6 +215,14 @@ export default define.page(async function Landing(ctx) {
     return new Response(null, {
       status: 302,
       headers: { Location: "/dashboard" },
+    });
+  }
+  // REQ-1226: every signed-in page bounces a dead session here; one the server signed out for
+  // inactivity goes on to the login page, which says so — not to the marketing page
+  if (signedOutForIdle(ctx.req)) {
+    return new Response(null, {
+      status: 302,
+      headers: { Location: "/login?idle=1" },
     });
   }
 

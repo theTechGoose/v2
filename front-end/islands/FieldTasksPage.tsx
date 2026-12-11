@@ -43,6 +43,14 @@ import {
 } from "../lib/field-job.ts";
 import { groupTasks, workerZoneLabel } from "../lib/field-task-groups.ts";
 import {
+  addedDaysNotice,
+  dayList,
+  taskDays,
+  taskDaysProblem,
+  withDay,
+  withoutDay,
+} from "../lib/field-task-days.ts"; // REQ-1233
+import {
   addedNotice,
   addTaskProblem,
   addTaskServerProblem,
@@ -119,6 +127,10 @@ interface AddForm {
   /** REQ-785 — the last day ("" = one day) and more workers */
   endDate: string;
   crewIds: string[];
+  /** REQ-1233 — other, separate days of the same service: each its own task */
+  moreDays: string[];
+  /** the day in the More days box, not added yet (Save counts it) */
+  pendingDay: string;
 }
 
 /** REQ-785 — the open "Edit dates" form of one card */
@@ -128,6 +140,82 @@ interface DatesForm {
   last: string;
   crewIds: string[];
   err: string | null;
+}
+
+/**
+ * REQ-1233 — "More days" of the Add task form: the same service on other, separate days (mowing
+ * on three different days). A day is picked in the box and added to the list; each day of the
+ * list, and the form's first day, is its own task.
+ */
+function MoreDays(
+  { first, more, pending, lang, bad, onChange }: {
+    first: string;
+    more: string[];
+    pending: string;
+    lang: "en" | "es";
+    bad: boolean;
+    onChange: (more: string[], pending: string) => void;
+  },
+) {
+  const days = taskDays(first, more, pending);
+  return (
+    <div class="field" data-cy="tk-add-days" style="min-width:0">
+      <label for="tk-add-more-date">{t("field.tk.moreDays")}</label>
+      <span class="more-days__pick">
+        <input
+          type="date"
+          id="tk-add-more-date"
+          data-cy="tk-add-more-date"
+          value={pending}
+          aria-invalid={bad || undefined}
+          onChange={(e) =>
+            onChange(more, (e.currentTarget as HTMLInputElement).value)}
+        />
+        <button
+          type="button"
+          class="btn btn--ghost btn--sm"
+          data-cy="tk-add-more"
+          disabled={!pending}
+          onClick={() => onChange(withDay(more, pending), "")}
+        >
+          <I d={ICN.plus} size={12} /> {t("field.tk.moreDaysAdd")}
+        </button>
+      </span>
+      {more.length > 0 && (
+        <span class="more-days__list">
+          {more.map((d) => (
+            <span
+              class="more-days__day"
+              key={d}
+              data-cy="tk-add-day"
+              data-day={d}
+            >
+              {fmtDay(d, lang)}
+              <button
+                type="button"
+                data-cy="tk-add-day-remove"
+                aria-label={t("field.tk.moreDaysRemove", {
+                  day: fmtDay(d, lang),
+                })}
+                title={t("field.tk.moreDaysRemove", { day: fmtDay(d, lang) })}
+                onClick={() => onChange(withoutDay(more, d), pending)}
+              >
+                <I d={ICN.x} size={12} />
+              </button>
+            </span>
+          ))}
+        </span>
+      )}
+      <span class="hint" data-cy="tk-add-days-count">
+        {days.length > 1
+          ? t("field.tk.moreDaysCount", {
+            n: days.length,
+            days: dayList(days, lang),
+          })
+          : t("field.tk.moreDaysHint")}
+      </span>
+    </div>
+  );
 }
 
 /** REQ-785 — a checkbox list of workers: tick to add one to the job, untick to take them off */
@@ -209,8 +297,11 @@ export default function FieldTasksPage(
   const [addErr, setAddErr] = useState<string | null>(null);
   // REQ-283 — the field the last Save found missing, marked aria-invalid
   const [addBad, setAddBad] = useState<
-    "customer" | "type" | "price" | "worker" | "end" | null
+    "customer" | "type" | "price" | "worker" | "end" | "days" | null
   >(null);
+  // REQ-1233 — more days picked (or one typed in the box): each day its own task, no last day
+  const separateDays = !!add &&
+    taskDays(add.date, add.moreDays, add.pendingDay).length > 1;
   const [service, setService] = useState<
     { taskId: string; typeName: string; price: string } | null
   >(null);
@@ -340,6 +431,8 @@ export default function FieldTasksPage(
       date,
       endDate: "",
       crewIds: [],
+      moreDays: [],
+      pendingDay: "",
     });
   }
 
@@ -359,8 +452,17 @@ export default function FieldTasksPage(
       );
       return;
     }
+    // REQ-1233 — more days picked: one task per day, and no last day
+    const days = taskDays(add.date, add.moreDays, add.pendingDay);
+    const separate = days.length > 1;
+    const tooMany = separate ? taskDaysProblem(days) : null;
+    if (tooMany) {
+      setAddBad("days");
+      setAddErr(t(tooMany.key, tooMany.vars));
+      return;
+    }
     // REQ-785 — the last day: never before the first, at most 31 days
-    const span = jobSpanProblem(add.date, add.endDate);
+    const span = separate ? null : jobSpanProblem(add.date, add.endDate);
     if (span) {
       setAddBad("end");
       setAddErr(t(span.key, "vars" in span ? span.vars : undefined));
@@ -370,17 +472,27 @@ export default function FieldTasksPage(
     setAddErr(null);
     setAddBad(null);
     try {
-      const made = await fieldClient.createTask({
+      const what = {
         customerId: add.customerId,
-        date: add.date,
         taskTypeName: add.typeName.trim(),
         priceCents: cents,
         workerId: add.workerId || undefined,
         address: add.address.trim() || undefined,
-        endDate: endDateToSend(add.date, add.endDate), // REQ-785
         crewIds: add.crewIds,
-      });
-      if (made.date === date) setTasks((rows) => [...rows, made]);
+      };
+      // REQ-1233 — separate days go in ONE request: all of them are made, or none
+      const all = separate
+        ? (await fieldClient.createTasksOnDays({ ...what, dates: days })).tasks
+        : [
+          await fieldClient.createTask({
+            ...what,
+            date: add.date,
+            endDate: endDateToSend(add.date, add.endDate), // REQ-785
+          }),
+        ];
+      const made = all[0];
+      const here = all.filter((x) => x.date === date);
+      if (here.length) setTasks((rows) => [...rows, ...here]);
       // REQ-340 (demo M37): the server put the task's address on a customer
       // who had none — mirror it so the next pick prefills it without a reload
       if (made.address) {
@@ -402,7 +514,9 @@ export default function FieldTasksPage(
       }
       // REQ-526 (demo m50) — a task on another day moves the list to that day
       // (go() clears the flash, so the flash is set after it) and names the day
-      const notice = addedNotice(made.date, date, lang);
+      const notice = separate
+        ? addedDaysNotice(all.map((x) => x.date), date, lang)
+        : addedNotice(made.date, date, lang);
       if (notice.goTo) go(notice.goTo);
       setFlash(t(notice.key, notice.vars));
       setAdd(null);
@@ -1277,7 +1391,8 @@ export default function FieldTasksPage(
               <input
                 type="date"
                 data-cy="tk-add-end"
-                value={add.endDate}
+                value={separateDays ? "" : add.endDate}
+                disabled={separateDays}
                 min={add.date}
                 aria-invalid={addBad === "end" || undefined}
                 onChange={(e) => {
@@ -1287,7 +1402,9 @@ export default function FieldTasksPage(
                 }}
               />
               <span class="hint" data-cy="tk-add-span">
-                {jobDays({ date: add.date, endDate: add.endDate }) > 1
+                {separateDays
+                  ? t("field.tk.lastDayOff")
+                  : jobDays({ date: add.date, endDate: add.endDate }) > 1
                   ? t("field.tk.spanDays", {
                     n: jobDays({ date: add.date, endDate: add.endDate }),
                     range: jobRange(
@@ -1298,6 +1415,20 @@ export default function FieldTasksPage(
                   : t("field.tk.lastDayHint")}
               </span>
             </label>
+          </div>
+          {/* REQ-1233 — the same service on other, separate days: each day its own task */}
+          <div class="row">
+            <MoreDays
+              first={add.date}
+              more={add.moreDays}
+              pending={add.pendingDay}
+              lang={lang}
+              bad={addBad === "days"}
+              onChange={(moreDays, pendingDay) => {
+                setAdd((f) => f && { ...f, moreDays, pendingDay });
+                if (addBad === "days") setAddBad(null);
+              }}
+            />
           </div>
           {/* REQ-785 — "assign workers": more workers on the job, besides its worker */}
           <div class="row">

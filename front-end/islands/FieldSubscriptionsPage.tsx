@@ -36,6 +36,11 @@ import {
   overheadSetting,
   overheadText,
 } from "../../shared/field/overhead.ts";
+import {
+  firstVisit,
+  longWeekday,
+  withStartDate,
+} from "../lib/field-subs-start.ts"; // REQ-1234
 import { langSignal, t } from "../lib/i18n.ts";
 import { formatLongDate } from "../../shared/quote-flow/format-helpers.ts";
 import type { FieldSubscriptionsSeed } from "../lib/field-ssr.ts";
@@ -70,6 +75,10 @@ interface Form {
   daysOfMonth: number[];
   /** REQ-787 — annual: the month, 1–12 */
   month: number;
+  /** REQ-1234 — the weekdays were ticked by hand (or saved): they no longer follow the first visit's date */
+  daysPicked: boolean;
+  /** REQ-1234 — the same for the days of the month and the annual month */
+  domPicked: boolean;
   /** REQ-811 — the checklist referenced ("" = none); its rows are included on every visit */
   checklistId: string;
   /** the visit's OWN rows (REQ-811: extras beside the checklist, or everything when there is none) */
@@ -146,6 +155,8 @@ function blankForm(defaultNetDays = 30): Form {
     days: [weekdayOf(startDate)],
     daysOfMonth: [monthDayOf(startDate)],
     month: monthOf(startDate),
+    daysPicked: false,
+    domPicked: false,
     checklistId: "",
     items: [],
     pickId: "",
@@ -179,6 +190,9 @@ function formFor(s: SubscriptionView, defaultNetDays = 30): Form {
       ? s.daysOfMonth
       : [monthDayOf(startDate)],
     month: s.month ?? monthOf(startDate),
+    // REQ-1234 — the days a visit was saved with are its own; the others are still automatic
+    daysPicked: !!s.days?.length,
+    domPicked: !!s.daysOfMonth?.length,
     checklistId: s.checklistId ?? "",
     // REQ-811: the checklist's rows stay the checklist's — only the visit's own are edited here
     items: ownItems(s).map((i) => ({
@@ -237,6 +251,8 @@ export default function FieldSubscriptionsPage(
   /** REQ-152 — the customer last picked in the open form (its address may sit in the box) */
   const lastPick = useRef<string | null>(null);
   const [form, setForm] = useState<Form | null>(null);
+  // REQ-1234 — the day the first visit really falls on, for the form's picks
+  const firstDue = form ? firstVisit(form) : null;
   // REQ-174: the account's default days to pay, from Settings
   const [defaultNetDays, setDefaultNetDays] = useState(30);
   // REQ-788: the account's overhead per visit, from Settings — flat cents or a percent of the services
@@ -404,7 +420,7 @@ export default function FieldSubscriptionsPage(
       const days = f.days.includes(d)
         ? f.days.filter((x) => x !== d)
         : [...f.days, d].sort((a, b) => a - b);
-      return { ...f, days };
+      return { ...f, days, daysPicked: true };
     });
   }
 
@@ -415,7 +431,7 @@ export default function FieldSubscriptionsPage(
       const daysOfMonth = f.daysOfMonth.includes(d)
         ? f.daysOfMonth.filter((x) => x !== d)
         : [...f.daysOfMonth, d].sort((a, b) => a - b);
-      return { ...f, daysOfMonth };
+      return { ...f, daysOfMonth, domPicked: true };
     });
   }
 
@@ -425,22 +441,18 @@ export default function FieldSubscriptionsPage(
       if (!f) return f;
       const last = daysIn(annualYear(f.startDate, month), month);
       const kept = f.daysOfMonth.filter((d) => d <= last);
-      return { ...f, month, daysOfMonth: kept.length ? kept : [last] };
+      return {
+        ...f,
+        month,
+        daysOfMonth: kept.length ? kept : [last],
+        domPicked: true,
+      };
     });
   }
 
+  /** REQ-1234 — the first visit's date: the automatic weekday / day of the month follows it */
   function onStartDate(v: string) {
-    setForm((
-      f,
-    ) => (f
-      ? {
-        ...f,
-        startDate: v,
-        days: f.days.length ? f.days : [weekdayOf(v)],
-        daysOfMonth: f.daysOfMonth.length ? f.daysOfMonth : [monthDayOf(v)],
-      }
-      : f)
-    );
+    setForm((f) => (f ? withStartDate(f, v) : f));
   }
 
   async function submit(e: Event) {
@@ -963,6 +975,17 @@ export default function FieldSubscriptionsPage(
                 {form.startDate && (
                   <span class="hint" data-cy="subs-start-text">
                     {formatLongDate(form.startDate, lang)}
+                  </span>
+                )}
+                {
+                  /* REQ-1234 — the picked days do not include this date: say which
+                    day the first visit really is */
+                }
+                {firstDue && firstDue !== form.startDate && (
+                  <span class="hint" data-cy="subs-first-visit">
+                    {t("field.subs.firstVisitOn", {
+                      day: longWeekday(firstDue, lang),
+                    })}
                   </span>
                 )}
               </label>

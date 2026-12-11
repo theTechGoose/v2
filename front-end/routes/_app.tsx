@@ -6,6 +6,10 @@ import DemoAccountBar from "../islands/DemoAccountBar.tsx"; // REQ-1182
 import DemoModeOverlay from "../islands/DemoModeOverlay.tsx";
 import IdleLogout from "../islands/IdleLogout.tsx"; // REQ-929
 import { idleMinutesOf } from "../../shared/idle-logout/mod.ts";
+import {
+  SEARCH_MODE_META,
+  searchModeOf,
+} from "../../shared/search-mode/mod.ts"; // REQ-1225
 import { adminEndedNotice } from "../lib/demo-mode/pill-carry.ts";
 import HtmlLang from "../islands/HtmlLang.tsx";
 import MetaPixel from "../components/MetaPixel.tsx";
@@ -221,6 +225,19 @@ export default define.page(function App(ctx) {
         }
         {!hasSession && DEMO_REJOIN_SRC
           ? <script type="module" async src={DEMO_REJOIN_SRC} />
+          : null}
+        {
+          /* REQ-1225 — the person's own top-bar search (simple | full): the search island reads
+            it here on mount, so every page's top bar follows without a prop on each route. A
+            meta, last in the head: <html> and <body> stay as REQ-812 and REQ-183 pin them. */
+        }
+        {hasSession && ctx.state.user
+          ? (
+            <meta
+              name={SEARCH_MODE_META}
+              content={searchModeOf(ctx.state.user)}
+            />
+          )
           : null}
       </head>
       <body>

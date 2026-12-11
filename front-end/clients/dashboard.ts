@@ -360,11 +360,15 @@ export const dashboardClient = {
    *  ranked (exact number, prefix, substring) and carry the page that opens them (`url`). */
   search: (
     q: string,
-    { limit, ...opts }: ApiOptions & { limit?: number } = {},
+    { limit, names, ...opts }: ApiOptions & {
+      limit?: number;
+      /** REQ-1225 — the simple search: clients by name only */
+      names?: boolean;
+    } = {},
   ) =>
     api.get<{ results: SearchHit[] }>("/search", {
       ...opts,
-      query: { q, limit },
+      query: { q, limit, ...(names ? { names: 1 } : {}) },
     }),
   /** Create a standalone invoice (no quote). `amount` is INTEGER CENTS.
    *  `jobName`/`description` give the quote-less invoice its own context

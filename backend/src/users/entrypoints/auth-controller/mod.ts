@@ -37,6 +37,8 @@ import {
   parseVerifyOtp,
 } from "@users/dto/auth.ts";
 import { readSessionId } from "@users/domain/coordinators/require-user/mod.ts";
+import { SessionStore } from "@users/domain/data/session-store/mod.ts"; // REQ-1226
+import { type EnvReader, onRealDeploy } from "@core/business/real-deploy/mod.ts"; // REQ-1226
 import {
   buildSessionCookie,
   clearSessionCookie,
@@ -60,6 +62,14 @@ function closedResponse(err: AccountClosedError) {
 
 @Controller("auth")
 export class AuthController {
+  /**
+   * REQ-1226 — where the dev-only idle route reads the real-deploy switch (REQ-318). A test
+   * puts its own reader here instead of setting the PROCESS env: the int lane runs its files
+   * in parallel in one process, and a `DENO_DEPLOY=1` set there is seen by every other file's
+   * server while it lasts (it turned REQ-803's Square return address into the production one).
+   */
+  realDeployEnv: EnvReader = Deno.env;
+
   constructor(
     private sendOtp: SendOtp,
     private verifyOtp: VerifyOtp,
@@ -74,6 +84,8 @@ export class AuthController {
     private leads: CrmLeadCapture,
     /** REQ-091 — where a verified code lands: the wizard while an onboarding question is open */
     private landing: SignInLanding,
+    /** REQ-1226 — the dev-only idle seam rewrites the calling session's last-seen stamp */
+    private sessionStore: SessionStore,
   ) {}
 
   /**
@@ -359,6 +371,26 @@ export class AuthController {
     const sessionId = readSessionId(ctx);
     if (sessionId) await this.logout.run(sessionId);
     ctx.header("Set-Cookie", clearSessionCookie());
+    return { ok: true };
+  }
+
+  /**
+   * POST /auth/dev/idle-age { minutes } — REQ-1226, the fakes only (404 on a real deploy, by
+   * REQ-318's one switch — like the master code): the calling session was last used `minutes`
+   * ago. Lets a test put "the app was left for two hours" in front of the real idle rule.
+   */
+  @Post("dev/idle-age")
+  async devIdleAge(@Context() ctx: ExecutionContext, @Body() body: unknown) {
+    const sessionId = readSessionId(ctx);
+    const minutes = Number((body as { minutes?: unknown } | null)?.minutes);
+    if (onRealDeploy(this.realDeployEnv) || !sessionId) {
+      return jsonResponse({ ok: false, error: "not_found" }, 404);
+    }
+    if (!Number.isFinite(minutes) || minutes < 0) {
+      return jsonResponse({ ok: false, error: "invalid_minutes" }, 400);
+    }
+    const ok = await this.sessionStore.touch(sessionId, Date.now() - minutes * 60_000);
+    if (!ok) return jsonResponse({ ok: false, error: "not_found" }, 404);
     return { ok: true };
   }
 

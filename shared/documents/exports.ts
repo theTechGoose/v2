@@ -118,6 +118,9 @@ export interface ExportCustomer extends Party {
   id: string;
   name: string;
   createdAt?: string;
+  /** REQ-1220: the second email and phone (the customer export's last columns) */
+  email2?: string;
+  phoneNumber2?: string;
 }
 
 export interface ExportQuote {
@@ -265,6 +268,9 @@ export const CUSTOMER_EXPORT_HEADER = [
   "Quotes",
   "Invoices",
   "Open balance",
+  // REQ-1220: the second email and phone, after the existing columns
+  "Email 2",
+  "Phone 2",
 ] as const;
 
 export interface CustomerRowContext {
@@ -314,6 +320,8 @@ export function customerExportRow(
     [...ctx.quotes].sort(bySeq).map((q) => docNumberOf(q)).join(" "),
     [...ctx.invoices].sort(bySeq).map((i) => docNumberOf(i)).join(" "),
     dollars(openBalanceCents(ctx.invoices)),
+    c.email2 ?? "", // REQ-1220
+    c.phoneNumber2 ?? "",
   ];
 }
 

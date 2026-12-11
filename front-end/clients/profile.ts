@@ -45,6 +45,9 @@ export interface BusinessIdentity {
   /** REQ-623: automatic payment reminders — unset → on, day 3/7/14/30
    *  (shared/quote-flow/reminder-settings.ts) */
   reminders?: { enabled: boolean; days: number[] };
+  /** REQ-1224: Settings → "Tell workers about new assignments" — unset → both on
+   *  (shared/field/worker-notices.ts) */
+  workerNotices?: { text: boolean; email: boolean };
   /** Per-method enable flags + handles (Venmo @, Zelle email, etc.).
    *  Shape mirrors backend AcceptedPaymentMethods but kept permissive so
    *  consumers only need the .enabled flag for gating logic. */
@@ -135,6 +138,8 @@ export interface ActorView {
   language?: "en" | "es";
   /** REQ-929 — HER sign-out-after-inactivity minutes (PUT /me while acting writes hers) */
   idleLogoutMinutes?: number;
+  /** REQ-1225 — HER top-bar search mode */
+  searchMode?: "full" | "simple";
 }
 
 export interface ProfileUser {
@@ -145,6 +150,11 @@ export interface ProfileUser {
   language?: "en" | "es";
   /** REQ-929 — sign out after this many idle minutes (0/unset = Never) */
   idleLogoutMinutes?: number;
+  /** REQ-1225 — the top-bar search: "simple" (client names only) or "full" (unset = full) */
+  searchMode?: "full" | "simple";
+  /** REQ-1226 — the owner's rule for everyone on the account: sign out after this many idle
+   *  minutes (0/unset = each person decides) */
+  accountIdleLogoutMinutes?: number;
   /** Super-admin flag — drives the sidebar Admin tab. Server-enforced. */
   superAdmin?: boolean;
   /** ISO timestamp of the first time the user reached the end of the /welcome

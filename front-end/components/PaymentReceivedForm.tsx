@@ -16,7 +16,8 @@
  *
  * Rendered inside the InvoicesPage island (detail panel, "pay" mode).
  */
-import { useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { paymentReceivedDirty } from "../../shared/documents/invoice-form.ts"; // REQ-1218
 import { type PaymentMethod, paymentsClient } from "../clients/payments.ts";
 import { type Lang, tFor } from "../lib/i18n.ts";
 import { formatLongDate } from "../../shared/quote-flow/format-helpers.ts";
@@ -56,7 +57,7 @@ const GREEN = "var(--brand-green,#519843)";
 const INK = "var(--fg,#144852)";
 
 export default function PaymentReceivedForm(
-  { invoiceId, amountCents, paidCents, lang, onSaved, onCancel }: {
+  { invoiceId, amountCents, paidCents, lang, onSaved, onCancel, onDirty, kept }: {
     invoiceId: string;
     /** Invoice total, INTEGER CENTS. */
     amountCents?: number;
@@ -68,6 +69,11 @@ export default function PaymentReceivedForm(
      *  confirm "Payment of $X recorded". */
     onSaved: (cents: number) => void | Promise<void>;
     onCancel: () => void;
+    /** REQ-1218: told whenever "something was typed here" changes, so the
+     *  dialog around the form is not closed by a click outside it */
+    onDirty?: (dirty: boolean) => void;
+    /** REQ-1218: a click outside was held back — the form says so */
+    kept?: boolean;
   },
 ) {
   const [method, setMethod] = useState<PaymentMethod | null>(null);
@@ -83,6 +89,25 @@ export default function PaymentReceivedForm(
   // REQ-551: the "record it anyway?" question, when the amount is above
   // the balance.
   const [overAsk, setOverAsk] = useState<string | null>(null);
+
+  // REQ-1218: the form as it opened (the balance and today are prefilled —
+  // not the person's work); anything beyond that is theirs to keep.
+  const opened = useRef({ dollars, date });
+  const dirty = paymentReceivedDirty({
+    method,
+    dollars,
+    initialDollars: opened.current.dollars,
+    date,
+    initialDate: opened.current.date,
+    reference,
+  });
+  const dirtyRef = useRef(onDirty);
+  dirtyRef.current = onDirty;
+  useEffect(() => {
+    dirtyRef.current?.(dirty);
+  }, [dirty]);
+  // gone (saved, cancelled, another invoice picked): nothing is typed any more
+  useEffect(() => () => dirtyRef.current?.(false), []);
 
   const fieldStyle =
     `width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid ${LINE};border-radius:8px;font:inherit;font-size:13.5px`;
@@ -254,6 +279,15 @@ export default function PaymentReceivedForm(
         >
           {err}
         </div>
+      )}
+      {kept && dirty && (
+        <p
+          role="status"
+          data-cy="pay-received-kept"
+          style="margin:0;font-size:12.5px;font-weight:700;color:var(--brand-teal,#144852);background:rgba(20,72,82,0.07);border-radius:9px;padding:8px 10px"
+        >
+          {tFor(lang, "paymentsPage.kept")}
+        </p>
       )}
       <div style="display:flex;gap:8px;align-items:center">
         <button

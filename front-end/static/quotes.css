@@ -1831,3 +1831,238 @@
   justify-content: space-between;
   gap: 8px;
 }
+
+/* REQ-1221: a service line's own description box — under the picker and the
+   price, the row's full width (New invoice's grid row, Edit's wrapping row) */
+.line-details-box {
+  grid-column: 1 / -1;
+  flex: 1 1 100%;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 7px 10px;
+  border: 1px solid var(--border, #d8dcd5);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--fg, #144852);
+  resize: vertical;
+}
+/* REQ-1221: the owner's detail — each service, its description under it */
+.inv-lines {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+}
+.inv-lines__label {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--fg-muted, #6b7560);
+  margin-bottom: 4px;
+}
+.inv-lines__row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border, #d8dcd5);
+}
+.inv-lines__text {
+  flex: 1;
+  min-width: 0;
+}
+.inv-lines__name {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--fg, #144852);
+  overflow-wrap: anywhere;
+}
+.inv-lines__qty {
+  margin-left: 6px;
+  font-weight: 400;
+  color: var(--fg-muted, #6b7560);
+}
+.inv-lines__details {
+  margin-top: 2px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--fg-muted, #6b7560);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.inv-lines__amt {
+  flex: none;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--fg, #144852);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* REQ-1222: the pay QR on the owner's detail — big enough to scan from a phone */
+.pay-qr {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--border, #d8dcd5);
+  border-radius: 12px;
+  background: #fff;
+}
+.pay-qr__code {
+  display: block;
+  width: 168px;
+  height: 168px;
+}
+.pay-qr__caption {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--fg-muted, #6b7560);
+}
+/* REQ-1222: Print on the invoice card's front, beside Open — outlined */
+.qcard__print-link {
+  display: inline-flex;
+  align-items: center;
+  margin: 8px 0 0 10px;
+  padding: 1px 9px;
+  border: 1px solid var(--border, #d8dcd5);
+  border-radius: 999px;
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 12px;
+  color: var(--brand-teal);
+  background: #fff;
+  text-decoration: none;
+}
+.qcard__print-link:hover {
+  border-color: var(--brand-teal);
+}
+/* REQ-1222: right after a new invoice — "INV-004 is ready to print." Print */
+.print-offer {
+  margin: 0 0 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--brand-green-soft, #e8f3e4);
+  color: var(--brand-teal, #144852);
+  font-size: 13.5px;
+  font-weight: 700;
+}
+.print-offer__text {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.print-offer__print {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border: 1px solid var(--border, #d8dcd5);
+  border-radius: 9px;
+  background: #fff;
+  color: var(--brand-teal, #144852);
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 700;
+}
+.print-offer__close {
+  appearance: none;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--fg-muted, #6b7560);
+}
+
+/* REQ-1230 — the invoice detail's Activity list (components/InvoiceActivity.tsx) */
+.inv-activity {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border, #d8dcd5);
+}
+.inv-activity__title {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-muted, #6b7560);
+}
+.inv-activity__list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.inv-activity__row {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  column-gap: 10px;
+  align-items: baseline;
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--fg, #144852);
+}
+.inv-activity__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #a9b3ad;
+  transform: translateY(-1px);
+}
+.inv-activity__row--opened .inv-activity__dot,
+.inv-activity__row--payment .inv-activity__dot {
+  background: var(--brand-green, #519843);
+}
+.inv-activity__row--claimed .inv-activity__dot {
+  background: var(--pink-700, #d94e4e);
+}
+.inv-activity__row--not_sent .inv-activity__dot {
+  background: #c0392b;
+}
+.inv-activity__row--not_opened .inv-activity__dot {
+  background: #fff;
+  border: 1.5px solid var(--border, #c9cfc4);
+  box-sizing: border-box;
+}
+.inv-activity__what {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.inv-activity__row--opened .inv-activity__what {
+  font-weight: 800;
+}
+.inv-activity__row--not_opened .inv-activity__what {
+  color: var(--fg-muted, #6b7560);
+}
+.inv-activity__sub {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--fg-muted, #6b7560);
+}
+.inv-activity__when {
+  font-size: 12px;
+  color: var(--fg-muted, #6b7560);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 480px) {
+  .inv-activity__row {
+    grid-template-columns: 10px minmax(0, 1fr);
+  }
+  .inv-activity__when {
+    grid-column: 2;
+  }
+}

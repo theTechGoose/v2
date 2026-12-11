@@ -229,7 +229,12 @@ export function SendDialog(
   }
 
   return (
-    <Backdrop class="send-dialog__backdrop" onClose={onCancel}>
+    <Backdrop
+      class="send-dialog__backdrop"
+      // REQ-1218: a contact typed here survives a click outside
+      dirty={email.trim() !== "" || phone.trim() !== ""}
+      onClose={onCancel}
+    >
       <div
         class="send-dialog"
         role="dialog"

@@ -19,6 +19,8 @@ import { JobsController } from "@analytics/entrypoints/jobs-controller/mod.ts";
 import { SearchController } from "@analytics/entrypoints/search-controller/mod.ts";
 import { ClientsController } from "@analytics/entrypoints/clients-controller/mod.ts";
 import { QuotesController } from "@analytics/entrypoints/quotes-controller/mod.ts";
+import { ReportsController } from "@analytics/entrypoints/reports-controller/mod.ts"; // REQ-1216
+import { ComputeSalesByMonth } from "@analytics/domain/coordinators/compute-sales-by-month/mod.ts"; // REQ-1216
 
 /**
  * AnalyticsModule — read-only fan-in views over CRM + Paperwork + Users.
@@ -37,6 +39,7 @@ import { QuotesController } from "@analytics/entrypoints/quotes-controller/mod.t
     SearchController,
     ClientsController,
     QuotesController,
+    ReportsController,
   ],
   injectables: [
     // REQ-698 (demo-loop cycle 5, m14): the dashboard's "ready to send" count
@@ -60,6 +63,8 @@ import { QuotesController } from "@analytics/entrypoints/quotes-controller/mod.t
     BuildQuoteCards,
     ComputeQuoteWinRate,
     ComputeQuoteInsight,
+    // REQ-1216: /reports' sales by month
+    ComputeSalesByMonth,
   ],
 })
 export class AnalyticsModule {}

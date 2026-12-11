@@ -16,6 +16,9 @@ import { NotFoundError } from "@core/data/repository/mod.ts";
 import { SendSignedConfirmation } from "@paperwork/domain/coordinators/send-signed-confirmation/mod.ts";
 import { signedConfirmChannel } from "@paperwork/domain/business/customer-sms/mod.ts";
 import { SendAcceptedAlert } from "@paperwork/domain/coordinators/send-accepted-alert/mod.ts";
+import { SendClaimAlert } from "@paperwork/domain/coordinators/send-claim-alert/mod.ts"; // REQ-1227
+import { claimAlertDue } from "#payments/claim-alert.ts"; // REQ-1227
+import { InvoiceOpensStore } from "@paperwork/domain/data/invoice-opens-store/mod.ts"; // REQ-1230
 import { QuoteSignedPort } from "@paperwork/domain/coordinators/quote-signed-port/mod.ts"; // REQ-563
 import { SendInquiryAlert } from "@paperwork/domain/coordinators/send-inquiry-alert/mod.ts";
 import { QuoteInquiryStore } from "@paperwork/domain/data/inquiry-store/mod.ts"; // REQ-701
@@ -31,6 +34,7 @@ import { isAccepted } from "#quote-flow/quote-status.ts";
 import { hasSignOverride } from "#quote-flow/public-doc-state.ts";
 import { groupVisits, visitPeriodOf } from "#quote-flow/visit-groups.ts";
 import { invoiceLineItemsByLang } from "#documents/invoice-lang.ts"; // REQ-710
+import { lineDetailsOf } from "#documents/line-details.ts"; // REQ-1221
 import { cleanNote, currentNoteByLang } from "#documents/invoice-note.ts"; // REQ-1177
 import { sniffLogoImage } from "#quote-flow/logo-image.ts";
 import { logoVersion } from "#quote-flow/public-logo-url.ts";
@@ -51,6 +55,7 @@ import {
 } from "@core/data/stripe-gateway/mod.ts"; // REQ-213
 import { RecordCardPayment } from "@paperwork/domain/coordinators/record-card-payment/mod.ts"; // REQ-213
 import { FAKE_STRIPE_API } from "#payments/stripe-keys.ts"; // REQ-213
+import { type CardFeeQuote, cardFeeQuote } from "#payments/card-fee.ts"; // REQ-1228
 import { ConnectSquare } from "@users/domain/coordinators/connect-square/mod.ts"; // REQ-803
 import { SquareError, SquareGateway } from "@core/data/square-gateway/mod.ts"; // REQ-803
 import { SquareCheckoutStore } from "@paperwork/domain/data/square-checkout-store/mod.ts"; // REQ-803
@@ -240,6 +245,8 @@ export class PaperworkPublicController {
     private bus: EventBus,
     private signedConfirmation: SendSignedConfirmation,
     private acceptedAlert: SendAcceptedAlert,
+    private claimAlert: SendClaimAlert, // REQ-1227
+    private invoiceOpens: InvoiceOpensStore, // REQ-1230
     private inquiryAlert: SendInquiryAlert,
     private views: ViewStore,
     private stripe: ConnectStripe, // REQ-212
@@ -1249,6 +1256,8 @@ export class PaperworkPublicController {
           ...(li.descriptionByLang
             ? { descriptionByLang: li.descriptionByLang }
             : {}),
+          // REQ-1221: the line's own description, under the service on /i
+          ...(lineDetailsOf(li) ? { details: lineDetailsOf(li) } : {}),
           quantity: li.quantity,
           unit: li.unit,
           price: li.price,
@@ -1472,18 +1481,31 @@ export class PaperworkPublicController {
           409,
         );
       }
+      // REQ-1227: is this claim news for the owner's phone and inbox? (A replay is not; a
+      // changed claim is, once per quiet window — anyone holding the link can post here.)
+      const claimedAt = new Date();
+      const tellOwner = claimAlertDue({
+        before: invoice,
+        claim: {
+          method: dto.method,
+          amountCents: balance.balanceCents,
+          reference: dto.reference,
+        },
+        now: claimedAt.getTime(),
+      });
       const updated = await this.invoices.update(id, invoice.userId, {
         status: "claimed",
         paymentIntent: {
           method: dto.method as PaymentMethod,
           amount: balance.balanceCents,
           ...(dto.reference ? { reference: dto.reference } : {}),
-          claimedAt: new Date().toISOString(),
+          claimedAt: claimedAt.toISOString(),
           ...(dto.claimedBy ? { claimedBy: dto.claimedBy } : {}),
         },
         // REQ-488: a new claim replaces any earlier "not received" note.
         claimRejectedAt: null,
         claimRejectedMethod: null,
+        ...(tellOwner ? { claimAlertedAt: claimedAt.toISOString() } : {}),
       });
       // Fire a domain event so the contractor's bell + activity feed
       // surface the claim ("you got a payment — confirm it"). customerName
@@ -1505,7 +1527,63 @@ export class PaperworkPublicController {
           ...(dto.claimedBy ? { claimedBy: dto.claimedBy } : {}),
         },
       });
+      // REQ-1227: "they want confirmation if they paid" — the owner's text + email. Awaited so
+      // it is on its way before the response (as the accepted alert is); never fails the claim.
+      if (tellOwner) {
+        await this.claimAlert.run(updated.id).catch((err) => {
+          console.error(`[invoices/${updated.id}/claim-payment] claim-alert failed:`, err);
+        });
+      }
       return ctx.json({ ok: true, invoiceId: updated.id });
+    } catch (e) {
+      return notFoundResponse(ctx, e);
+    }
+  }
+
+  /**
+   * POST /invoices/:id/opened — REQ-1230 ("they want to know if their customer viewed their
+   * … invoice"). The customer's invoice page reports, from the browser, that it is on screen.
+   * Counted: at most once an hour, nothing inside a minute of the last (`nextOpens`). Not
+   * counted: the business's own session (owner, an invited person, staff — REQ-225's rule),
+   * and an invoice the customer does not have yet (a draft, a scheduled one). The first open
+   * raises an invoice `opened` event (the owner's bell). Always answers ok for an invoice that
+   * exists — the page has nothing to do with the result.
+   */
+  @Post("invoices/:id/opened")
+  async invoiceOpened(@Context() ctx: ExecutionContext, @Param("id") id: string) {
+    try {
+      const invoice = await this.invoices.get(id);
+      if (
+        !isInvoiceIssued(invoice) || invoice.status === "void" ||
+        await isInternalRequest(ctx, this.sessions, invoice.userId)
+      ) {
+        return ctx.json({ ok: true, counted: false });
+      }
+      const res = await this.invoiceOpens.record({
+        invoiceId: invoice.id,
+        userId: invoice.userId,
+        now: Date.now(),
+      });
+      if (res.first) {
+        const customerName = await lookupCustomerName(
+          this.customers,
+          invoice.customerId,
+          invoice.userId,
+        );
+        await this.bus.emit({
+          userId: invoice.userId,
+          entityType: "invoice",
+          entityId: invoice.id,
+          action: "opened",
+          data: {
+            doc: invoice.number ?? "",
+            ...(customerName ? { customerName } : {}),
+          },
+        }).catch((err) => {
+          console.warn(`[invoices/${id}/opened] event failed:`, err);
+        });
+      }
+      return ctx.json({ ok: true, counted: res.counted });
     } catch (e) {
       return notFoundResponse(ctx, e);
     }
@@ -1529,6 +1607,9 @@ export class PaperworkPublicController {
       const balance = await currentBalance(this.payments, i);
       if (balance.balanceCents <= 0) return ctx.json({ available: false });
       const merchant = await this.stripe.merchant(i.userId);
+      // REQ-1228 — a card fee the business adds to CREDIT cards: the page must quote the
+      // customer's card before charging. Off → no key at all (the config is as it was).
+      const fee = await this.stripe.cardFee(i.userId);
       return ctx.json({
         available: true,
         provider: "stripe", // REQ-216 — the gateway the widget is configured with
@@ -1541,8 +1622,79 @@ export class PaperworkPublicController {
         amountCents: balance.balanceCents,
         currency: "usd",
         version: versionOf(i),
+        ...(fee.enabled ? { cardFee: { percentTenths: fee.percentTenths } } : {}),
       });
     } catch (e) {
+      return notFoundResponse(ctx, e);
+    }
+  }
+
+  /**
+   * POST /invoices/:id/card/quote { paymentMethodId } — REQ-1228: what THIS card will be
+   * charged, before anything is charged. The card the browser tokenized is read on the
+   * business's secret key; its funding (credit | debit | prepaid | unknown) decides the card
+   * fee — credit only. Answers the balance, the fee, the total and the version to confirm.
+   */
+  @Post("invoices/:id/card/quote")
+  async quoteCard(
+    @Context() ctx: ExecutionContext,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ) {
+    const b = (body && typeof body === "object" ? body : {}) as Record<
+      string,
+      unknown
+    >;
+    const pmId = typeof b.paymentMethodId === "string"
+      ? b.paymentMethodId.trim()
+      : "";
+    if (!pmId) return ctx.json({ ok: false, reason: "invalid_body" }, 400);
+    try {
+      const invoice = await this.invoices.get(id);
+      if (invoice.status === "paid") {
+        return ctx.json({ ok: false, reason: "already_paid" }, 409);
+      }
+      if (invoice.status === "void") {
+        return ctx.json({ ok: false, reason: "void" }, 409);
+      }
+      const balance = await currentBalance(this.payments, invoice);
+      if (balance.balanceCents <= 0) {
+        return ctx.json(
+          { ok: false, reason: "already_paid", balanceCents: 0 },
+          409,
+        );
+      }
+      const conn = await this.stripe.secretFor(invoice.userId).catch(() =>
+        null
+      );
+      if (!conn) {
+        return ctx.json({ ok: false, reason: "card_unavailable" }, 404);
+      }
+      const q = await quoteForCard(
+        this.gateway,
+        this.stripe,
+        conn.secretKey,
+        invoice.userId,
+        pmId,
+        balance.balanceCents,
+      );
+      return ctx.json({
+        ok: true,
+        ...q.quote,
+        brand: q.brand,
+        last4: q.last4,
+        version: versionOf(invoice),
+      });
+    } catch (e) {
+      if (e instanceof StripeError) {
+        return ctx.json({
+          ok: false,
+          reason: e.status === 404 || e.status === 400
+            ? "invalid_card"
+            : "stripe_error",
+          message: e.message,
+        }, e.status === 404 || e.status === 400 ? 400 : 502);
+      }
       return notFoundResponse(ctx, e);
     }
   }
@@ -1602,11 +1754,57 @@ export class PaperworkPublicController {
       if (!conn) {
         return ctx.json({ ok: false, reason: "card_unavailable" }, 404);
       }
+      // REQ-1228 — with the card fee on (or a confirmed total sent), the server recomputes
+      // what THIS card is charged and refuses a total the customer did not confirm, before
+      // anything is charged. Off with no total sent: today's path, untouched.
+      let fee: CardFeeQuote | undefined;
+      const feeSetting = await this.stripe.cardFee(invoice.userId);
+      if (feeSetting.enabled || dto.totalCents !== undefined) {
+        let q;
+        try {
+          q = await quoteForCard(
+            this.gateway,
+            this.stripe,
+            conn.secretKey,
+            invoice.userId,
+            dto.paymentMethodId,
+            balance.balanceCents,
+          );
+        } catch (e) {
+          if (e instanceof StripeError) {
+            return ctx.json({
+              ok: false,
+              reason: e.status === 404 || e.status === 400
+                ? "invalid_card"
+                : "stripe_error",
+              message: e.message,
+            }, e.status === 404 || e.status === 400 ? 400 : 502);
+          }
+          throw e;
+        }
+          const confirmed = dto.totalCents === undefined
+          ? (q.quote.feeCents > 0 ? undefined : q.quote.totalCents)
+          : Math.round(dto.totalCents);
+        if (confirmed !== q.quote.totalCents) {
+          return ctx.json(
+            {
+              ok: false,
+              reason: "stale_total",
+              quote: { ...q.quote, brand: q.brand, last4: q.last4 },
+              balanceCents: balance.balanceCents,
+              version: versionOf(invoice),
+            },
+            409,
+          );
+        }
+        fee = q.quote;
+      }
+      const chargeCents = fee ? fee.totalCents : balance.balanceCents;
       const merchant = await this.stripe.merchant(invoice.userId);
       let pi;
       try {
         pi = await this.gateway.createPaymentIntent(conn.secretKey, {
-          amountCents: balance.balanceCents,
+          amountCents: chargeCents,
           currency: "usd",
           paymentMethodId: dto.paymentMethodId,
           description: `${docNumberOf(invoice)}${
@@ -1616,13 +1814,22 @@ export class PaperworkPublicController {
             invoiceId: invoice.id,
             userId: invoice.userId,
             app: "documonster",
+            // REQ-1228 — the fee rides the intent (read back on the business's key at
+            // settlement, the 3-D Secure completion included): never trusted from the browser
+            ...(fee && fee.feeCents > 0
+              ? {
+                invoiceCents: String(fee.balanceCents),
+                surchargeCents: String(fee.feeCents),
+                surchargePercentTenths: String(fee.percentTenths),
+              }
+              : {}),
           },
           ...(dto.payerEmail?.trim()
             ? { receiptEmail: dto.payerEmail.trim() }
             : {}),
           idempotencyKey: `${invoice.id}:${
             versionOf(invoice)
-          }:${dto.paymentMethodId}`,
+          }:${dto.paymentMethodId}${fee ? `:${fee.totalCents}` : ""}`,
         });
       } catch (e) {
         if (e instanceof StripeError) {
@@ -1874,6 +2081,27 @@ function parseSquareCheckout(input: unknown): SquareCheckoutDto {
   return dto;
 }
 
+/** REQ-1228 — the quote for the card the customer entered: read on the business's secret key,
+ *  its funding decides the fee. A free function (Danet routes every controller method). */
+async function quoteForCard(
+  gateway: StripeGateway,
+  stripe: ConnectStripe,
+  secretKey: string,
+  userId: string,
+  paymentMethodId: string,
+  balanceCents: number,
+): Promise<{ quote: CardFeeQuote; brand: string; last4: string }> {
+  const [pm, setting] = await Promise.all([
+    gateway.retrievePaymentMethod(secretKey, paymentMethodId),
+    stripe.cardFee(userId),
+  ]);
+  return {
+    quote: cardFeeQuote(balanceCents, setting, pm.funding),
+    brand: pm.brand,
+    last4: pm.last4,
+  };
+}
+
 /** REQ-213 — what a Stripe intent means for the invoice: succeeded is recorded (RecordCardPayment),
  *  requires_action hands the client secret to Stripe.js, anything else is reported as is. */
 async function settleIntent(
@@ -1884,9 +2112,23 @@ async function settleIntent(
   payerName?: string,
 ) {
   if (pi.status === "succeeded") {
+    // REQ-1228 — the card fee, from the intent's own metadata (set by the charge route on
+    // the business's key): the invoice is credited the charge LESS the fee
+    const surcharge = Math.max(
+      0,
+      Math.round(Number(pi.metadata?.surchargeCents ?? 0)) || 0,
+    );
+    const fee = surcharge > 0 && surcharge < pi.amount ? surcharge : 0;
     const rec = await cardPayment.run(userId, invoiceId, {
       id: pi.id,
-      amount: pi.amount,
+      amount: pi.amount - fee,
+      ...(fee > 0
+        ? {
+          surchargeCents: fee,
+          surchargePercentTenths:
+            Math.round(Number(pi.metadata?.surchargePercentTenths ?? 0)) || 0,
+        }
+        : {}),
       ...(payerName ? { payerName } : {}),
     });
     return {
@@ -1894,6 +2136,7 @@ async function settleIntent(
       status: "succeeded",
       paymentIntentId: pi.id,
       balanceCents: rec.balanceCents,
+      ...(fee > 0 ? { chargedCents: pi.amount, feeCents: fee } : {}),
     };
   }
   if (pi.status === "requires_action") {
@@ -1929,6 +2172,9 @@ class ChargeCardDto {
   payerName?: string;
   @IsOptional() @IsString()
   payerEmail?: string;
+  /** REQ-1228: the total the customer confirmed for THEIR card (balance + any card fee) */
+  @IsOptional() @IsNumber()
+  totalCents?: number;
 }
 
 function parseChargeCard(input: unknown): ChargeCardDto {

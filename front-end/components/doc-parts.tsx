@@ -61,6 +61,8 @@ export interface DocContractor {
 }
 
 export interface LineItem {
+  /** REQ-1221: the line's own description, under its name */
+  details?: string;
   description: string;
   /** REQ-264 (M15) / REQ-256: the line's text per language, keyed by lang
    *  code; the document picks its own. */
@@ -482,22 +484,36 @@ export function JobDetailsSection(props: {
           <tbody>
             {items.map((li, i) => {
               const lineTotal = (li.price ?? 0) * (li.quantity ?? 1);
+              const details = li.details?.trim();
               return (
-                <tr key={i}>
+                <tr key={i} data-line>
                   <td
-                    style={`padding:14px 0;border-bottom:1px solid ${LINE};color:${INK};font-size:15px;font-weight:600`}
+                    style={`padding:14px 0;border-bottom:1px solid ${LINE};color:${INK};font-size:15px;font-weight:600;vertical-align:top;overflow-wrap:anywhere`}
                   >
-                    {li.description}
+                    <span data-line-name>{li.description}</span>
+                    {
+                      /* REQ-1221: the service's own description, under its name */
+                    }
+                    {details
+                      ? (
+                        <div
+                          data-line-details
+                          style={`margin-top:4px;color:${MUTED};font-size:13.5px;font-weight:400;line-height:1.5;white-space:pre-wrap`}
+                        >
+                          {details}
+                        </div>
+                      )
+                      : null}
                   </td>
                   {showQty && (
                     <td
-                      style={`padding:14px 12px 14px 8px;border-bottom:1px solid ${LINE};color:${MUTED};font-size:13px;text-align:right;white-space:nowrap`}
+                      style={`padding:14px 12px 14px 8px;border-bottom:1px solid ${LINE};color:${MUTED};font-size:13px;text-align:right;white-space:nowrap;vertical-align:top`}
                     >
                       {li.quantity ?? 1} {li.unit ?? labels.unitEach}
                     </td>
                   )}
                   <td
-                    style={`padding:14px 0 14px 8px;border-bottom:1px solid ${LINE};color:${INK};font-size:15px;font-weight:800;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap`}
+                    style={`padding:14px 0 14px 8px;border-bottom:1px solid ${LINE};color:${INK};font-size:15px;font-weight:800;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;vertical-align:top`}
                   >
                     {fmtMoneyExact(lineTotal)}
                   </td>

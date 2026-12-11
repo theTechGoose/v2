@@ -8268,23 +8268,16 @@ export default function AsstChat({
                                         : (() => {
                                           const q = customerPickerSearch.trim()
                                             .toLowerCase();
+                                          // REQ-1217: the shared rule — accents, word order,
+                                          // punctuation and phone formatting do not matter
                                           const filtered =
                                             (customerPickerList ?? []).filter(
-                                              (c) => {
-                                                if (c.id === customer.id) {
-                                                  return false;
-                                                }
-                                                if (!q) return true;
-                                                return (
-                                                  c.name.toLowerCase().includes(
-                                                    q,
-                                                  ) ||
-                                                  (c.email ?? "").toLowerCase()
-                                                    .includes(q) ||
-                                                  (c.phoneNumber ?? "")
-                                                    .toLowerCase().includes(q)
-                                                );
-                                              },
+                                              (c) =>
+                                                c.id !== customer.id &&
+                                                customerMatchesQuery(
+                                                  c,
+                                                  customerPickerSearch,
+                                                ),
                                             );
                                           if (filtered.length === 0) {
                                             return (

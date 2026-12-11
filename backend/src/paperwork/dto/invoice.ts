@@ -63,6 +63,12 @@ export class PaymentIntentDto {
    *  customer's name on the invoice). */
   @IsOptional() @IsString()
   claimedBy?: string;
+  /** REQ-1228: a card charge's fee on top of `amount` (server-set by
+   *  RecordCardPayment, never from the public claim). INTEGER CENTS. */
+  @IsOptional() @IsNumber()
+  surchargeCents?: number;
+  @IsOptional() @IsNumber()
+  surchargePercentTenths?: number;
 }
 
 /** One row in the past-due reminder cadence history. Recorded after each
@@ -93,6 +99,10 @@ export class CreateInvoiceDto {
   @IsOptional() @IsArray()
   lineItems?: Array<{
     description: string;
+    /** REQ-1221: the line's own description — the service's (from the
+     *  catalogue when picked), as the owner left it; `description` is the
+     *  service's NAME (REQ-921). Optional: older lines have none. */
+    details?: string;
     quantity: number;
     unit: string;
     price: number;
@@ -219,6 +229,10 @@ export class UpdateInvoiceDto {
   @IsOptional() @IsArray()
   lineItems?: Array<{
     description: string;
+    /** REQ-1221: the line's own description — the service's (from the
+     *  catalogue when picked), as the owner left it; `description` is the
+     *  service's NAME (REQ-921). Optional: older lines have none. */
+    details?: string;
     quantity: number;
     unit: string;
     price: number;
@@ -334,6 +348,10 @@ export class UpdateInvoiceDto {
   claimRejectedAt?: string | null;
   @IsOptional() @IsString()
   claimRejectedMethod?: string | null;
+  /** REQ-1227: when the owner was last texted/emailed about a claim on it; set by the public
+   *  claim route, never from a request. */
+  @IsOptional() @IsString()
+  claimAlertedAt?: string | null;
   /** REQ-556: where the paid receipt reached the customer — "email" | "text"
    *  | "none". Set by MarkInvoicePaid / ConfirmPayment; never from a request. */
   @IsOptional() @IsString()
@@ -369,6 +387,8 @@ export interface Invoice extends CreateInvoiceDto, NumberedFields {
    *  until the customer claims again (which clears both). */
   claimRejectedAt?: string;
   claimRejectedMethod?: string;
+  /** REQ-1227: when the owner was last told (text + email) that the customer says they paid */
+  claimAlertedAt?: string;
   /** REQ-627: when, by whom and why it was voided (status "void"). */
   voidedAt?: string;
   voidedBy?: VoidedBy;

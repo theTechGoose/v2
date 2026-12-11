@@ -9,6 +9,8 @@
 export interface CatalogService {
   id: string;
   name: string;
+  /** REQ-1221: what the service is (the catalogue's text) — a picked line starts with it */
+  description?: string;
   archived?: true;
 }
 
@@ -19,6 +21,9 @@ export interface ServiceRow {
   /** the name the row bills under — the picked service's name, or a line's
    *  existing description (an invoice line saved before REQ-921) */
   name: string;
+  /** REQ-1221: this line's own description — the picked service's, then
+   *  whatever the owner makes of it for this invoice ("" = none) */
+  details: string;
   /** the price as typed, in dollars */
   price: string;
 }
@@ -26,6 +31,7 @@ export interface ServiceRow {
 export const emptyServiceRow = (): ServiceRow => ({
   serviceId: "",
   name: "",
+  details: "",
   price: "",
 });
 
@@ -41,7 +47,8 @@ export function serviceChoices(
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** a row after the dropdown picked `serviceId` — the name follows the pick */
+/** a row after the dropdown picked `serviceId` — the name follows the pick,
+ *  and (REQ-1221) so does the description: the catalogue's text, trimmed */
 export function pickService(
   row: ServiceRow,
   serviceId: string,
@@ -49,8 +56,19 @@ export function pickService(
 ): ServiceRow {
   const s = catalog.find((c) => c.id === serviceId);
   return s
-    ? { ...row, serviceId: s.id, name: s.name }
-    : { ...row, serviceId: "", name: "" };
+    ? {
+      ...row,
+      serviceId: s.id,
+      name: s.name,
+      details: (s.description ?? "").trim(),
+    }
+    : { ...row, serviceId: "", name: "", details: "" };
+}
+
+/** REQ-1221: the row with its description changed for this invoice — a new
+ *  row; the catalogue and every other row are never touched */
+export function setRowDetails(row: ServiceRow, details: string): ServiceRow {
+  return { ...row, details };
 }
 
 /** dollars as typed → cents (0 for blank / junk) */
@@ -59,17 +77,24 @@ function cents(price: string): number {
   return Number.isFinite(n) ? Math.round(n * 100) : 0;
 }
 
-/** rows → invoice line items: one of each service at its price */
+/** rows → invoice line items: one of each service at its price, each with
+ *  its own description when it has one (REQ-1221) */
 export function serviceRowsToLines(
   rows: readonly ServiceRow[],
-): Array<{ description: string; quantity: number; price: number }> {
+): Array<
+  { description: string; details?: string; quantity: number; price: number }
+> {
   return rows
     .filter((r) => r.name.trim())
-    .map((r) => ({
-      description: r.name.trim(),
-      quantity: 1,
-      price: cents(r.price),
-    }));
+    .map((r) => {
+      const details = (r.details ?? "").trim();
+      return {
+        description: r.name.trim(),
+        ...(details ? { details } : {}),
+        quantity: 1,
+        price: cents(r.price),
+      };
+    });
 }
 
 /** the row-level problem, as an i18n key — null when every row bills */

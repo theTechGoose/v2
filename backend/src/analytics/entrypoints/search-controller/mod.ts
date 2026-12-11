@@ -22,6 +22,9 @@ export class SearchController {
    * invoices, change orders and work orders; every row carries the page
    * that opens it (`url`) and its related records. `type` narrows to one
    * kind (an unknown type is ignored); `limit` caps rows per type (1..50).
+   *
+   * REQ-1225: `names=1` is the simple search — customers only, matched by name (or business
+   * name) alone, each row's `url` the customer's own page.
    */
   @Get()
   async search(
@@ -29,12 +32,14 @@ export class SearchController {
     @Query("q") q?: string,
     @Query("type") type?: string,
     @Query("limit") limit?: string,
+    @Query("names") names?: string,
   ) {
     const user = await requireUser(ctx, this.sessions, this.users);
     const cap = limit ? Math.min(50, Math.max(1, Number(limit) | 0)) : 10;
     const results = await this.flow.run(user.id, {
       q: q ?? "",
       ...(isSearchType(type) ? { type } : {}),
+      ...(names === "1" || names === "true" ? { namesOnly: true } : {}),
       limit: cap,
     });
     return ctx.json({ results });

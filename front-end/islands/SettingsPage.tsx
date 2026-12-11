@@ -63,7 +63,16 @@ import {
   isLogoImageType,
   LOGO_IMAGE_ACCEPT,
 } from "../../shared/quote-flow/logo-image.ts"; // REQ-252
-import { stripeClient, type StripeStatus } from "../clients/stripe.ts"; // REQ-212
+import {
+  type CardFeeView,
+  stripeClient,
+  type StripeStatus,
+} from "../clients/stripe.ts"; // REQ-212
+import {
+  cardFeeCents,
+  parseCardFeeSetting,
+  percentLabel,
+} from "../../shared/payments/card-fee.ts"; // REQ-1228
 import { checkKeyPair, maskSecret } from "../../shared/payments/stripe-keys.ts"; // REQ-212
 import { squareClient, type SquareStatus } from "../clients/square.ts"; // REQ-803
 import { squareTokenInfo } from "../../shared/payments/square.ts"; // REQ-803
@@ -80,7 +89,8 @@ import {
   checkPayLinks,
   hasCardPayLink,
   projectPayMethods,
-} from "../../shared/payments/pay-links.ts"; // REQ-630, REQ-782, REQ-808
+  venmoRecipient,
+} from "../../shared/payments/pay-links.ts"; // REQ-630, REQ-782, REQ-808, REQ-1219
 import {
   CARD_SECTION_ANCHOR,
   CARD_TAB_ANCHOR,
@@ -92,7 +102,7 @@ import {
   openingCardTab,
 } from "../lib/card-pay-tabs.ts"; // REQ-808
 import { ApiError } from "../lib/api.ts";
-import { fmtPhone } from "../lib/format.ts";
+import { fmtMoneyExact, fmtPhone } from "../lib/format.ts";
 import { TransferAccount } from "../components/TransferAccount.tsx"; // REQ-220
 import {
   accountLanguage,
@@ -124,14 +134,28 @@ import {
   reminderSettingsOf,
   toggleReminderDay,
 } from "../../shared/quote-flow/reminder-settings.ts"; // REQ-623
+import {
+  type WorkerNotices,
+  workerNoticesOf,
+} from "../../shared/field/worker-notices.ts"; // REQ-1224
 import { Icon } from "../components/ui/Icon.tsx";
 import AddressAutocomplete from "../components/AddressAutocomplete.tsx"; // REQ-861
 import { addressPick, type AddressSuggestion } from "../lib/mapbox.ts"; // REQ-861
 import {
+  accountIdleMinutes,
   IDLE_LOGOUT_CHOICES,
   IDLE_MINUTES_EVENT,
   idleMinutesOf,
-} from "../../shared/idle-logout/mod.ts"; // REQ-929
+  ownIdleMinutes,
+} from "../../shared/idle-logout/mod.ts"; // REQ-929, REQ-1226
+import {
+  isSearchMode,
+  SEARCH_MODE_EVENT,
+  SEARCH_MODES,
+  type SearchMode,
+  searchModeOf,
+} from "../../shared/search-mode/mod.ts"; // REQ-1225
+import { writeSearchModeOnPage } from "../lib/search-mode-page.ts"; // REQ-1225
 import {
   CardGridSkeleton,
   PageHeaderSkeleton,
@@ -1650,10 +1674,19 @@ function PaymentsEditCard(
     return apmPatch;
   }
 
+  /** REQ-1219 — Venmo is on and what is typed names no one a customer could pay (a
+   *  business name, a short number, a QR share link): not an @username, a phone or an email. */
+  const venmoBad = (cur: Record<string, PayState>): boolean => {
+    const st = cur.venmo;
+    return !!st && st.enabled && st.value.trim() !== "" &&
+      venmoRecipient(st.value) === null;
+  };
+
   /** Every enabled required-handle method is complete + confirmed — the gate
    *  for a SILENT instant-save (incomplete rows wait for the explicit Save,
    *  which surfaces the validation copy). */
   function autosaveReady(cur: Record<string, PayState>): boolean {
+    if (venmoBad(cur)) return false; // REQ-1219: never save a Venmo no one can pay
     return PAYMENT_METHOD_CATALOG.every((r) => {
       const st = cur[r.id];
       if (!st.enabled || r.handleField === null || r.optional) return true;
@@ -1703,6 +1736,10 @@ function PaymentsEditCard(
         setErr(t.handleMismatch(label));
         return;
       }
+    }
+    if (venmoBad(rows)) {
+      setErr(tFor(lang, "settings.pay.venmoInvalid"));
+      return;
     }
     setBusy(true);
     setErr(null);
@@ -1813,6 +1850,19 @@ function PaymentsEditCard(
                   {bad && (
                     <div style="grid-column:1 / -1;color:#a83b3b;font-size:12px">
                       {t.noMatch}
+                    </div>
+                  )}
+                  {
+                    /* REQ-1219 — a confirmed Venmo that names no one: say what a Venmo is */
+                  }
+                  {r.id === "venmo" && !bad && venmoBad(rows) &&
+                    st.confirm.trim() !== "" && (
+                    <div
+                      data-cy="pay-venmo-invalid"
+                      role="alert"
+                      style="grid-column:1 / -1;color:#a83b3b;font-size:12px;line-height:1.45"
+                    >
+                      {tFor(lang, "settings.pay.venmoInvalid")}
                     </div>
                   )}
                 </div>
@@ -2209,6 +2259,8 @@ function CardPaymentsCard(
                 {tFor(lang, "settings.stripe.disconnect")}
               </button>
             </div>
+            {/* REQ-1228 — the card fee, on the business's own Stripe only */}
+            <CardFeeSection lang={lang} />
           </div>
         )
         : squareOn
@@ -2301,6 +2353,163 @@ function CardPaymentsCard(
         </div>
       </div>
     </EditPanel>
+  );
+}
+
+/** CardFeeSection (REQ-1228) — "Add the 3% they got charged. charge it to the customer. with
+ *  CC payments." A switch and a percent (0.1%–3% in tenths; 3% when first turned on), saved to
+ *  /me/stripe/fee. The note says it plainly: credit cards only — never debit or prepaid — at
+ *  most 3%, the business follows its state's surcharge rules, and it applies to Stripe only. */
+function CardFeeSection({ lang }: { lang: Lang }) {
+  const [fee, setFee] = useState<CardFeeView | null>(null);
+  const [percent, setPercent] = useState("3");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    stripeClient.fee()
+      .then((f) => {
+        if (!alive) return;
+        setFee(f);
+        setPercent(percentLabel(f.percentTenths));
+      })
+      .catch(() => alive && setFee(null));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  function errorFor(e: unknown): string {
+    const code = e instanceof ApiError && e.body && typeof e.body === "object"
+      ? (e.body as { error?: string }).error ?? ""
+      : "";
+    return ["too_high", "too_low", "not_tenth", "invalid"].includes(code)
+      ? tFor(lang, `settings.cardFee.err.${code}`)
+      : tFor(lang, "settings.cardFee.err.failed");
+  }
+
+  async function save(enabled: boolean, typed: string) {
+    // the same rule the server applies, so a wrong percent is said before any request
+    const check = parseCardFeeSetting({ enabled, percent: typed });
+    if (!check.ok) {
+      setErr(tFor(lang, `settings.cardFee.err.${check.reason}`));
+      setSaved(false);
+      return;
+    }
+    setBusy(true);
+    setErr(null);
+    setSaved(false);
+    try {
+      const f = await stripeClient.setFee({ enabled, percent: typed });
+      setFee(f);
+      setPercent(percentLabel(f.percentTenths));
+      setSaved(true);
+    } catch (e) {
+      setErr(errorFor(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!fee) return null;
+  const check = parseCardFeeSetting({ enabled: true, percent });
+  const example = check.ok
+    ? 10000 + cardFeeCents(10000, check.setting.percentTenths)
+    : null;
+  return (
+    <div
+      data-cy="card-fee"
+      style="margin-top:8px;border-top:1px solid var(--border,#d8dcd5);padding-top:12px;display:grid;gap:8px"
+    >
+      <label style="display:flex;align-items:center;gap:10px;cursor:pointer">
+        <input
+          type="checkbox"
+          role="switch"
+          data-cy="card-fee-toggle"
+          checked={fee.enabled}
+          disabled={busy}
+          onChange={(e) =>
+            save((e.target as HTMLInputElement).checked, percent)}
+        />
+        <span style="font-weight:700;font-size:13.5px;color:var(--fg)">
+          {tFor(lang, "settings.cardFee.title")}
+        </span>
+      </label>
+      {fee.enabled
+        ? (
+          <div style="display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap">
+            <label style="display:block;width:120px">
+              <span style={labelStyle}>
+                {tFor(lang, "settings.cardFee.percent")}
+              </span>
+              <input
+                type="text"
+                inputMode="decimal"
+                style={inputStyle}
+                value={percent}
+                data-cy="card-fee-percent"
+                aria-invalid={err ? "true" : "false"}
+                onInput={(e) => {
+                  setPercent((e.target as HTMLInputElement).value);
+                  setSaved(false);
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              style={btnSecondary}
+              disabled={busy}
+              data-cy="card-fee-save"
+              onClick={() => save(true, percent)}
+            >
+              {tFor(lang, "settings.cardFee.save")}
+            </button>
+            {saved
+              ? (
+                <span
+                  data-cy="card-fee-saved"
+                  style="font-size:12.5px;font-weight:700;color:var(--brand-green,#519843);padding-bottom:9px"
+                >
+                  {tFor(lang, "settings.saved")}
+                </span>
+              )
+              : null}
+          </div>
+        )
+        : null}
+      {err
+        ? (
+          <p
+            role="alert"
+            data-cy="card-fee-error"
+            style="margin:0;font-size:12.5px;font-weight:700;color:#b3261e"
+          >
+            {err}
+          </p>
+        )
+        : null}
+      {fee.enabled && example !== null
+        ? (
+          <p
+            data-cy="card-fee-example"
+            style="margin:0;font-size:12.5px;color:var(--fg)"
+          >
+            {tFor(lang, "settings.cardFee.example", {
+              total: fmtMoneyExact(example),
+            })}
+          </p>
+        )
+        : null}
+      <p
+        data-cy="card-fee-note"
+        style="margin:0;font-size:12px;line-height:1.5;color:var(--fg-muted,#6b7560)"
+      >
+        {tFor(lang, "settings.cardFee.note")}{" "}
+        {tFor(lang, "settings.cardFee.stripeOnly")}
+      </p>
+    </div>
   );
 }
 
@@ -3652,10 +3861,15 @@ function IdleLogoutCard(
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-  const value = idleMinutesOf({
+  // REQ-1226: the select shows the person's OWN choice; what applies may be the account's rule
+  const subject = {
     idleLogoutMinutes: snapshot.user.idleLogoutMinutes,
+    accountIdleLogoutMinutes: snapshot.user.accountIdleLogoutMinutes,
     actor: snapshot.actor,
-  });
+  };
+  const value = ownIdleMinutes(subject);
+  const accountRule = accountIdleMinutes(subject);
+  const isOwner = !snapshot.actor;
   const label = (m: number) =>
     m === 0
       ? tFor(lang, "settings.idleNever")
@@ -3665,17 +3879,24 @@ function IdleLogoutCard(
       ? tFor(lang, "settings.idleHours", { n: String(m / 60) })
       : tFor(lang, "settings.idleMinutes", { n: String(m) });
 
-  async function save(minutes: number) {
+  /** save the person's own minutes, or (REQ-1226, the owner only) the account's rule */
+  async function save(
+    patch: { idleLogoutMinutes: number } | { accountIdleLogoutMinutes: number },
+  ) {
     setBusy(true);
     setErr(null);
     setSaved(false);
     try {
-      const { actor, ...u } = await profileClient.updateUser({
-        idleLogoutMinutes: minutes,
-      });
+      const { actor, ...u } = await profileClient.updateUser(patch);
       onSaved({
         user: { ...snapshot.user, ...u } as typeof snapshot.user,
         ...(actor ? { actor } : {}),
+      });
+      // the shell's timer follows what now APPLIES: the shorter of the two
+      const minutes = idleMinutesOf({
+        idleLogoutMinutes: u.idleLogoutMinutes,
+        accountIdleLogoutMinutes: u.accountIdleLogoutMinutes,
+        actor: actor ?? snapshot.actor,
       });
       globalThis.dispatchEvent(
         new CustomEvent(IDLE_MINUTES_EVENT, { detail: { minutes } }),
@@ -3708,7 +3929,10 @@ function IdleLogoutCard(
           style={inputStyle}
           value={String(value)}
           disabled={busy}
-          onChange={(e) => save(Number((e.target as HTMLSelectElement).value))}
+          onChange={(e) =>
+            save({
+              idleLogoutMinutes: Number((e.target as HTMLSelectElement).value),
+            })}
         >
           {IDLE_LOGOUT_CHOICES.map((m) => (
             <option key={m} value={String(m)}>{label(m)}</option>
@@ -3716,6 +3940,129 @@ function IdleLogoutCard(
         </select>
         <span style="display:block;margin-top:4px;font-size:12px;color:var(--fg-muted)">
           {tFor(lang, "settings.idleLogoutHint")}
+        </span>
+      </label>
+      {
+        /* REQ-1226 — the owner's rule for everyone on the account; an invited person reads it */
+      }
+      {isOwner
+        ? (
+          <label style="display:block;margin-top:16px">
+            <span style={labelStyle}>{tFor(lang, "settings.idleAccount")}</span>
+            <select
+              data-cy="settings-idle-account"
+              style={inputStyle}
+              value={String(accountRule)}
+              disabled={busy}
+              onChange={(e) =>
+                save({
+                  accountIdleLogoutMinutes: Number(
+                    (e.target as HTMLSelectElement).value,
+                  ),
+                })}
+            >
+              {IDLE_LOGOUT_CHOICES.map((m) => (
+                <option key={m} value={String(m)}>
+                  {m === 0 ? tFor(lang, "settings.idleAccountEach") : label(m)}
+                </option>
+              ))}
+            </select>
+            <span style="display:block;margin-top:4px;font-size:12px;line-height:1.45;color:var(--fg-muted)">
+              {tFor(lang, "settings.idleAccountHint")}
+            </span>
+          </label>
+        )
+        : accountRule > 0 && (
+          <p
+            data-cy="settings-idle-account-rule"
+            style="margin:12px 0 0;font-size:12.5px;line-height:1.45;color:var(--fg-muted)"
+          >
+            {tFor(lang, "settings.idleAccountRule", {
+              time: label(accountRule),
+            })}
+          </p>
+        )}
+    </EditPanel>
+  );
+}
+
+/**
+ * REQ-1225 — the person's own top-bar search: "full" (numbers, customers, addresses, dates,
+ * every document) or "simple" (client names only; a click opens the client's page). Saved on
+ * HER record (PUT /me), and the top bar follows at once (SEARCH_MODE_EVENT + <body>).
+ */
+function SearchModeCard(
+  { snapshot, onSaved }: {
+    snapshot: ProfileSnapshot;
+    onSaved: (partial: Partial<ProfileSnapshot>) => void;
+  },
+) {
+  const lang: Lang = langSignal.value === "es" ? "es" : "en";
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const value = searchModeOf({
+    searchMode: snapshot.user.searchMode,
+    actor: snapshot.actor,
+  });
+
+  async function save(mode: SearchMode) {
+    setBusy(true);
+    setErr(null);
+    setSaved(false);
+    try {
+      const { actor, ...u } = await profileClient.updateUser({
+        searchMode: mode,
+      });
+      onSaved({
+        user: { ...snapshot.user, ...u } as typeof snapshot.user,
+        ...(actor ? { actor } : {}),
+      });
+      writeSearchModeOnPage(document, mode);
+      globalThis.dispatchEvent(
+        new CustomEvent(SEARCH_MODE_EVENT, { detail: { mode } }),
+      );
+      setSaved(true);
+    } catch (e) {
+      setErr(
+        e instanceof Error ? e.message : tFor(lang, "settings.saveFailed"),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <EditPanel
+      title={tFor(lang, "settings.search.title")}
+      busy={busy}
+      err={err}
+      saved={saved}
+      saving={tFor(lang, "settings.saving")}
+      savedLabel={tFor(lang, "settings.saved")}
+      dataCy="settings-search"
+      id="search"
+    >
+      <label style="display:block">
+        <span style={labelStyle}>{tFor(lang, "settings.search.label")}</span>
+        <select
+          data-cy="settings-search-mode"
+          style={inputStyle}
+          value={value}
+          disabled={busy}
+          onChange={(e) => {
+            const next = (e.target as HTMLSelectElement).value;
+            if (isSearchMode(next)) save(next);
+          }}
+        >
+          {SEARCH_MODES.map((m) => (
+            <option key={m} value={m}>
+              {tFor(lang, `settings.search.${m}`)}
+            </option>
+          ))}
+        </select>
+        <span style="display:block;margin-top:4px;font-size:12px;color:var(--fg-muted)">
+          {tFor(lang, "settings.search.hint")}
         </span>
       </label>
     </EditPanel>
@@ -3846,6 +4193,93 @@ function RemindersEditCard(
             {tFor(lang, "settings.reminders.offNote")}
           </p>
         )}
+    </EditPanel>
+  );
+}
+
+/**
+ * REQ-1224 — "Tell workers about new assignments": two independent switches, by text and by email,
+ * saved on the business identity (`workerNotices`) at once. Both on when never set. The backend's
+ * worker digest reads the same setting (shared/field/worker-notices.ts) when it sends.
+ */
+function WorkerNoticesCard(
+  { snapshot, onSaved }: {
+    snapshot: ProfileSnapshot;
+    onSaved: (partial: Partial<ProfileSnapshot>) => void;
+  },
+) {
+  const lang: Lang = langSignal.value === "es" ? "es" : "en";
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const settings: WorkerNotices = workerNoticesOf(snapshot.identity);
+
+  async function save(next: WorkerNotices) {
+    setBusy(true);
+    setErr(null);
+    setSaved(false);
+    try {
+      const id = await profileClient.updateIdentity({ workerNotices: next });
+      onSaved({
+        identity: {
+          ...(snapshot.identity ?? {} as never),
+          ...id,
+        } as typeof snapshot.identity,
+      });
+      setSaved(true);
+    } catch (e) {
+      setErr(
+        e instanceof Error ? e.message : tFor(lang, "settings.saveFailed"),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const row = (key: keyof WorkerNotices, label: string) => (
+    <label style="display:flex;align-items:center;gap:10px;cursor:pointer;margin-top:6px">
+      <input
+        type="checkbox"
+        role="switch"
+        data-cy={`settings-worker-notices-${key}`}
+        checked={settings[key]}
+        disabled={busy}
+        onChange={(e) =>
+          save({
+            ...settings,
+            [key]: (e.target as HTMLInputElement).checked,
+          })}
+      />
+      <span style="font-weight:700;font-size:13.5px;color:var(--fg)">
+        {label}
+      </span>
+    </label>
+  );
+
+  return (
+    <EditPanel
+      title={tFor(lang, "settings.workerNotices.title")}
+      busy={busy}
+      err={err}
+      saved={saved}
+      saving={tFor(lang, "settings.saving")}
+      savedLabel={tFor(lang, "settings.saved")}
+      dataCy="settings-worker-notices"
+      id="worker-notices"
+    >
+      {row("text", tFor(lang, "settings.workerNotices.text"))}
+      {row("email", tFor(lang, "settings.workerNotices.email"))}
+      <span style="display:block;margin-top:8px;font-size:12px;color:var(--fg-muted,#6b7560)">
+        {tFor(lang, "settings.workerNotices.hint")}
+      </span>
+      {!settings.text && !settings.email && (
+        <p
+          data-cy="settings-worker-notices-off"
+          style="margin:10px 0 0;font-size:12.5px;color:var(--fg-muted,#6b7560)"
+        >
+          {tFor(lang, "settings.workerNotices.offNote")}
+        </p>
+      )}
     </EditPanel>
   );
 }
@@ -4036,6 +4470,9 @@ export default function SettingsPage() {
           {/* REQ-929 — sign out after inactivity (the person's own) */}
           <IdleLogoutCard snapshot={p} onSaved={onSaved} />
 
+          {/* REQ-1225 — simple or full top-bar search (the person's own) */}
+          <SearchModeCard snapshot={p} onSaved={onSaved} />
+
           <div class="grid">
             <AddressEditCard snapshot={p} onSaved={onSaved} />
             <InsuranceEditCard snapshot={p} onSaved={onSaved} />
@@ -4057,6 +4494,9 @@ export default function SettingsPage() {
 
           {/* REQ-623 (demo cycle 4, M26): automatic payment reminders */}
           <RemindersEditCard snapshot={p} onSaved={onSaved} />
+
+          {/* REQ-1224: tell workers about new assignments — by text, by email */}
+          <WorkerNoticesCard snapshot={p} onSaved={onSaved} />
 
           {!acting && (
             <DangerZoneCard

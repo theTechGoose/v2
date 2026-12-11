@@ -70,6 +70,8 @@ export function bpToPercent(bp: number | null | undefined): string {
 
 export interface FormLine {
   description: string;
+  /** REQ-1221: the line's own description (the service's, or as edited) */
+  details?: string;
   quantity: number;
   unit?: string;
   /** INTEGER CENTS per unit */
@@ -330,6 +332,85 @@ export const EMPTY_BILL_TO: BillTo = {
   address: "",
 };
 
+/**
+ * REQ-1218 — the New invoice form, as far as "has anything been written?"
+ * goes. `presetClient` is the client the page opened the form with (the
+ * customer's own page), which is not the person's writing.
+ */
+export interface NewInvoiceDraft {
+  clientSel: string;
+  presetClient: string;
+  /** the "+ New client" fields (the shared customer form's values) */
+  newClient: object;
+  lines: ReadonlyArray<{ serviceId: string; name: string; price: string }>;
+  note: string;
+  amount: string;
+  discount: string;
+  discountReason: string;
+  taxRate: string;
+  serviceFrom: string;
+  serviceTo: string;
+  scheduledFor: string;
+  /** a key was typed or a control changed anywhere in the form */
+  typed: boolean;
+}
+
+/**
+ * REQ-1218 — is an invoice being written? True once the person picked a
+ * client, picked a service, or typed into any field; false for the form as it
+ * opens. A dirty form is not closed by a click outside it.
+ */
+export function newInvoiceDirty(d: NewInvoiceDraft): boolean {
+  const has = (v: unknown) => typeof v === "string" && v.trim() !== "";
+  if (d.typed) return true;
+  if (d.clientSel !== d.presetClient) return true;
+  if (Object.values(d.newClient).some(has)) return true;
+  if (d.lines.some((r) => has(r.serviceId) || has(r.name) || has(r.price))) {
+    return true;
+  }
+  return [
+    d.note,
+    d.amount,
+    d.discount,
+    d.discountReason,
+    d.taxRate,
+    d.serviceFrom,
+    d.serviceTo,
+    d.scheduledFor,
+  ].some(has);
+}
+
+/**
+ * REQ-1218 AMENDMENT — is a payment being typed into "Record a payment"? The
+ * form opens with the balance and today already filled in: those are not the
+ * person's work. Dirty once a method is picked, the amount or the date is
+ * changed, or a reference is typed.
+ */
+export function paymentReceivedDirty(f: {
+  method: string | null;
+  dollars: string;
+  initialDollars: string;
+  date: string;
+  initialDate: string;
+  reference: string;
+}): boolean {
+  if (f.method) return true;
+  if (f.dollars.trim() !== f.initialDollars.trim()) return true;
+  if (f.date.trim() !== f.initialDate.trim()) return true;
+  return f.reference.trim() !== "";
+}
+
+/**
+ * REQ-1218 AMENDMENT — has "Edit payment" been changed? Dirty once any field
+ * differs from the payment the dialog opened on.
+ */
+export function paymentEditDirty<T extends object>(initial: T, now: T): boolean {
+  const norm = (v: unknown) => typeof v === "string" ? v.trim() : v ?? "";
+  const a = initial as Record<string, unknown>;
+  const b = now as Record<string, unknown>;
+  return Object.keys({ ...a, ...b }).some((k) => norm(a[k]) !== norm(b[k]));
+}
+
 /** The customer's details, as the form's editable bill-to fields. */
 export function billToFromCustomer(
   c:
@@ -570,6 +651,7 @@ export function buildInvoiceBody(
   if (form.lineItems.length > 0) {
     body.lineItems = form.lineItems.map((l) => ({
       description: l.description,
+      ...(l.details?.trim() ? { details: l.details.trim() } : {}), // REQ-1221
       quantity: l.quantity,
       ...(l.unit ? { unit: l.unit } : {}),
       price: l.price,

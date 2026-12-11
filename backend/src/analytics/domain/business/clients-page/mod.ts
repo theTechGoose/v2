@@ -47,7 +47,10 @@ export interface ClientsPageQuery {
   status?: ClientsFilter | string;
 }
 
-type Searchable = Pick<Customer, "name" | "businessName" | "email" | "phoneNumber" | "address" | "notes">;
+type Searchable = Pick<
+  Customer,
+  "name" | "businessName" | "email" | "phoneNumber" | "email2" | "phoneNumber2" | "address" | "notes"
+>; // REQ-1220: the second email and phone are searched too
 
 /** a blank query matches all; otherwise name, business, email, phone (by digits), address or notes,
  *  case- and accent-blind — REQ-279 (demo M32): "maria" finds "María"; the one rule the assistant's

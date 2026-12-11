@@ -60,6 +60,7 @@ export class SettleSquareCheckouts {
           const rec = await this.cardPayment.run(c.userId, c.invoiceId, {
             id: pay.paymentId,
             amount: pay.amountCents || c.amountCents,
+            processor: "square", // REQ-1215
           });
           if (rec.recorded) recorded++;
           await this.checkouts.put({

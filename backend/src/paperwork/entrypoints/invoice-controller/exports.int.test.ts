@@ -306,10 +306,17 @@ Deno.test("REQ-208 GET /invoices/export.csv?status=all|paid|unpaid and GET /cust
       new Date().toISOString().slice(0, 10),
       "created today",
     );
-    assertEquals(zRow.slice(7), ["Q-001", "INV-001 INV-002", "1100.00"]);
+    // REQ-208 AMENDMENT (REQ-1220): Email 2 and Phone 2 follow, blank here
+    assertEquals(zRow.slice(7), [
+      "Q-001",
+      "INV-001 INV-002",
+      "1100.00",
+      "",
+      "",
+    ]);
     const nRow = cells(cust.lines[2]);
     assertEquals(nRow.slice(0, 6), ["C-002", "Nobody Home", "", "", "", ""]);
-    assertEquals(nRow.slice(7), ["", "INV-003", "0.00"]);
+    assertEquals(nRow.slice(7), ["", "INV-003", "0.00", "", ""]);
 
     // another account sees only the headers
     const { sid: sidB } = await login("+15125559999");

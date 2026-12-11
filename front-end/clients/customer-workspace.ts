@@ -8,6 +8,10 @@
 import { api, type ApiOptions } from "../lib/api.ts";
 import type { CustomerCard } from "./clients.ts";
 import { fieldClient, type SendResult } from "./field.ts";
+import {
+  type StatementPeriod,
+  statementQuery,
+} from "../lib/statement-period.ts"; // REQ-1214
 
 export interface WorkspaceSummary {
   owedCents: number;
@@ -58,6 +62,10 @@ export interface WorkspacePayment {
   method: string;
   receivedAt: string;
   reference?: string;
+  /** REQ-1215: when the owner last corrected it */
+  editedAt?: string;
+  /** REQ-1215: a processor's card payment — amount, method, invoice stay */
+  processor?: "stripe" | "square";
 }
 
 export interface WorkspaceService {
@@ -113,10 +121,52 @@ export interface CustomerWorkspace {
   workOrders: WorkspaceWorkOrder[];
 }
 
+/** REQ-1214 — GET /customers/:id/statement (mirrors paperwork/domain/coordinators/account-statement). */
+export interface StatementRow {
+  kind: "charge" | "credit";
+  date: string;
+  invoiceId: string;
+  invoiceNumber: string;
+  description?: string;
+  method?: string;
+  reference?: string;
+  amountCents: number;
+  balanceCents: number;
+}
+export interface CustomerStatement {
+  customer: { id: string; name: string; number?: string };
+  lang: "en" | "es";
+  from: string;
+  to: string;
+  openingCents: number;
+  chargesCents: number;
+  paymentsCents: number;
+  closingCents: number;
+  rows: StatementRow[];
+  aging: {
+    currentCents: number;
+    days1to30Cents: number;
+    days31to60Cents: number;
+    days61to90Cents: number;
+    days90plusCents: number;
+  };
+  oldestOpenDate?: string;
+  everInvoiced: boolean;
+}
+
 export const customerWorkspaceClient = {
   get: (id: string, opts: ApiOptions = {}) =>
     api.get<CustomerWorkspace>(
       `/customers/${encodeURIComponent(id)}/workspace`,
+      opts,
+    ),
+
+  /** REQ-1214: the account statement for a period (All time: no `from`). */
+  statement: (id: string, period: StatementPeriod, opts: ApiOptions = {}) =>
+    api.get<CustomerStatement>(
+      `/customers/${encodeURIComponent(id)}/statement?${
+        statementQuery(period)
+      }`,
       opts,
     ),
 

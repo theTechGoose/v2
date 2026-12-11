@@ -31,8 +31,13 @@ import { initialsOf } from "../lib/customer-nav.ts";
 import { CUSTOMERS_CHANGED } from "../components/CustomersNav.tsx";
 import Backdrop from "../components/Backdrop.tsx";
 import PaymentReceivedForm from "../components/PaymentReceivedForm.tsx";
+import type { PaymentMethod } from "../clients/payments.ts"; // REQ-1215
+import PaymentEditDialog, {
+  editedText,
+} from "../components/PaymentEditDialog.tsx"; // REQ-1215
 import InvoiceSendDialog from "../components/InvoiceSendDialog.tsx";
 import CustomerFormDialog from "../components/CustomerForm.tsx";
+import StatementDialog from "../components/StatementDialog.tsx"; // REQ-1214
 import {
   dispatchFailureCopy,
   dispatchInvoice,
@@ -64,8 +69,11 @@ const TABS: WsTab[] = [
 type Modal =
   | { kind: "invoice"; customers: Customer[]; invoices: Invoice[] }
   | { kind: "payment"; invoiceId: string }
+  | { kind: "editPayment"; paymentId: string } // REQ-1215
   | { kind: "remind"; invoice: WorkspaceInvoice }
   | { kind: "edit" }
+  /** REQ-1214: the account statement */
+  | { kind: "statement" }
   | null;
 
 const money = (cents: number, lang: Lang, whole = false) =>
@@ -152,6 +160,12 @@ export default function CustomerWorkspace(
   const [loadErr, setLoadErr] = useState<"missing" | "failed" | null>(null);
   const [tab, setTabState] = useState<WsTab>(tabFromUrl);
   const [modal, setModal] = useState<Modal>(null);
+  // REQ-1218: a payment being typed is not closed by a click outside the sheet
+  const [payDirty, setPayDirty] = useState(false);
+  const [payKept, setPayKept] = useState(false);
+  useEffect(() => {
+    if (modal?.kind !== "payment" || !payDirty) setPayKept(false);
+  }, [modal?.kind, payDirty]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [toast, setToast] = useState<{ text: string; err?: boolean } | null>(
     null,
@@ -347,9 +361,22 @@ export default function CustomerWorkspace(
                 {formatPhoneDisplay(c.phoneNumber)}
               </a>
             )}
+            {/* REQ-1220: the second phone, next to the first */}
+            {c.phoneNumber2 && (
+              <a href={telHref(c.phoneNumber2)} data-cy="cws-phone2">
+                <I d={ICN.phone} size={13} />{" "}
+                {formatPhoneDisplay(c.phoneNumber2)}
+              </a>
+            )}
             {c.email && (
               <a href={`mailto:${c.email}`}>
                 <I d={ICN.mail} size={13} /> {c.email}
+              </a>
+            )}
+            {/* REQ-1220: the second email, like the first */}
+            {c.email2 && (
+              <a href={`mailto:${c.email2}`} data-cy="cws-email2">
+                <I d={ICN.mail} size={13} /> {c.email2}
               </a>
             )}
             {c.address && <span>📍 {c.address}</span>}
@@ -382,6 +409,14 @@ export default function CustomerWorkspace(
             onClick={newQuote}
           >
             {tFor(lang, "customerWs.act.newQuote")}
+          </button>
+          <button
+            type="button"
+            class="cws-btn cws-btn--outline"
+            data-cy="cws-statement"
+            onClick={() => setModal({ kind: "statement" })}
+          >
+            {tFor(lang, "customerWs.act.statement")}
           </button>
           <div class="cws-more">
             <button
@@ -681,6 +716,19 @@ export default function CustomerWorkspace(
                   </dd>
                   <dt>{tFor(lang, "customerForm.email")}</dt>
                   <dd>{c.email || "—"}</dd>
+                  {/* REQ-1220 */}
+                  {c.phoneNumber2 && (
+                    <>
+                      <dt>{tFor(lang, "customerForm.phone2")}</dt>
+                      <dd>{formatPhoneDisplay(c.phoneNumber2)}</dd>
+                    </>
+                  )}
+                  {c.email2 && (
+                    <>
+                      <dt>{tFor(lang, "customerForm.email2")}</dt>
+                      <dd>{c.email2}</dd>
+                    </>
+                  )}
                   <dt>{tFor(lang, "customerWs.ov.address")}</dt>
                   <dd>{c.address || "—"}</dd>
                   <dt>{tFor(lang, "customerWs.ov.language")}</dt>
@@ -771,12 +819,25 @@ export default function CustomerWorkspace(
                       <th>{tFor(lang, "customerWs.col.for")}</th>
                       <th>{tFor(lang, "customerWs.col.method")}</th>
                       <th class="num">{tFor(lang, "customerWs.col.amount")}</th>
+                      <th>
+                        <span class="cws-sr">
+                          {tFor(lang, "customerWs.col.actions")}
+                        </span>
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
                     {ws.payments.map((p) => (
-                      <tr key={p.id}>
-                        <td>{day(p.receivedAt, lang)}</td>
+                      <tr key={p.id} data-cy="cws-payment-row">
+                        <td>
+                          {day(p.receivedAt, lang)}
+                          {/* REQ-1215: a corrected payment says so */}
+                          {p.editedAt && (
+                            <small class="cws-edited" data-cy="pay-edited">
+                              {editedText(lang, p.editedAt)}
+                            </small>
+                          )}
+                        </td>
                         <td class="cws-doc">
                           <a href={`/i/${p.invoiceId}`}>{p.invoiceNumber}</a>
                           {p.reference && <small>{p.reference}</small>}
@@ -784,6 +845,23 @@ export default function CustomerWorkspace(
                         <td>{tFor(lang, `customerWs.method.${p.method}`)}</td>
                         <td class="num">
                           <b>{money(p.amountCents, lang)}</b>
+                        </td>
+                        <td class="num">
+                          <button
+                            type="button"
+                            class="cws-btn cws-btn--outline cws-btn--sm"
+                            data-cy="cws-payment-edit"
+                            aria-label={tFor(lang, "paymentEdit.editAria", {
+                              amount: money(p.amountCents, lang),
+                            })}
+                            onClick={() =>
+                              setModal({
+                                kind: "editPayment",
+                                paymentId: p.id,
+                              })}
+                          >
+                            {tFor(lang, "paymentEdit.edit")}
+                          </button>
                         </td>
                       </tr>
                     ))}
@@ -960,6 +1038,8 @@ export default function CustomerWorkspace(
         <Backdrop
           onClose={() => setModal(null)}
           class="cws-scrim"
+          dirty={payDirty}
+          onKept={() => setPayKept(true)}
         >
           <section
             class="cws-sheet"
@@ -1001,6 +1081,8 @@ export default function CustomerWorkspace(
                     amountCents={inv.amountCents}
                     paidCents={inv.paidCents}
                     lang={lang}
+                    onDirty={setPayDirty}
+                    kept={payKept}
                     onCancel={() => setModal(null)}
                     onSaved={async (cents) => {
                       setModal(null);
@@ -1016,6 +1098,45 @@ export default function CustomerWorkspace(
           </section>
         </Backdrop>
       )}
+      {modal?.kind === "editPayment" && (() => {
+        // REQ-1215: correct a payment — onto any of this customer's invoices
+        const p = ws.payments.find((x) => x.id === modal.paymentId);
+        if (!p) return null;
+        return (
+          <PaymentEditDialog
+            lang={lang}
+            payment={{
+              id: p.id,
+              invoiceId: p.invoiceId,
+              amount: p.amountCents,
+              method: p.method as PaymentMethod,
+              receivedAt: p.receivedAt,
+              ...(p.reference ? { reference: p.reference } : {}),
+              ...(p.processor ? { processor: p.processor } : {}),
+            }}
+            invoices={ws.invoices
+              .filter((i) => i.id === p.invoiceId || i.status !== "void")
+              .map((i) => ({
+                id: i.id,
+                label: `${i.number}${i.title ? ` · ${i.title}` : ""}`,
+                amountCents: i.amountCents,
+                paidCents: i.paidCents,
+              }))}
+            onClose={() => setModal(null)}
+            onDone={async (kind) => {
+              setModal(null);
+              await changed(
+                tFor(
+                  lang,
+                  kind === "deleted"
+                    ? "paymentEdit.deleted"
+                    : "paymentEdit.saved",
+                ),
+              );
+            }}
+          />
+        );
+      })()}
       {modal?.kind === "remind" && (
         <InvoiceSendDialog
           lang={lang}
@@ -1038,6 +1159,14 @@ export default function CustomerWorkspace(
                 err: true,
               });}
           }}
+        />
+      )}
+      {modal?.kind === "statement" && (
+        <StatementDialog
+          customerId={c.id}
+          customerName={c.name}
+          lang={lang}
+          onClose={() => setModal(null)}
         />
       )}
       {modal?.kind === "edit" && (

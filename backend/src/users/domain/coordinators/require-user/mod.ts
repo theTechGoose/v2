@@ -5,6 +5,7 @@ import { UserStore } from "@users/domain/data/user-store/mod.ts";
 import type { User } from "@users/dto/user.ts";
 import { AccountAdminStore } from "@users/domain/data/account-admin-store/mod.ts";
 import { sessionRefusal } from "@users/domain/business/ops-access/mod.ts"; // REQ-806
+import { IDLE_TOUCH_EVERY_MS, idleExpired, idleMinutesOf } from "#idle-logout/mod.ts"; // REQ-1226
 
 export class UnauthorizedError extends Error {
   /** HTTP status. Danet's exception layer serializes `error.status || 500`,
@@ -14,6 +15,19 @@ export class UnauthorizedError extends Error {
   constructor() {
     super("unauthorized");
     this.name = "UnauthorizedError";
+  }
+}
+
+/**
+ * REQ-1226: the session sat idle past the person's sign-out-after-inactivity limit. Still a 401
+ * (every caller that treats "no session" keeps working); the name tells the page why, so the
+ * person lands on the login page's "signed out after inactivity" notice.
+ */
+export class IdleTimeoutError extends UnauthorizedError {
+  constructor() {
+    super();
+    this.name = "IdleTimeoutError";
+    this.message = "idle_timeout";
   }
 }
 
@@ -102,7 +116,11 @@ export async function requireSession(
   const sessionId = readSessionId(ctx);
   if (!sessionId) throw new UnauthorizedError();
   const session = await sessions.get(sessionId);
-  if (!session) throw new UnauthorizedError();
+  if (!session) {
+    // REQ-1226: a session that idled out keeps saying so (for an hour), whatever asks
+    if (await sessions.idledOut(sessionId)) throw new IdleTimeoutError();
+    throw new UnauthorizedError();
+  }
   // REQ-806: an ops view dies at its expiry and never writes
   const refused = sessionRefusal(session, ctx.req.method);
   if (refused === "expired") throw new UnauthorizedError();
@@ -128,7 +146,40 @@ export async function requireSession(
     const member = await new AccountAdminStore().find(actor.phoneNumber, user.id);
     if (!member) throw new UnauthorizedError();
   }
+  await enforceIdle(sessions, session, user, actor);
   return { user, session, actor };
+}
+
+/**
+ * REQ-1226 — sign out after inactivity, enforced where every request passes. The limit is the
+ * signed-in PERSON's (their own choice, or the account's rule — the shorter). A session idle
+ * for it is deleted and the request refused; a live one has its stamp moved, at most once a
+ * minute. Costs nothing for a person with no limit. A super admin's impersonation and an ops
+ * view are not the person: they keep their own lifetimes.
+ */
+async function enforceIdle(
+  sessions: SessionStore,
+  session: Session,
+  user: User,
+  actor: User | null,
+): Promise<void> {
+  if (session.impersonatorId || session.readOnly) return;
+  const minutes = idleMinutesOf({
+    idleLogoutMinutes: user.idleLogoutMinutes,
+    accountIdleLogoutMinutes: user.accountIdleLogoutMinutes,
+    actor,
+  });
+  if (!(minutes > 0)) return;
+  const now = Date.now();
+  const seen = session.lastSeenAt ? Date.parse(session.lastSeenAt) : null;
+  const lastSeenAt = seen !== null && Number.isFinite(seen) ? seen : null;
+  if (idleExpired({ minutes, lastSeenAt, now })) {
+    await sessions.expireIdle(session.id);
+    throw new IdleTimeoutError();
+  }
+  if (lastSeenAt === null || now - lastSeenAt >= IDLE_TOUCH_EVERY_MS) {
+    await sessions.touch(session.id, now);
+  }
 }
 
 /**

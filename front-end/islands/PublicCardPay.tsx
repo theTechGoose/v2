@@ -14,6 +14,13 @@
  *   invoice's balance on the business's secret key (`POST /api/invoices/:id/card`); a card that
  *   needs 3-D Secure runs the provider's challenge and the server re-reads the intent
  *   (`/card/complete`). With a fake key (REQ-212) `apiBase` is the in-process fake.
+ *
+ *   The card fee (REQ-1228): when the business adds one, the card is quoted BEFORE it is
+ *   charged — tokenize, `POST /card/quote` (the server reads the card's funding on the
+ *   business's key: credit carries the fee, debit / prepaid / unknown never do), show the
+ *   balance, the fee and the total for THIS card, and charge only that confirmed total
+ *   (`totalCents`; a mismatch comes back 409 `stale_total` with the new quote). Without a fee
+ *   the one-step charge is exactly as it was.
  */
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type Lang, tFor } from "../lib/i18n.ts";
@@ -42,6 +49,10 @@ import {
   markStyle,
   numberCells,
 } from "../../shared/payments/pay-card.ts";
+import {
+  type CardFeeQuote,
+  percentLabel,
+} from "../../shared/payments/card-fee.ts"; // REQ-1228
 
 export interface CardConfig {
   available: boolean;
@@ -59,6 +70,15 @@ export interface CardConfig {
   markOpacity?: number;
   amountCents?: number;
   currency?: string;
+  version?: number;
+  /** REQ-1228 — the business adds a card fee to CREDIT cards (absent: no fee, one step) */
+  cardFee?: { percentTenths: number };
+}
+
+/** REQ-1228 — the server's quote for the card the customer entered */
+interface FeeQuote extends CardFeeQuote {
+  paymentMethodId: string;
+  last4: string;
   version?: number;
 }
 
@@ -355,11 +375,19 @@ function Field(
   );
 }
 
+/** REQ-1228 — "Venmo, Zelle or check" */
+function joinOr(items: string[], or: string): string {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} ${or} ${items[items.length - 1]}`;
+}
+
 export default function PublicCardPay(
-  { invoiceId, config, lang = "en" }: {
+  { invoiceId, config, lang = "en", noFeeMethods = [] }: {
     invoiceId: string;
     config: CardConfig;
     lang?: Lang;
+    /** REQ-1228 — the other ways this business takes money (no card fee), already labelled */
+    noFeeMethods?: string[];
   },
 ) {
   const provider = PROVIDERS[config.provider ?? "stripe"];
@@ -375,6 +403,12 @@ export default function PublicCardPay(
   const [amount, setAmount] = useState(config.amountCents ?? 0);
   const [version, setVersion] = useState(config.version);
   const [paid, setPaid] = useState<number | undefined>(undefined);
+  // REQ-1228 — the quote for the entered card, and what a fee-carrying charge came to
+  const [quote, setQuote] = useState<FeeQuote | null>(null);
+  const [paidFee, setPaidFee] = useState<
+    { feeCents: number; amountCents: number } | null
+  >(null);
+  const feeOn = !!config.cardFee && config.cardFee.percentTenths > 0;
   const [focusStyle, setFocusStyle] = useState("");
   const cardRef = useRef<HTMLDivElement>(null);
   const prevCells = useRef<string[] | undefined>(undefined);
@@ -457,7 +491,36 @@ export default function PublicCardPay(
   ): Promise<void> {
     switch (decision.kind) {
       case "paid":
+        // REQ-1228 — a card fee rode the charge: say what the card was charged, and why
+        if (decision.feeCents && decision.chargedCents) {
+          setPaidFee({
+            feeCents: decision.feeCents,
+            amountCents: decision.chargedCents - decision.feeCents,
+          });
+          markPaid(decision.chargedCents);
+          return;
+        }
         markPaid(charged);
+        return;
+      case "stale_total":
+        // REQ-1228 — the amount for this card changed (the balance, or the fee): show the new
+        // breakdown and ask again; nothing was charged
+        if (quote) {
+          setQuote({
+            ...quote,
+            ...decision.quote,
+            ...(typeof decision.version === "number"
+              ? { version: decision.version }
+              : {}),
+          });
+        }
+        setAmount(decision.quote.balanceCents);
+        if (typeof decision.version === "number") setVersion(decision.version);
+        setError(
+          tFor(lang, "publicCardPay.feeChanged", {
+            amount: fmtMoneyExact(decision.quote.totalCents),
+          }),
+        );
         return;
       case "already_paid":
         markPaid(0);
@@ -506,6 +569,106 @@ export default function PublicCardPay(
     }
   }
 
+  /** REQ-1228 — the card → the provider, then the server's quote for it; nothing charged */
+  async function quoteCard() {
+    if (busy) return;
+    const v = cardDraftValid(draft);
+    if (!v.ok) {
+      setBad(v.field);
+      setError(undefined);
+      return;
+    }
+    setBad(undefined);
+    setError(undefined);
+    setBusy(true);
+    try {
+      const tok = await provider.tokenize(config, draft);
+      if ("error" in tok) {
+        setError(tok.error || tFor(lang, "publicCardPay.err.failed"));
+        return;
+      }
+      const res = await fetch(`/api/invoices/${invoiceId}/card/quote`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ paymentMethodId: tok.id }),
+      });
+      const body = await res.json().catch(() => ({})) as
+        & Partial<FeeQuote>
+        & { ok?: boolean; reason?: string; message?: string };
+      if (res.status === 409 && body.reason === "already_paid") {
+        markPaid(0);
+        return;
+      }
+      if (!res.ok || body.ok !== true) {
+        setError(body.message || tFor(lang, "publicCardPay.err.failed"));
+        return;
+      }
+      setQuote({
+        paymentMethodId: tok.id,
+        funding: body.funding ?? "unknown",
+        percentTenths: body.percentTenths ?? 0,
+        balanceCents: body.balanceCents ?? amount,
+        feeCents: body.feeCents ?? 0,
+        totalCents: body.totalCents ?? amount,
+        last4: body.last4 ?? digitsOf(number).slice(-4),
+        ...(typeof body.version === "number" ? { version: body.version } : {}),
+      });
+      setAmount(body.balanceCents ?? amount);
+      if (typeof body.version === "number") setVersion(body.version);
+    } catch {
+      setError(tFor(lang, "publicCardPay.err.failed"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** REQ-1228 — charge exactly the confirmed total for the quoted card */
+  async function confirmQuoted() {
+    if (busy || !quote) return;
+    setError(undefined);
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/invoices/${invoiceId}/card`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          paymentMethodId: quote.paymentMethodId,
+          amountCents: quote.balanceCents,
+          totalCents: quote.totalCents,
+          ...(typeof quote.version === "number"
+            ? { version: quote.version }
+            : typeof version === "number"
+            ? { version }
+            : {}),
+          payerName: holder.trim(),
+        }),
+      });
+      if (quote.feeCents > 0) {
+        setPaidFee({
+          feeCents: quote.feeCents,
+          amountCents: quote.balanceCents,
+        });
+      }
+      await settle(
+        cardPayDecision(res.status, await res.json().catch(() => ({}))),
+        quote.totalCents,
+      );
+    } catch {
+      setError(tFor(lang, "publicCardPay.err.failed"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** a field changed after the quote: the quote was for the old card */
+  const edited = <T,>(set: (v: T) => void) => (v: T) => {
+    set(v);
+    if (quote) {
+      setQuote(null);
+      setError(undefined);
+    }
+  };
+
   async function pay() {
     if (busy) return;
     const v = cardDraftValid(draft);
@@ -552,9 +715,15 @@ export default function PublicCardPay(
       <section class="cp-paid" data-cy="card-paid">
         <div class="cp__eyebrow">{tFor(lang, "publicCardPay.paid")}</div>
         <p>
-          {tFor(lang, "publicCardPay.paidBody", {
-            amount: fmtMoneyExact(paid),
-          })}
+          {paidFee
+            ? tFor(lang, "publicCardPay.feePaidBody", {
+              total: fmtMoneyExact(paid),
+              amount: fmtMoneyExact(paidFee.amountCents),
+              fee: fmtMoneyExact(paidFee.feeCents),
+            })
+            : tFor(lang, "publicCardPay.paidBody", {
+              amount: fmtMoneyExact(paid),
+            })}
         </p>
       </section>
     );
@@ -630,7 +799,7 @@ export default function PublicCardPay(
               aria-invalid={bad === "number" ? "true" : "false"}
               {...focusOf("number")}
               onInput={(e) =>
-                setNumber(
+                edited(setNumber)(
                   formatCardNumber((e.target as HTMLInputElement).value),
                 )}
             />
@@ -653,7 +822,8 @@ export default function PublicCardPay(
               data-cy="card-holder"
               aria-invalid={bad === "holder" ? "true" : "false"}
               {...focusOf("holder")}
-              onInput={(e) => setHolder((e.target as HTMLInputElement).value)}
+              onInput={(e) =>
+                edited(setHolder)((e.target as HTMLInputElement).value)}
             />
           }
         />
@@ -678,8 +848,9 @@ export default function PublicCardPay(
                 data-cy="card-expiry"
                 aria-invalid={bad === "expiry" ? "true" : "false"}
                 {...focusOf("expiry")}
-                onInput={(e) =>
-                  setExpiry(formatExpiry((e.target as HTMLInputElement).value))}
+                onInput={(e) => edited(setExpiry)(
+                  formatExpiry((e.target as HTMLInputElement).value),
+                )}
               />
             }
           />
@@ -702,13 +873,110 @@ export default function PublicCardPay(
                 aria-invalid={bad === "cvc" ? "true" : "false"}
                 {...focusOf("cvc")}
                 onInput={(e) =>
-                  setCvc(
+                  edited(setCvc)(
                     digitsOf((e.target as HTMLInputElement).value).slice(0, 4),
                   )}
               />
             }
           />
         </div>
+        {
+          /* REQ-1228 — before the card: credit adds the fee, debit / prepaid do not, and the
+            business's other ways to pay carry none */
+        }
+        {feeOn && !quote
+          ? (
+            <div class="cp-fee-intro" data-cy="card-fee-intro">
+              <p>
+                {tFor(lang, "publicCardPay.feeIntro", {
+                  percent: percentLabel(config.cardFee!.percentTenths),
+                })}
+              </p>
+              {noFeeMethods.length > 0
+                ? (
+                  <p data-cy="card-fee-other">
+                    {tFor(lang, "publicCardPay.feeOther", {
+                      methods: joinOr(
+                        noFeeMethods,
+                        tFor(lang, "publicCardPay.feeOrWord"),
+                      ),
+                    })}
+                  </p>
+                )
+                : null}
+            </div>
+          )
+          : null}
+        {/* REQ-1228 — the quote for THIS card: balance, fee, total — confirmed, then charged */}
+        {quote
+          ? (
+            <div
+              class="cp-fee"
+              data-cy="card-fee-breakdown"
+              data-funding={quote.funding}
+            >
+              <p class="cp-fee__card" data-cy="card-fee-card">
+                {quote.feeCents > 0
+                  ? tFor(lang, "publicCardPay.feeCredit", {
+                    last4: quote.last4,
+                    fee: fmtMoneyExact(quote.feeCents),
+                  })
+                  : tFor(
+                    lang,
+                    quote.funding === "debit"
+                      ? "publicCardPay.feeDebit"
+                      : quote.funding === "prepaid"
+                      ? "publicCardPay.feePrepaid"
+                      : quote.funding === "credit"
+                      ? "publicCardPay.feeCredit"
+                      : "publicCardPay.feeUnknown",
+                    {
+                      last4: quote.last4,
+                      fee: fmtMoneyExact(0),
+                    },
+                  )}
+              </p>
+              <dl class="cp-fee__rows">
+                <div class="cp-fee__row">
+                  <dt>{tFor(lang, "publicCardPay.feeBalance")}</dt>
+                  <dd data-cy="card-fee-balance">
+                    {fmtMoneyExact(quote.balanceCents)}
+                  </dd>
+                </div>
+                {quote.feeCents > 0
+                  ? (
+                    <div class="cp-fee__row" data-cy="card-fee-line">
+                      <dt>
+                        {tFor(lang, "publicCardPay.feeLine", {
+                          percent: percentLabel(quote.percentTenths),
+                        })}
+                      </dt>
+                      <dd>{fmtMoneyExact(quote.feeCents)}</dd>
+                    </div>
+                  )
+                  : null}
+                <div class="cp-fee__row cp-fee__row--total">
+                  <dt>{tFor(lang, "publicCardPay.feeTotal")}</dt>
+                  <dd data-cy="card-fee-total">
+                    {fmtMoneyExact(quote.totalCents)}
+                  </dd>
+                </div>
+              </dl>
+              {noFeeMethods.length > 0 && quote.feeCents > 0
+                ? (
+                  <p class="cp-fee__other" data-cy="card-fee-other">
+                    {tFor(lang, "publicCardPay.feeOther", {
+                      methods: joinOr(
+                        noFeeMethods,
+                        tFor(lang, "publicCardPay.feeOrWord"),
+                      ),
+                    })}
+                  </p>
+                )
+                : null}
+            </div>
+          )
+          : null}
         {error
           ? (
             <p class="charge-submit-msg" role="alert" data-cy="card-error">
@@ -716,13 +984,52 @@ export default function PublicCardPay(
             </p>
           )
           : null}
+        {quote
+          ? (
+            <button
+              type="button"
+              class="pay-submit-btn"
+              data-cy="card-fee-confirm"
+              disabled={busy}
+              aria-busy={busy ? "true" : "false"}
+              onClick={confirmQuoted}
+            >
+              {busy
+                ? <span class="pay-submit-spinner" aria-hidden="true" />
+                : null}
+              {busy
+                ? tFor(lang, "publicCardPay.paying")
+                : tFor(lang, "publicCardPay.feeConfirm", {
+                  amount: fmtMoneyExact(quote.totalCents),
+                })}
+            </button>
+          )
+          : null}
+        {quote
+          ? (
+            <button
+              type="button"
+              class="cp-fee__change"
+              data-cy="card-fee-change"
+              disabled={busy}
+              onClick={() => {
+                setQuote(null);
+                setError(undefined);
+              }}
+            >
+              {tFor(lang, "publicCardPay.feeChange")}
+            </button>
+          )
+          : null}
         <button
           type="button"
           class="pay-submit-btn"
           data-cy="card-pay-submit"
+          hidden={!!quote}
+          style={quote ? "display:none" : undefined}
           disabled={busy}
           aria-busy={busy ? "true" : "false"}
-          onClick={pay}
+          onClick={feeOn ? quoteCard : pay}
         >
           {busy ? <span class="pay-submit-spinner" aria-hidden="true" /> : (
             <svg
@@ -740,8 +1047,8 @@ export default function PublicCardPay(
               <path d="M7 11V7a5 5 0 0 1 10 0v4" />
             </svg>
           )}
-          {busy
-            ? tFor(lang, "publicCardPay.paying")
+          {busy ? tFor(lang, "publicCardPay.paying") : feeOn // REQ-1228 — never promise the lower amount before the card is known
+            ? tFor(lang, "publicCardPay.feeContinue")
             : tFor(lang, "publicCardPay.pay", {
               amount: fmtMoneyExact(amount),
             })}

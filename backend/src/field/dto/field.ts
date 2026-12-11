@@ -19,6 +19,8 @@ export interface FieldWorker {
   language?: "en" | "es";
   /** REQ-840: the ONE crew the worker is in */
   crewId?: string;
+  /** REQ-1224: where the assignment digest's email goes — optional; no email, no email */
+  email?: string;
   createdAt: string;
   updatedAt: string;
 }
