@@ -3,6 +3,8 @@
  * week's punch log (voided ones struck through) with Void (a reason) and Add (a whole shift —
  * in + out — or a single in/out, with a reason). Data: clients/timeclock.ts; the workers from
  * clients/field.ts. Strings: ts.*.
+ * REQ-1247 — Edit on every punch row (and on a shift row: its two punches): time, type, worker,
+ * note, and why; the punch keeps an edit trail and its row says "edited".
  */
 import { useEffect, useState } from "preact/hooks";
 import { fieldClient, type FieldWorker } from "../clients/field.ts";
@@ -14,10 +16,18 @@ import {
   type Report,
   timeclockClient,
 } from "../clients/timeclock.ts";
+import Backdrop from "../components/Backdrop.tsx";
 import FieldHead from "../components/FieldHead.tsx";
 import { ApiError } from "../lib/api.ts";
 import { type Lang, langSignal, t } from "../lib/i18n.ts";
 import { onlyWorker, workerFromSearch } from "../lib/timesheet-filter.ts";
+import {
+  lastEdit,
+  type PunchDraft,
+  punchDraft,
+  punchEditBody,
+  shiftSaveOrder,
+} from "../lib/punch-edit.ts"; // REQ-1247
 
 type AddType = PunchType | "shift";
 
@@ -65,6 +75,7 @@ function friendly(e: unknown): string {
       invalid_range: t("ts.err.invalid_range"),
       reason_required: t("ts.err.reason_required"),
       already_voided: t("ts.err.already_voided"),
+      punch_voided: t("ts.err.punch_voided"), // REQ-1247
     };
     return known[code] ?? e.message;
   }
@@ -89,6 +100,16 @@ export default function TimesheetPage() {
     end: toLocalInput(new Date()),
     reason: "",
   });
+  /** REQ-1247 — the Edit form: one punch, or a shift's two; why it changed */
+  const [editing, setEditing] = useState<
+    {
+      shift: boolean;
+      drafts: PunchDraft[];
+      reason: string;
+      err: string;
+      saving: boolean;
+    } | null
+  >(null);
   const win = localWeek(new Date(), weeks);
   // REQ-786 (demo dv1) — ?worker=<id> (a worker row's Hours link) narrows the week to them
   const [only, setOnly] = useState<string | null>(null);
@@ -165,6 +186,67 @@ export default function TimesheetPage() {
         })
     );
     if (ok) setAdd((a) => ({ ...a, reason: "" }));
+  }
+
+  const punchById = (id: string | null) =>
+    id ? punches.find((p) => p.id === id) ?? null : null;
+
+  /** REQ-1247 — Edit on a punch row, or on a shift row (its in and its out) */
+  function openEdit(list: (Punch | null)[], shift: boolean) {
+    const drafts = list.filter((p): p is Punch => !!p && !p.voided).map((p) =>
+      punchDraft(p, (iso) => toLocalInput(new Date(iso)))
+    );
+    if (!drafts.length) return;
+    setVoiding(null);
+    setEditing({ shift, drafts, reason: "", err: "", saving: false });
+  }
+
+  function patchDraft(id: string, p: Partial<PunchDraft>) {
+    setEditing((e) =>
+      e
+        ? {
+          ...e,
+          err: "",
+          drafts: e.drafts.map((d) => (d.id === id ? { ...d, ...p } : d)),
+        }
+        : e
+    );
+  }
+
+  async function submitEdit(e: Event) {
+    e.preventDefault();
+    if (!editing || editing.saving) return;
+    const reason = editing.reason.trim();
+    if (!reason) {
+      setEditing({ ...editing, err: t("ts.err.reason_required") });
+      return;
+    }
+    const changes = editing.drafts.map((d) => {
+      const p = punchById(d.id)!;
+      return { d, p, body: p ? punchEditBody(d, p, reason) : null };
+    }).filter((c) => c.body);
+    if (!changes.length) {
+      setEditing({ ...editing, err: t("ts.err.nothing_changed") });
+      return;
+    }
+    // a shift's punches go in the order that keeps in/out alternating at every step
+    const inD = editing.drafts.find((d) => punchById(d.id)?.type === "in");
+    const outD = editing.drafts.find((d) => punchById(d.id)?.type === "out");
+    const order = editing.shift && inD && outD
+      ? shiftSaveOrder(inD, outD, punchById(outD.id)!)
+      : editing.drafts.map((d) => d.id);
+    changes.sort((a, b) => order.indexOf(a.d.id) - order.indexOf(b.d.id));
+    setEditing({ ...editing, saving: true, err: "" });
+    try {
+      for (const c of changes) await timeclockClient.edit(c.d.id, c.body!);
+      setEditing(null);
+      await load();
+    } catch (err) {
+      setEditing((cur) =>
+        cur ? { ...cur, saving: false, err: friendly(err) } : cur
+      );
+      await load();
+    }
   }
 
   const nameOf = (id: string) =>
@@ -266,13 +348,14 @@ export default function TimesheetPage() {
               </div>
             )
             : (
-              <table class="table" style="width:100%">
+              <table class="table table--stack" style="width:100%">
                 <thead>
                   <tr>
                     <th>{t("ts.day")}</th>
                     <th>{t("ts.in")}</th>
                     <th>{t("ts.out")}</th>
                     <th style="text-align:right">{t("ts.hours")}</th>
+                    <th></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -283,8 +366,8 @@ export default function TimesheetPage() {
                       data-open={s.open ? "1" : "0"}
                     >
                       <td>{fmtDayOf(s.start, lang)}</td>
-                      <td>{fmtTime(s.start, lang)}</td>
-                      <td>
+                      <td data-label={t("ts.in")}>{fmtTime(s.start, lang)}</td>
+                      <td data-label={t("ts.out")}>
                         {s.end
                           ? fmtTime(s.end, lang)
                           : s.open
@@ -295,10 +378,32 @@ export default function TimesheetPage() {
                             </span>
                           )}
                       </td>
-                      <td style="text-align:right">
+                      <td style="text-align:right" data-label={t("ts.hours")}>
                         {s.durationMs === null
                           ? "—"
                           : fmtDuration(s.durationMs)}
+                      </td>
+                      {/* REQ-1247 — the shift's punches, edited together */}
+                      <td
+                        class="table__actions"
+                        style="text-align:right;width:1%"
+                      >
+                        <button
+                          type="button"
+                          class="btn btn--ghost btn--sm"
+                          data-cy="ts-shift-edit"
+                          disabled={busy}
+                          onClick={() =>
+                            openEdit(
+                              [
+                                punchById(s.inPunchId),
+                                punchById(s.outPunchId),
+                              ],
+                              true,
+                            )}
+                        >
+                          {t("ts.edit")}
+                        </button>
                       </td>
                     </tr>
                   ))}
@@ -412,7 +517,7 @@ export default function TimesheetPage() {
             </div>
           )
           : (
-            <table class="table" style="width:100%">
+            <table class="table table--stack" style="width:100%">
               <thead>
                 <tr>
                   <th>{t("ts.worker")}</th>
@@ -446,23 +551,61 @@ export default function TimesheetPage() {
                         </span>
                       )}
                       {p.reason && ` ${p.reason}`}
+                      {lastEdit(p) && (() => {
+                        const e = lastEdit(p)!;
+                        const line = t("ts.editedBy", {
+                          name: e.by.name ?? "—",
+                          when: fmtWhen(e.at, lang),
+                          reason: e.reason,
+                        });
+                        return (
+                          <div
+                            class="ts-edited"
+                            style="margin-top:4px;font-size:12px;color:var(--fg-muted)"
+                          >
+                            <span
+                              class="chip chip--amber"
+                              data-cy="ts-punch-edited"
+                              title={line}
+                            >
+                              {t("ts.edited")}
+                            </span>{" "}
+                            <span data-cy="ts-punch-edit-trail">{line}</span>
+                          </div>
+                        );
+                      })()}
                       {p.voided && (
                         <div data-cy="ts-punch-voided">
                           {t("ts.voided")}: {p.voided.reason}
                         </div>
                       )}
                     </td>
-                    <td style="text-align:right;white-space:nowrap">
+                    <td
+                      class="table__actions"
+                      style="text-align:right;width:1%"
+                    >
                       {!p.voided && voiding?.id !== p.id && (
-                        <button
-                          type="button"
-                          class="btn btn--ghost btn--sm"
-                          data-cy="ts-void"
-                          disabled={busy}
-                          onClick={() => setVoiding({ id: p.id, reason: "" })}
-                        >
-                          {t("ts.void")}
-                        </button>
+                        <span style="display:inline-flex;flex-wrap:wrap;justify-content:flex-end;gap:6px">
+                          {/* REQ-1247 — the punch edited, with a trail; a voided one is not editable */}
+                          <button
+                            type="button"
+                            class="btn btn--ghost btn--sm"
+                            data-cy="ts-edit"
+                            disabled={busy}
+                            onClick={() => openEdit([p], false)}
+                          >
+                            {t("ts.edit")}
+                          </button>
+                          <button
+                            type="button"
+                            class="btn btn--ghost btn--sm"
+                            data-cy="ts-void"
+                            disabled={busy}
+                            onClick={() => setVoiding({ id: p.id, reason: "" })}
+                          >
+                            {t("ts.void")}
+                          </button>
+                        </span>
                       )}
                       {voiding?.id === p.id && (
                         <span style="display:inline-flex;gap:6px;align-items:center">
@@ -513,6 +656,128 @@ export default function TimesheetPage() {
             </table>
           )}
       </div>
+
+      {/* REQ-1247 — Edit: one punch, or a shift's in and out; why it changed */}
+      {editing && (
+        <Backdrop class="modal-bg" onClose={() => setEditing(null)}>
+          <form
+            class="modal"
+            noValidate
+            onSubmit={submitEdit}
+            data-cy="ts-edit-form"
+          >
+            <div class="modal__head">
+              <h2>{t(editing.shift ? "ts.editShiftTitle" : "ts.editTitle")}</h2>
+            </div>
+            {editing.drafts.map((d) => (
+              <fieldset
+                key={d.id}
+                data-cy="ts-edit-punch"
+                data-id={d.id}
+                style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin:0;display:flex;flex-direction:column;gap:10px;min-width:0"
+              >
+                <div class="row">
+                  <label class="field">
+                    {t("ts.worker")}
+                    <select
+                      data-cy="ts-edit-worker"
+                      value={d.workerId}
+                      onChange={(e) =>
+                        patchDraft(d.id, {
+                          workerId:
+                            (e.currentTarget as HTMLSelectElement).value,
+                        })}
+                    >
+                      {workers.map((w) => (
+                        <option key={w.id} value={w.id}>{w.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label class="field">
+                    {t("ts.type")}
+                    <select
+                      data-cy="ts-edit-type"
+                      value={d.type}
+                      onChange={(e) =>
+                        patchDraft(d.id, {
+                          type: (e.currentTarget as HTMLSelectElement).value ===
+                              "out"
+                            ? "out"
+                            : "in",
+                        })}
+                    >
+                      <option value="in">{t("ts.in")}</option>
+                      <option value="out">{t("ts.out")}</option>
+                    </select>
+                  </label>
+                </div>
+                <label class="field">
+                  {t("ts.time")}
+                  <input
+                    type="datetime-local"
+                    data-cy="ts-edit-at"
+                    value={d.at}
+                    onInput={(e) =>
+                      patchDraft(d.id, {
+                        at: (e.currentTarget as HTMLInputElement).value,
+                      })}
+                  />
+                </label>
+                <label class="field">
+                  {t("ts.note")}
+                  <input
+                    type="text"
+                    data-cy="ts-edit-note"
+                    maxLength={300}
+                    value={d.note}
+                    onInput={(e) =>
+                      patchDraft(d.id, {
+                        note: (e.currentTarget as HTMLInputElement).value,
+                      })}
+                  />
+                </label>
+              </fieldset>
+            ))}
+            <label class="field">
+              {t("ts.editReason")}
+              <input
+                type="text"
+                data-cy="ts-edit-reason"
+                maxLength={300}
+                required
+                value={editing.reason}
+                onInput={(e) =>
+                  setEditing({
+                    ...editing,
+                    err: "",
+                    reason: (e.currentTarget as HTMLInputElement).value,
+                  })}
+              />
+            </label>
+            {editing.err && (
+              <p class="alert" data-cy="ts-edit-error">{editing.err}</p>
+            )}
+            <div class="modal__foot">
+              <button
+                type="button"
+                class="btn--cancel"
+                data-cy="ts-edit-cancel"
+                onClick={() => setEditing(null)}
+              >
+                {t("ts.cancel")}
+              </button>
+              <button
+                type="submit"
+                class="btn--submit"
+                data-cy="ts-edit-save"
+                disabled={editing.saving}
+              >
+                {editing.saving ? t("field.common.loading") : t("common.save")}
+              </button>
+            </div>
+          </form>
+        </Backdrop>
+      )}
     </div>
   );
 }

@@ -18,6 +18,21 @@ export interface Punch {
   reason: string | null;
   createdAt: string;
   voided: { at: string; reason: string } | null;
+  /** REQ-1247: the edit trail, oldest first — who edited, when, why, and the values before */
+  edits?: PunchEdit[];
+}
+
+/** REQ-1247: one edit of a punch (a payroll record: the values before it are kept) */
+export interface PunchEdit {
+  at: string;
+  by: { userId: string; name?: string };
+  reason: string;
+  before: {
+    workerId: string;
+    type: PunchType;
+    at: string;
+    reason: string | null;
+  };
 }
 
 export interface Shift {

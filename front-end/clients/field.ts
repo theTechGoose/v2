@@ -480,6 +480,20 @@ export const fieldClient = {
   /** REQ-840 — the worker's crew, from the row (null = none) */
   setWorkerCrew: (id: string, crewId: string | null, opts?: ApiOptions) =>
     api.put<FieldWorker>(`/field/workers/${id}`, { crewId }, opts),
+  /** REQ-1245 — every field of the worker from the card's Edit form (no `pin` keeps the PIN) */
+  updateWorker: (
+    id: string,
+    b: {
+      name: string;
+      phoneNumber: string;
+      pin?: string;
+      role: "worker" | "foreman";
+      language: "en" | "es";
+      email: string;
+      crewId: string | null;
+    },
+    opts?: ApiOptions,
+  ) => api.put<FieldWorker>(`/field/workers/${id}`, b, opts),
   deleteWorker: (id: string, opts?: ApiOptions) =>
     api.delete<{ ok: true }>(`/field/workers/${id}`, opts),
 
@@ -538,6 +552,9 @@ export const fieldClient = {
     api.get<AbsenceView[]>("/field/absences", opts),
   createAbsence: (b: AbsenceInput, opts?: ApiOptions) =>
     api.post<AbsenceView>("/field/absences", b, opts),
+  /** REQ-1246 — the absence edited: the same body as Mark out; it keeps its id */
+  updateAbsence: (id: string, b: AbsenceInput, opts?: ApiOptions) =>
+    api.put<AbsenceView>(`/field/absences/${id}`, b, opts),
   deleteAbsence: (id: string, opts?: ApiOptions) =>
     api.delete<{ ok: true }>(`/field/absences/${id}`, opts),
 

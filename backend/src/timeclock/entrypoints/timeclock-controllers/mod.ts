@@ -11,12 +11,16 @@ import {
   Get,
   Param,
   Post,
+  Put,
   Query,
 } from "#danet/core";
 import type { ExecutionContext } from "#danet/core";
 import { UserStore } from "@users/domain/data/user-store/mod.ts";
 import { SessionStore } from "@users/domain/data/session-store/mod.ts";
-import { requireUser } from "@users/domain/coordinators/require-user/mod.ts";
+import {
+  requireSession,
+  requireUser,
+} from "@users/domain/coordinators/require-user/mod.ts";
 import { FieldWorkerStore } from "@field/domain/data/field-stores/mod.ts";
 import { WorkerSessionStore } from "@field/domain/data/worker-session-store/mod.ts";
 import { newId } from "@field/domain/coordinators/field-zones/mod.ts";
@@ -38,6 +42,7 @@ import {
 } from "@timeclock/domain/business/shifts/mod.ts";
 import {
   type Punch,
+  type PunchEdit,
   type PunchType,
   type Report,
   type StatusView,
@@ -128,7 +133,10 @@ async function needWorker(
   const token = WorkerSessionStore.tokenFrom(ctx.req.header("cookie"));
   const s = token ? await sessions.get(token) : null;
   const w = s ? await workers.find(s.workerId) : null;
-  if (!w || !s || w.userId !== s.userId) {
+  // REQ-1245: a session from before the owner changed the cell or the PIN is signed out
+  if (
+    !w || !s || w.userId !== s.userId || !WorkerSessionStore.current(s, w)
+  ) {
     throw new TimeclockError("not_logged_in", 401, "not logged in");
   }
   return w;
@@ -433,6 +441,118 @@ export class TimeclockController {
     await this.punches.putMany([pin, pout]);
     await this.punches.recomputeLast(user.id, w.id);
     return ctx.json({ in: pin, out: pout }, 201);
+  }
+
+  /**
+   * REQ-1247 — a punch edited: its time (`at`), `type`, worker (`workerId`) and `note` (the punch's
+   * reason), with a `reason` for the edit. A payroll record: the punch keeps an edit trail (who,
+   * when, why, the values before). The manual punch's rules hold where it lands — alternation with
+   * its new neighbours, not in the future, not on another punch. A voided punch is not editable.
+   * The shifts are derived from the punches, so they follow; both workers' clocks are recomputed.
+   */
+  @Put("punches/:id")
+  async edit(
+    @Context() ctx: ExecutionContext,
+    @Param("id") id: string,
+    @Body() raw: unknown,
+  ) {
+    const { user, actor } = await requireSession(
+      ctx,
+      this.sessions,
+      this.users,
+    );
+    const p = await this.punches.find(id);
+    if (!p || p.userId !== user.id) {
+      throw new TimeclockError("punch_not_found", 404, "punch not found");
+    }
+    const b = body(raw);
+    if (p.voided) {
+      throw new TimeclockError(
+        "punch_voided",
+        409,
+        "a voided punch cannot be edited",
+      );
+    }
+    const why = requireReason(b.reason);
+    const w = "workerId" in b
+      ? await ownWorker(this.workers, user.id, b.workerId)
+      : await ownWorker(this.workers, user.id, p.workerId);
+    let type = p.type;
+    if ("type" in b) {
+      const t = punchType(b.type);
+      if (!t) {
+        throw new TimeclockError(
+          "invalid_type",
+          400,
+          'type must be "in" or "out"',
+        );
+      }
+      type = t;
+    }
+    const at = "at" in b ? parseIso(b.at, "at") : p.at;
+    if (at > nowIso()) {
+      throw new TimeclockError(
+        "in_the_future",
+        400,
+        "a punch cannot be in the future",
+      );
+    }
+    let note = p.reason;
+    if ("note" in b) {
+      const n = typeof b.note === "string" ? b.note.trim() : "";
+      // a manual punch always carries its reason; a worker's may lose its note
+      note = n || p.source === "manual" ? requireReason(n) : null;
+    }
+    const others = (await this.punches.listByWorker(user.id, w.id, true))
+      .filter((x) => x.id !== p.id);
+    if (others.some((x) => x.at === at)) {
+      throw new TimeclockError(
+        "punch_exists_at_time",
+        409,
+        "a punch already exists at that time",
+      );
+    }
+    const prev = others.filter((x) => x.at < at).at(-1) ?? null;
+    const next = others.find((x) => x.at > at) ?? null;
+    const rejection = checkManualPunch(
+      prev && like(prev),
+      next && like(next),
+      type,
+    );
+    if (rejection) {
+      const msg = {
+        same_as_prev: `the previous punch is already an "${type}"`,
+        same_as_next: `the next punch is already an "${type}"`,
+        out_without_in: 'an "out" needs an "in" before it',
+      }[rejection];
+      throw new TimeclockError(rejection, 409, msg);
+    }
+    const by = actor ?? user;
+    const edit: PunchEdit = {
+      at: nowIso(),
+      by: { userId: by.id, ...(by.name ? { name: by.name } : {}) },
+      reason: why,
+      before: {
+        workerId: p.workerId,
+        type: p.type,
+        at: p.at,
+        reason: p.reason,
+      },
+    };
+    const after: Punch = {
+      ...p,
+      workerId: w.id,
+      type,
+      at,
+      reason: note,
+      edits: [...(p.edits ?? []), edit],
+    };
+    await this.punches.replace(p, after);
+    await this.punches.recomputeLast(user.id, w.id);
+    if (p.workerId !== w.id) {
+      await this.punches.recomputeLast(user.id, p.workerId);
+    }
+    return after;
   }
 
   /** void = a correction appended to the punch; the punch itself is never deleted */

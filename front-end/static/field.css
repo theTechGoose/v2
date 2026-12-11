@@ -260,6 +260,48 @@
   font-family: var(--font-heading);
   white-space: nowrap;
 }
+/* REQ-1247 — a table whose rows carry buttons (the timesheet's shifts and punches): on a phone
+   each row is one wrapped line of its cells, a cell's `data-label` before its value, the buttons
+   last on the right — never a table wider than its card */
+@media (max-width: 600px) {
+  .table--stack thead {
+    display: none;
+  }
+  .table--stack,
+  .table--stack tbody {
+    display: block;
+  }
+  .table--stack tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    padding: 8px 0;
+    border-bottom: 1px solid rgba(26,83,92,.08);
+  }
+  .table--stack tr:last-child {
+    border-bottom: 0;
+  }
+  .table--stack td {
+    display: block;
+    padding: 0;
+    border: 0;
+    width: auto !important;
+    text-align: left !important;
+    min-width: 0;
+  }
+  .table--stack td[data-label]::before {
+    content: attr(data-label) " ";
+    font-family: var(--font-heading);
+    font-size: 10.5px;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    color: var(--fg-muted);
+  }
+  .table--stack td.table__actions {
+    margin-left: auto;
+  }
+}
 
 .chip {
   display: inline-flex;
