@@ -20,6 +20,8 @@ import {
   visitPeriodOf,
 } from "#quote-flow/visit-groups.ts";
 import { ReplyTokenStore } from "@paperwork/domain/data/reply-token-store/mod.ts";
+import { PaymentStore } from "@paperwork/domain/data/payment-store/mod.ts"; // REQ-1259
+import { paymentDetailsEmailHtml } from "#documents/payment-details.ts"; // REQ-1259
 import { inboundDomain, replyAddress } from "@paperwork/domain/business/inbound-reply/mod.ts";
 import {
   EmailService,
@@ -148,6 +150,8 @@ export const SENDER_NAME_REQUIRED_REASON =
 export class SendPaperworkEmail {
   /** REQ-175: the Reply-To token per customer (KV-backed, no constructor dependency) */
   private replyTokens = new ReplyTokenStore();
+  /** REQ-1259: the invoice's payments, for the paid email's Payment details (KV-backed, no constructor dependency) */
+  private payments = new PaymentStore();
   constructor(
     private quotes: QuoteStore,
     private invoices: InvoiceStore,
@@ -165,6 +169,13 @@ export class SendPaperworkEmail {
     /** REQ-803 — or on its own Square (the card is a way to pay all the same) */
     private squareSettings?: SquareSettingsStore,
   ) {}
+
+  /** REQ-1259 — how a paid invoice was paid: each payment's method, reference
+   *  number, amount and day ("" when no payment is recorded on it). */
+  private async paymentDetails(userId: string, invoiceId: string, lang: Lang): Promise<string> {
+    const rows = await this.payments.listByInvoice(invoiceId, userId).catch(() => []);
+    return paymentDetailsEmailHtml((k, v) => t(lang, k, v), lang, rows);
+  }
 
   /** REQ-630 / REQ-803 — the business takes cards on its own Stripe or its own Square */
   private async takesCard(userId: string): Promise<boolean> {
@@ -313,8 +324,10 @@ export class SendPaperworkEmail {
           () => [],
         )
         : [];
-      // REQ-630 — the ways to pay, the same the invoice page offers (none on a paid email)
-      const payWays = paid ? "" : payWaysEmailHtml(senderBiz?.acceptedPaymentMethods, {
+      // REQ-630 — the ways to pay, the same the invoice page offers.
+      // REQ-1259 — a paid email says how it WAS paid in that place: each
+      // payment's method, reference number, amount and day.
+      const payWays = paid ? await this.paymentDetails(userId, invoice.id, lang) : payWaysEmailHtml(senderBiz?.acceptedPaymentMethods, {
         card: await this.takesCard(userId), // REQ-803: Stripe or Square
         lang,
         payUrl: `${APP_URL}/i/${invoice.id}`,
@@ -1446,7 +1459,8 @@ export function renderInvoiceHtml(
   paid = false,
   /** REQ-679: the quote's change orders — the approved ones join the agreement */
   changeOrders: readonly { status?: string; deltaAmountCents: number }[] = [],
-  /** REQ-630 — the pre-rendered "Ways to pay" block (payWaysEmailHtml) */
+  /** REQ-630 — the pre-rendered "Ways to pay" block (payWaysEmailHtml);
+   *  REQ-1259 — on a paid email, the "Payment details" block instead */
   payWays = "",
 ): string {
   const es = senderBiz?.commsLanguage === "es";
