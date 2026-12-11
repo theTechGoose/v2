@@ -777,6 +777,39 @@
 .hr-sys__foot .chip {
   margin-right: auto;
 }
+/* REQ-1256 — a custom system's card in edit */
+.hr-sys__edit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.hr-sys__select {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 12.5px;
+}
+.hr-sys__label {
+  font-size: 11px;
+  color: var(--fg-subtle);
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  font-weight: 800;
+  margin-top: 4px;
+}
+.hr-sys__err {
+  margin: 0;
+  color: #a83b3b;
+  font-size: 13px;
+  font-weight: 600;
+}
+.hr-sys__foot--end {
+  justify-content: flex-end;
+  margin-top: 4px;
+}
 .hr-sys input {
   width: 100%;
   padding: 8px 10px;
@@ -1062,6 +1095,28 @@
   color: #a83b3b;
   font-size: 13.5px;
   font-weight: 600;
+}
+
+/* REQ-1253 — Edit under the hire's name on the roster row */
+.hr-row-edit {
+  display: flex;
+  margin-top: 6px;
+  white-space: nowrap;
+  width: max-content;
+}
+/* REQ-1256 — a document card's Edit, at the card's foot */
+.hr-doc-card__edit {
+  align-self: flex-start;
+  margin-top: auto;
+}
+.hr-edit .row > .field {
+  min-width: 0;
+  flex-basis: 200px;
+}
+.hr-edit .field input,
+.hr-edit .field select {
+  width: 100%;
+  box-sizing: border-box;
 }
 
 @media (max-width: 900px) {

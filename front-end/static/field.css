@@ -524,6 +524,37 @@
 .sub__foot--wrap > .btn--danger {
   margin-left: auto;
 }
+/* REQ-1252 — a team member's row on /admins: Edit beside Remove, and the edit form in the row */
+.adm-row__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+.adm-edit {
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(26,83,92,.08);
+  min-width: 0;
+}
+.adm-edit__title {
+  font-size: 13px;
+}
+.adm-edit .field input {
+  width: 100%;
+  box-sizing: border-box;
+}
+.adm-edit .alert {
+  margin: 0;
+}
+.adm-edit__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
 
 /* assignments: map + regions */
 .alay {

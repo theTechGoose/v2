@@ -223,6 +223,9 @@ export const hrClient = {
   hire: (id: string, opts?: ApiOptions) =>
     api.get<Hire>(`/hr/hires/${encodeURIComponent(id)}`, opts),
   createHire: (body: NewHire) => api.post<Hire>("/hr/hires", body),
+  /** REQ-1253 — edit the hire's six fields in place */
+  updateHire: (id: string, body: Partial<NewHire>) =>
+    api.put<Hire>(`/hr/hires/${encodeURIComponent(id)}`, body),
   sendLink: (id: string) =>
     api.post<Hire>(`/hr/hires/${encodeURIComponent(id)}/send`, {}),
   provision: (id: string, systemId?: string) =>
@@ -279,7 +282,14 @@ export const hrClient = {
   ) => api.post<HrSystem>("/hr/systems", body),
   saveSystem: (
     id: string,
-    body: { status?: "connected" | "available"; webhookUrl?: string | null },
+    body: {
+      status?: "connected" | "available";
+      webhookUrl?: string | null;
+      /** REQ-1256 — a custom system's words */
+      name?: string;
+      desc?: string;
+      kind?: SystemKind;
+    },
   ) => api.put<HrSystem>(`/hr/systems/${encodeURIComponent(id)}`, body),
   removeSystem: (id: string) =>
     api.delete<{ ok: true }>(`/hr/systems/${encodeURIComponent(id)}`),

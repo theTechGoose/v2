@@ -80,6 +80,26 @@ export class AccountAdminStore {
     return rec;
   }
 
+  /**
+   * REQ-1252 — the owner edits a record in place (id, owner and invite date stay). A new phone
+   * moves the phone index in the same commit, so the old number stops resolving to this account
+   * and the new one starts; refused (false) when the new number is already on the account.
+   */
+  async update(rec: AccountAdmin, next: { phoneNumber: string; name?: string }): Promise<AccountAdmin | null> {
+    const kv = await getKv();
+    const out: AccountAdmin = { id: rec.id, userId: rec.userId, phoneNumber: next.phoneNumber, createdAt: rec.createdAt };
+    if (next.name) out.name = next.name;
+    let op = kv.atomic().set([PREFIX, rec.id], out);
+    if (next.phoneNumber !== rec.phoneNumber) {
+      op = op
+        .check({ key: [BY_PHONE, next.phoneNumber, rec.userId], versionstamp: null })
+        .delete([BY_PHONE, rec.phoneNumber, rec.userId])
+        .set([BY_PHONE, next.phoneNumber, rec.userId], rec.id);
+    }
+    const res = await op.commit();
+    return res.ok ? out : null;
+  }
+
   async delete(rec: AccountAdmin): Promise<void> {
     const kv = await getKv();
     await kv.atomic()

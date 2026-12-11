@@ -42,6 +42,12 @@ export const adminsClient = {
     input: { phoneNumber: string; name?: string },
     opts: ApiOptions = {},
   ) => api.post<InvitedAdmin>("/me/admins", input, opts),
+  /** REQ-1252 — edit a team member in place; a new number is texted the invite (`texted`…) */
+  update: (
+    id: string,
+    input: { phoneNumber: string; name: string },
+    opts: ApiOptions = {},
+  ) => api.put<InvitedAdmin>(`/me/admins/${id}`, input, opts),
   remove: (id: string, opts: ApiOptions = {}) =>
     api.delete<{ ok: true }>(`/me/admins/${id}`, opts),
   accounts: (opts: ApiOptions = {}) =>

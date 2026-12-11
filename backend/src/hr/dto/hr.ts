@@ -158,6 +158,9 @@ export interface Hire {
   lastName: string;
   email: string;
   phone: string;
+  /** REQ-1253 — the number the built accounts (Worker, team member) were made from, kept when the
+   *  phone is edited after provisioning so offboarding still finds them; absent = `phone` */
+  provisionedPhone?: string;
   departmentId: string;
   /** snapshot; follows a rename */
   departmentName: string;

@@ -200,7 +200,8 @@ export class Provisioner {
   }
 
   private async removeWorker(hire: Hire): Promise<{ ok: boolean; detail: string }> {
-    const w = await this.workers.findByPhone(digitsOf(hire.phone));
+    // REQ-1253: the number the account was built from, when the hire's phone was edited since
+    const w = await this.workers.findByPhone(digitsOf(hire.provisionedPhone || hire.phone));
     if (!w || w.userId !== hire.userId) return { ok: true, detail: "no worker account to remove" };
     const zones = (await this.regions.listByUser(hire.userId)).filter((r) => r.workerId === w.id).map((r) => r.name);
     if (zones.length) return { ok: false, detail: `worker still covers zones (${zones.join(", ")}) — reassign them, then retry` };
@@ -223,7 +224,7 @@ export class Provisioner {
   private async removeEditor(hire: Hire): Promise<{ ok: boolean; detail: string }> {
     let phone: string;
     try {
-      phone = normalizePhone(hire.phone);
+      phone = normalizePhone(hire.provisionedPhone || hire.phone); // REQ-1253
     } catch {
       return { ok: true, detail: "no editor to remove" };
     }
