@@ -7,6 +7,7 @@ import { assertEquals } from "#std/assert";
 import {
   CHARGEBACK_FEE_LABEL,
   withChargebackFee,
+  withChargebackFeeChanged,
   withoutChargebackFee,
 } from "./mod.ts";
 
@@ -71,4 +72,54 @@ Deno.test("REQ-926 withoutChargebackFee: takes that payment's fee line off and l
   assertEquals([removed.subtotalCents, removed.amount], [10000, 10000]);
   assertEquals(withoutChargebackFee(added, "pay-other"), null);
   assertEquals(withoutChargebackFee({ amount: 5 }, "pay-1"), null);
+});
+
+Deno.test("REQ-1268 withChargebackFeeChanged: fee A → B is exactly the invoice charged back with B (the line kept in place, beside another payment's fee)", () => {
+  for (
+    const inv of [
+      { lineItems: LINES, subtotalCents: 10000, taxCents: 825, amount: 10825 },
+      { amount: 40000, jobName: "Fence stain" },
+    ]
+  ) {
+    // another payment's fee after this one: the line keeps its place
+    const withA = withChargebackFee(inv, "pay-1", 3500);
+    const both = {
+      ...inv,
+      ...withA,
+      ...withChargebackFee({ ...inv, ...withA }, "pay-2", 700),
+    };
+    const withB = withChargebackFee(inv, "pay-1", 5000);
+    const bothB = {
+      ...inv,
+      ...withB,
+      ...withChargebackFee({ ...inv, ...withB }, "pay-2", 700),
+    };
+    const changed = withChargebackFeeChanged(both, "pay-1", 5000)!;
+    assertEquals(
+      [changed.lineItems, changed.amount, changed.subtotalCents],
+      [bothB.lineItems, bothB.amount, bothB.subtotalCents],
+    );
+    // alone: A → B equals B
+    const alone = withChargebackFeeChanged(
+      { ...inv, ...withA },
+      "pay-1",
+      5000,
+    )!;
+    assertEquals(alone, withB);
+  }
+});
+
+Deno.test("REQ-1268 withChargebackFeeChanged: to 0 takes the line off; from none (0) to B adds it as a chargeback would; 0 → 0 and an unchanged fee are null", () => {
+  const inv = { lineItems: LINES, subtotalCents: 10000, amount: 10000 };
+  const withA = { ...inv, ...withChargebackFee(inv, "pay-1", 3500) };
+  assertEquals(
+    withChargebackFeeChanged(withA, "pay-1", 0),
+    withoutChargebackFee(withA, "pay-1"),
+  );
+  assertEquals(
+    withChargebackFeeChanged(inv, "pay-1", 2500),
+    withChargebackFee(inv, "pay-1", 2500),
+  );
+  assertEquals(withChargebackFeeChanged(inv, "pay-1", 0), null);
+  assertEquals(withChargebackFeeChanged(withA, "pay-1", 3500), null);
 });

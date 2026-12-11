@@ -36,6 +36,21 @@ import {
   splitPatch,
 } from "#documents/versions.ts";
 
+/** REQ-1265: a customer id that belongs to another account (the invoice
+ *  routes' REQ-1262 rule). An id matching no customer is not foreign — older
+ *  records carry such ids. A module function: a Danet controller takes no
+ *  undecorated method. */
+async function foreignCustomer(
+  customerId: string | undefined,
+  userId: string,
+): Promise<boolean> {
+  if (!customerId?.trim()) return false;
+  const found = await new CustomerStore()
+    .get(customerId, { includeDeleted: true })
+    .catch(() => null);
+  return !!found && found.userId !== userId;
+}
+
 @Controller("quotes")
 export class QuoteController {
   constructor(
@@ -52,6 +67,10 @@ export class QuoteController {
     const user = await requireUser(ctx, this.sessions, this.users);
     const requestId = requestIdOf(ctx, body); // REQ-200
     const dto = parseCreateQuote(body);
+    // REQ-1265: a quote is for one of the account's own customers
+    if (await foreignCustomer(dto.customerId, user.id)) {
+      return ctx.json({ error: "unknown_customer" }, 422);
+    }
     // REQ-766 (cycle 5v2, m17): Monster Free's "Up to five quotes and
     // contracts a month" — the sixth this month is refused, nothing stored.
     // (The onboarding sample, REQ-241, neither counts nor is capped.)
@@ -177,6 +196,13 @@ export class QuoteController {
     const user = await requireUser(ctx, this.sessions, this.users);
     const patch = parseUpdateQuote(body);
     const existing = await this.store.getOwned(id, user.id);
+    // REQ-1265: a quote moves only to one of the account's own customers
+    if (
+      patch.customerId && patch.customerId !== existing.customerId &&
+      await foreignCustomer(patch.customerId, user.id)
+    ) {
+      return ctx.json({ error: "unknown_customer" }, 422);
+    }
     // REQ-572 (demo-loop cycle 4, p4-p7c): "Mark as sent" after Copy link is
     // {status:"sent", sentVia:"link"} — the owner says they shared it. The
     // mark only rides a send (or an already-sent quote), never a draft.

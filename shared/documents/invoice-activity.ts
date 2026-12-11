@@ -74,6 +74,17 @@ export interface ActivityEvent {
   lastAt?: string;
   method?: string;
   amountCents?: number;
+  /**
+   * REQ-1263 — on a "payment": the payment's own record, so its row can open
+   * the payment's edit form — its id, the day/time as stored on it (`at` may
+   * be the moment it was recorded instead), its reference, the processor that
+   * took it, and when it was charged back (such a payment is not edited).
+   */
+  paymentId?: string;
+  receivedAt?: string;
+  reference?: string;
+  processor?: string;
+  reversedAt?: string;
 }
 
 /** the outbox facts the list reads */
@@ -147,7 +158,16 @@ export function buildInvoiceActivity(input: {
   };
   outbox: ActivityOutboxEntry[];
   opens: InvoiceOpens | null;
-  payments: { receivedAt?: string; createdAt?: string; amount: number; method?: string }[];
+  payments: {
+    id?: string;
+    receivedAt?: string;
+    createdAt?: string;
+    amount: number;
+    method?: string;
+    reference?: string;
+    processor?: string;
+    reversedAt?: string;
+  }[];
 }): ActivityEvent[] {
   const { invoice, outbox, opens, payments } = input;
   const events: ActivityEvent[] = [];
@@ -181,6 +201,12 @@ export function buildInvoiceActivity(input: {
       at: paymentMoment(p),
       amountCents: p.amount,
       ...(p.method ? { method: p.method } : {}),
+      // REQ-1263: the payment itself, for its row's Edit
+      ...(p.id ? { paymentId: p.id } : {}),
+      ...(p.id && p.receivedAt ? { receivedAt: p.receivedAt } : {}),
+      ...(p.id && p.reference ? { reference: p.reference } : {}),
+      ...(p.id && p.processor ? { processor: p.processor } : {}),
+      ...(p.id && p.reversedAt ? { reversedAt: p.reversedAt } : {}),
     });
   }
   events.sort((a, b) => sortKey(a.at).localeCompare(sortKey(b.at)));

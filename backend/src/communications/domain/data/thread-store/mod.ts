@@ -84,6 +84,18 @@ export class ThreadStore {
     return updated;
   }
 
+  /** REQ-1269: the name given to the thread ("" clears it — the field is gone, never ""). Not
+   *  activity: `lastMessageAt` (the list's order) is untouched. */
+  async rename(id: string, name: string): Promise<Thread> {
+    const kv = await getKv();
+    const t = await this.get(id);
+    const updated: Thread = { ...t, updatedAt: new Date().toISOString() };
+    if (name) updated.name = name;
+    else delete updated.name;
+    await kv.set([PREFIX, id], updated);
+    return updated;
+  }
+
   /** every thread on the line, newest activity first */
   async list(line: string): Promise<Thread[]> {
     const kv = await getKv();

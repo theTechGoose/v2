@@ -9,6 +9,7 @@
  */
 import type { Lang } from "../lib/i18n.ts";
 import { tFor } from "../lib/i18n.ts";
+import { fmtMoneyExact } from "../lib/format.ts";
 import SearchSelect from "../islands/SearchSelect.tsx";
 import {
   type InvoiceEditMore,
@@ -16,10 +17,7 @@ import {
   setEditIssued,
   setEditTerms,
 } from "../lib/invoice-edit-fields.ts";
-import {
-  centsToDollars,
-  NET_DAYS_OPTIONS,
-} from "../../shared/documents/invoice-form.ts";
+import { NET_DAYS_OPTIONS } from "../../shared/documents/invoice-form.ts";
 import { formatPhoneInput } from "../../shared/quote-flow/format-helpers.ts";
 
 export interface EditCustomer {
@@ -48,7 +46,8 @@ const pair =
   "display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:8px";
 const title =
   "margin:4px 0 0;font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--fg-muted,#6b7560)";
-const money = (cents: number) => `$${centsToDollars(cents)}`;
+// amounts read like every other amount on the page: $3,590.00
+const money = fmtMoneyExact;
 const val = (e: Event) =>
   (e.target as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement)
     .value;

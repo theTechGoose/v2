@@ -3,6 +3,9 @@
  * (open → in progress → done; cancel / reopen), the links to its customer,
  * quote and invoice by number, an inline edit (PUT → a new version), the
  * version history, and delete behind the house modal.
+ *
+ * REQ-1266: the inline edit is the every-field form the list's row opens
+ * (components/WorkOrderEditForm.tsx) — customer, quote, invoice and status too.
  */
 import Backdrop from "../components/Backdrop.tsx";
 import { useEffect, useState } from "preact/hooks";
@@ -13,6 +16,11 @@ import {
   type WorkOrderVersion,
 } from "../clients/work-orders.ts";
 import FieldHead from "../components/FieldHead.tsx";
+import WorkOrderEditForm, {
+  type WorkOrderEditLists,
+} from "../components/WorkOrderEditForm.tsx"; // REQ-1266
+import { dashboardClient } from "../clients/dashboard.ts";
+import { quotesClient } from "../clients/quotes.ts";
 import { ApiError } from "../lib/api.ts";
 import { langSignal, t } from "../lib/i18n.ts";
 import {
@@ -46,26 +54,6 @@ function errMsg(err: unknown): string {
   return t("workOrders.error");
 }
 
-interface EditForm {
-  description: string;
-  serviceAddress: string;
-  scheduledFor: string;
-  completedOn: string;
-  assignee: string;
-  notes: string;
-}
-
-function formOf(wo: WorkOrder): EditForm {
-  return {
-    description: wo.description ?? "",
-    serviceAddress: wo.serviceAddress ?? "",
-    scheduledFor: wo.scheduledFor ?? "",
-    completedOn: wo.completedOn ?? "",
-    assignee: wo.assignee ?? "",
-    notes: wo.notes ?? "",
-  };
-}
-
 export default function WorkOrderPage({ id }: { id: string }) {
   const lang = langSignal.value;
   const [wo, setWo] = useState<WorkOrder | null | undefined>(undefined);
@@ -73,7 +61,12 @@ export default function WorkOrderPage({ id }: { id: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState<EditForm | null>(null);
+  // REQ-1266: the pickers' lists, read when the edit form opens
+  const [lists, setLists] = useState<WorkOrderEditLists>({
+    customers: [],
+    quotes: [],
+    invoices: [],
+  });
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   async function load() {
@@ -116,32 +109,18 @@ export default function WorkOrderPage({ id }: { id: string }) {
     }
   }
 
-  async function save(e: Event) {
-    e.preventDefault();
-    if (busy || !form) return;
-    if (!form.description.trim()) {
-      setError(t("workOrders.modal.errDescription"));
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      const next = await workOrdersClient.update(id, {
-        description: form.description.trim(),
-        serviceAddress: form.serviceAddress.trim(),
-        scheduledFor: form.scheduledFor,
-        completedOn: form.completedOn,
-        assignee: form.assignee.trim(),
-        notes: form.notes.trim(),
-      });
-      setWo(next);
-      setEditing(false);
-      setVersions(await workOrdersClient.versions(id).catch(() => versions));
-    } catch (err) {
-      setError(errMsg(err));
-    } finally {
-      setBusy(false);
-    }
+  async function openEdit() {
+    setEditing(true);
+    const [customers, quotes, invoices] = await Promise.all([
+      dashboardClient.customers().catch(() => []),
+      quotesClient.list().catch(() => []),
+      dashboardClient.invoices().catch(() => []),
+    ]);
+    setLists({
+      customers: Array.isArray(customers) ? customers : [],
+      quotes: Array.isArray(quotes) ? quotes : [],
+      invoices: Array.isArray(invoices) ? invoices : [],
+    });
   }
 
   async function remove() {
@@ -353,10 +332,7 @@ export default function WorkOrderPage({ id }: { id: string }) {
                   class="btn btn--ghost btn--sm"
                   data-cy="wo-edit"
                   disabled={busy}
-                  onClick={() => {
-                    setForm(formOf(wo));
-                    setEditing(true);
-                  }}
+                  onClick={() => void openEdit()}
                 >
                   {t("workOrders.detail.edit")}
                 </button>
@@ -372,118 +348,21 @@ export default function WorkOrderPage({ id }: { id: string }) {
               </div>
             </>
           )
-          : form
-          ? (
-            <form
-              onSubmit={save}
-              data-cy="wo-edit-form"
-              style="margin-top:16px;display:flex;flex-direction:column;gap:12px"
-            >
-              <label class="field">
-                {t("workOrders.modal.description")}
-                <input
-                  type="text"
-                  data-cy="wo-edit-description"
-                  value={form.description}
-                  disabled={busy}
-                  onInput={(e) =>
-                    setForm({
-                      ...form,
-                      description: (e.target as HTMLInputElement).value,
-                    })}
-                />
-              </label>
-              <label class="field">
-                {t("workOrders.modal.serviceAddress")}
-                <input
-                  type="text"
-                  value={form.serviceAddress}
-                  disabled={busy}
-                  onInput={(e) =>
-                    setForm({
-                      ...form,
-                      serviceAddress: (e.target as HTMLInputElement).value,
-                    })}
-                />
-              </label>
-              <div class="row">
-                <label class="field">
-                  {t("workOrders.modal.scheduledFor")}
-                  <input
-                    type="date"
-                    value={form.scheduledFor}
-                    disabled={busy}
-                    onInput={(e) =>
-                      setForm({
-                        ...form,
-                        scheduledFor: (e.target as HTMLInputElement).value,
-                      })}
-                  />
-                </label>
-                <label class="field">
-                  {t("workOrders.detail.completedOn")}
-                  <input
-                    type="date"
-                    value={form.completedOn}
-                    disabled={busy}
-                    onInput={(e) =>
-                      setForm({
-                        ...form,
-                        completedOn: (e.target as HTMLInputElement).value,
-                      })}
-                  />
-                </label>
-                <label class="field">
-                  {t("workOrders.modal.assignee")}
-                  <input
-                    type="text"
-                    data-cy="wo-edit-assignee"
-                    value={form.assignee}
-                    disabled={busy}
-                    onInput={(e) =>
-                      setForm({
-                        ...form,
-                        assignee: (e.target as HTMLInputElement).value,
-                      })}
-                  />
-                </label>
-              </div>
-              <label class="field">
-                {t("workOrders.modal.notes")}
-                <textarea
-                  rows={3}
-                  value={form.notes}
-                  disabled={busy}
-                  onInput={(e) =>
-                    setForm({
-                      ...form,
-                      notes: (e.target as HTMLTextAreaElement).value,
-                    })}
-                />
-              </label>
-              <div style="display:flex;gap:8px;justify-content:flex-end">
-                <button
-                  type="button"
-                  class="btn--cancel"
-                  disabled={busy}
-                  onClick={() => setEditing(false)}
-                >
-                  {t("common.cancel")}
-                </button>
-                <button
-                  type="submit"
-                  class="btn--submit"
-                  data-cy="wo-edit-save"
-                  disabled={busy}
-                >
-                  {busy
-                    ? t("workOrders.detail.saving")
-                    : t("workOrders.detail.save")}
-                </button>
-              </div>
-            </form>
-          )
-          : null}
+          : (
+            <WorkOrderEditForm
+              inline
+              wo={wo}
+              lists={lists}
+              onCancel={() => setEditing(false)}
+              onSaved={async (next) => {
+                setWo(next);
+                setEditing(false);
+                setVersions(
+                  await workOrdersClient.versions(id).catch(() => versions),
+                );
+              }}
+            />
+          )}
       </div>
 
       {versions.length > 0 && (

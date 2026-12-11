@@ -26,13 +26,17 @@ import CustomerLanguageSelect, {
 } from "./CustomerLanguageSelect.tsx"; // REQ-715
 import { type Lang, tFor } from "../lib/i18n.ts";
 import {
+  CUSTOMER_SEGMENTS, // REQ-1267
   customerCreatePayload,
+  customerEditPayload, // REQ-1267
+  type CustomerExtras,
+  customerExtrasFrom,
   customerFormErrorKey,
   type CustomerFormErrors,
   customerFormFrom,
   type CustomerFormValues,
   type CustomerLike,
-  customerUpdatePayload,
+  emptyCustomerExtras,
   emptyCustomerForm,
   formatPhoneLenient,
   validateCustomerForm,
@@ -62,6 +66,10 @@ export function errorText(
   if (!e) return null;
   return tFor(lang, customerFormErrorKey(f, e)); // REQ-1220: one key rule
 }
+
+/** REQ-1267: a checkbox row (business, VIP) */
+const CHECK =
+  "display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;color:var(--fg);cursor:pointer;min-width:0";
 
 /** REQ-1220: the "Add a second phone / email" control — a quiet text button */
 const ADD2 =
@@ -335,6 +343,14 @@ export function CustomerFields(
   );
 }
 
+/** REQ-1267: a type's words (the board's own, kept) */
+const SEGMENT_KEY: Record<(typeof CUSTOMER_SEGMENTS)[number], string> = {
+  property_mgmt: "clientsDisplay.segment.propertyMgmt",
+  homeowner: "clientsDisplay.segment.homeowner",
+  small_biz: "clientsDisplay.segment.smallBiz",
+  hoa: "clientsDisplay.segment.hoa",
+};
+
 interface DialogProps {
   mode: "create" | "edit";
   lang: Lang;
@@ -359,6 +375,10 @@ export default function CustomerFormDialog(
       )
       : ""
   );
+  // REQ-1267: the rest of what a customer can be created with — business, VIP, type
+  const [extras, setExtras] = useState<CustomerExtras>(() =>
+    mode === "edit" ? customerExtrasFrom(customer) : emptyCustomerExtras()
+  );
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -366,8 +386,8 @@ export default function CustomerFormDialog(
   const invalid = Object.keys(errors).length > 0;
   // REQ-300 (demo cycle 1, M20): a backdrop click never drops typed text —
   // it closes the dialog only while the draft is clean (Cancel still closes)
-  const [start] = useState(() => JSON.stringify([values, language]));
-  const dirty = JSON.stringify([values, language]) !== start;
+  const [start] = useState(() => JSON.stringify([values, language, extras]));
+  const dirty = JSON.stringify([values, language, extras]) !== start;
 
   async function submit(e: Event) {
     e.preventDefault();
@@ -377,11 +397,14 @@ export default function CustomerFormDialog(
     setErr(null);
     try {
       const saved = mode === "edit" && customer
-        ? await clientsClient.update(customer.id, {
-          ...customerUpdatePayload(values),
-          ...(language ? { language } : {}),
-        })
-        : await clientsClient.create(customerCreatePayload(values, language));
+        // REQ-1267: every field, the language too ("Not set" clears it)
+        ? await clientsClient.update(
+          customer.id,
+          customerEditPayload(values, language, extras),
+        )
+        : await clientsClient.create(
+          customerCreatePayload(values, language, extras),
+        );
       await onSaved(saved);
     } catch (x) {
       setErr(
@@ -443,6 +466,61 @@ export default function CustomerFormDialog(
             style={INPUT}
           />
         </label>
+        {/* REQ-1267: the type, business and VIP — set at creation, editable after */}
+        <label style={LABEL}>
+          {tFor(lang, "customerForm.segment")}
+          <select
+            data-cy="cf-segment"
+            style={INPUT}
+            value={extras.segment}
+            disabled={busy}
+            onChange={(e) =>
+              setExtras((x) => ({
+                ...x,
+                segment: (e.target as HTMLSelectElement)
+                  .value as CustomerExtras["segment"],
+              }))}
+          >
+            <option value="" selected={extras.segment === ""}>
+              {tFor(lang, "customerForm.segmentUnset")}
+            </option>
+            {CUSTOMER_SEGMENTS.map((seg) => (
+              <option key={seg} value={seg} selected={extras.segment === seg}>
+                {tFor(lang, SEGMENT_KEY[seg])}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div style="display:flex;flex-wrap:wrap;gap:10px 20px">
+          <label style={CHECK}>
+            <input
+              type="checkbox"
+              data-cy="cf-business-flag"
+              checked={extras.isBusiness}
+              disabled={busy}
+              onChange={(e) =>
+                setExtras((x) => ({
+                  ...x,
+                  isBusiness: (e.target as HTMLInputElement).checked,
+                }))}
+            />
+            {tFor(lang, "customerForm.isBusiness")}
+          </label>
+          <label style={CHECK}>
+            <input
+              type="checkbox"
+              data-cy="cf-vip"
+              checked={extras.vip}
+              disabled={busy}
+              onChange={(e) =>
+                setExtras((x) => ({
+                  ...x,
+                  vip: (e.target as HTMLInputElement).checked,
+                }))}
+            />
+            {tFor(lang, "customerForm.vip")}
+          </label>
+        </div>
         {err && (
           <p
             role="alert"

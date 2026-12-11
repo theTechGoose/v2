@@ -296,6 +296,42 @@ export class PaymentController {
     return ctx.json(r.payment);
   }
 
+  /**
+   * REQ-1268: PUT /payments/:id/chargeback { feeCents?, reason? } — correct a
+   * chargeback's fee and reason. The payment stays charged back; the
+   * invoice's fee line follows (as if charged back with the new fee); nobody
+   * is messaged. A blank reason clears it; an omitted field is kept.
+   * 400 `invalid_fee`; 409 `not_reversed`; not the owner's → 404.
+   */
+  @Put(":id/chargeback")
+  async editChargeback(
+    @Context() ctx: ExecutionContext,
+    @Param("id") id: string,
+  ) {
+    const user = await requireUser(ctx, this.sessions, this.users);
+    const body = await optionalJsonBody(ctx);
+    const b = (body && typeof body === "object" ? body : {}) as {
+      feeCents?: unknown;
+      reason?: unknown;
+    };
+    const feeCents = b.feeCents === undefined
+      ? undefined
+      : parseFeeCents(b.feeCents);
+    if (feeCents === null || (b.feeCents !== undefined && b.feeCents === "")) {
+      return ctx.json({ ok: false, reason: "invalid_fee" }, 400);
+    }
+    const reason = typeof b.reason === "string"
+      ? b.reason.trim().slice(0, 300)
+      : undefined;
+    const r = await ownedOr404(
+      ctx,
+      () => this.chargeback.edit(id, user.id, { feeCents, reason }),
+    );
+    if (r instanceof Response) return r;
+    if (!r.ok) return ctx.json({ ok: false, reason: r.reason }, 409);
+    return ctx.json(r.payment);
+  }
+
   /** REQ-926: undo — the stamp and the fee line come off, the balance is
    *  recomputed. 409 `not_reversed`. */
   @Post(":id/chargeback/undo")

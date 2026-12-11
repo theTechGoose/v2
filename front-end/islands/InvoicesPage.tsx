@@ -78,6 +78,7 @@ import {
   hasNudgeButton,
   hasSecondaryPaymentReceived,
   invoiceEditTarget,
+  invoiceIsDraft,
   invoiceWhoLine,
   partialSendParts,
   paymentReceivedTarget,
@@ -123,6 +124,23 @@ import {
   EditMoney,
   EditWho,
 } from "../components/InvoiceEditMore.tsx"; // REQ-1262
+import PaymentEditDialog, {
+  type PaymentEditInvoice,
+} from "../components/PaymentEditDialog.tsx"; // REQ-1263
+import {
+  paymentEditTargets,
+  paymentOfActivity,
+} from "../lib/activity-payment-edit.ts"; // REQ-1263
+import { recordOptionLabel } from "../lib/payment-record-option.ts"; // REQ-1263
+import {
+  coEditBody,
+  coEditChanged,
+  type CoEditForm,
+  coEditProblem,
+  coEditStart,
+} from "../lib/change-order-edit.ts"; // REQ-1264
+import type { ActivityEvent } from "../../shared/documents/invoice-activity.ts"; // REQ-1263
+import { createPortal } from "preact/compat"; // REQ-1263 (REQ-1231's rule)
 import {
   type EditableInvoiceFields,
   editMoneyChanged,
@@ -396,21 +414,9 @@ interface EnrichedInvoice extends Invoice {
   textPhone: string | null;
 }
 
-/** Detect a draft invoice broadly. The backend's status field is an open
- *  string; "draft" is the canonical value, but we also catch "drafting" /
- *  "drafted" variants and any pending invoice that has no issuedDate set
- *  (i.e. created but not yet sent). */
-function isDraft(inv: Invoice): boolean {
-  const status = (inv.status ?? "").toLowerCase();
-  if (status === "draft" || status === "drafting" || status === "drafted") {
-    return true;
-  }
-  // No status string AND no issuedDate AND not paid → still being prepped.
-  if (!status && !inv.issuedDate && !inv.paidAt) return true;
-  // Pending status but never issued → also a draft.
-  if (status === "pending" && !inv.issuedDate) return true;
-  return false;
-}
+// REQ-1272: which invoices are drafts is one rule, in lib/invoice-card.ts —
+// a part-paid ("pending") invoice is never one.
+const isDraft = (inv: Invoice): boolean => invoiceIsDraft(inv);
 
 function enrich(
   inv: Invoice,
@@ -1116,6 +1122,12 @@ export default function InvoicesPage(_props: { lang?: Lang }) {
           inv={openInv}
           lang={lang}
           customers={Array.isArray(s.customers) ? s.customers : []}
+          payTargets={paymentEditTargets(
+            openInv.id,
+            enriched,
+            (i) =>
+              recordOptionLabel(lang, { ...i, number: i.invoiceRef }, i.client),
+          )}
           onClose={() => {
             setOpenId(null);
             const url = new URL(globalThis.location.href);
@@ -2157,11 +2169,22 @@ function VoidPanel(
 }
 
 function InvoiceDetail(
-  { inv, lang, customers, onClose, onChanged, onPaymentRecorded, onFlash }: {
+  {
+    inv,
+    lang,
+    customers,
+    payTargets,
+    onClose,
+    onChanged,
+    onPaymentRecorded,
+    onFlash,
+  }: {
     inv: EnrichedInvoice;
     lang: Lang;
     /** REQ-1262: the account's customers — Edit can move the invoice to one */
     customers: Customer[];
+    /** REQ-1263: the invoices one of this invoice's payments may be moved to */
+    payTargets: PaymentEditInvoice[];
     onClose: () => void;
     onChanged: () => void | Promise<void>;
     /** REQ-322: the recorded amount (INTEGER CENTS) for the page's flash. */
@@ -2202,6 +2225,65 @@ function InvoiceDetail(
   }, []);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // REQ-1263: a payment listed in this invoice's activity, open in its edit
+  // form; the nonce re-reads the activity after a save that moved no total
+  const [editPay, setEditPay] = useState<ActivityEvent | null>(null);
+  const [payEditNonce, setPayEditNonce] = useState(0);
+  const editPayment = editPay ? paymentOfActivity(editPay, inv.id) : null;
+  // REQ-1264: a change order of this invoice, open in its edit form here
+  const [coEdit, setCoEdit] = useState<
+    { id: string; form: CoEditForm; err: string | null } | null
+  >(null);
+  const [coSavedId, setCoSavedId] = useState<string | null>(null);
+  async function saveCoEdit(co: ChangeOrderRow) {
+    if (!coEdit || busy) return;
+    const problem = coEditProblem(coEdit.form);
+    if (problem) {
+      setCoEdit({ ...coEdit, err: tFor(lang, problem) });
+      return;
+    }
+    // nothing changed: close, and do not send it back to the customer
+    if (!coEditChanged(co, coEdit.form)) {
+      setCoEdit(null);
+      return;
+    }
+    setBusy(true);
+    try {
+      const r = await fetch(`/api/invoices/${inv.id}/change-orders/${co.id}`, {
+        method: "PUT",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(coEditBody(coEdit.form)),
+      });
+      if (!r.ok) {
+        setCoEdit({
+          ...coEdit,
+          err: tFor(
+            lang,
+            r.status === 409
+              ? "invoicesPage.adjust.coApprovedLocked"
+              : "invoicesPage.adjust.errCoEdit",
+          ),
+        });
+        if (r.status === 409) {
+          const rows = await fetchChangeOrders(inv.id);
+          if (rows) setChangeOrders(rows);
+        }
+        return;
+      }
+      const rows = await fetchChangeOrders(inv.id);
+      if (rows) setChangeOrders(rows);
+      setCoEdit(null);
+      setCoSavedId(co.id);
+    } catch {
+      setCoEdit({
+        ...coEdit,
+        err: tFor(lang, "invoicesPage.adjust.errCoEdit"),
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
   // REQ-167: delete asks inline first — never a browser dialog
   const [confirmDelete, setConfirmDelete] = useState(false);
   // REQ-623 (demo cycle 4, M26): the business's reminder setting, so the
@@ -2938,16 +3020,11 @@ function InvoiceDetail(
             {tFor(lang, "invoicesPage.detail.paymentReceivedBtn")}
           </button>
         )}
-        {/* REQ-626: what the customer sees stays one click away */}
-        <a
-          data-cy="invoice-detail-view-as-customer"
-          href={invoiceLinkPath(inv.id, inv.lang)} // REQ-586
-          target="_blank"
-          rel="noopener"
-          style={`${secondaryBtn};text-decoration:none;display:inline-flex;align-items:center`}
-        >
-          {tFor(lang, "invoicesPage.back.viewAsCustomer")}
-        </a>
+        {
+          /* REQ-1273: "View as customer" stands once in this panel — in the
+            row above (the shared stage actions, REQ-702); the second copy
+            that stood here is gone */
+        }
       </div>
 
       {voidOpen && (
@@ -3411,22 +3488,154 @@ function InvoiceDetail(
             {changeOrders.map((co) => (
               <div
                 key={co.id}
-                style="display:flex;align-items:center;gap:8px;font-size:13px"
+                data-cy="invoice-detail-co-row"
+                data-id={co.id}
+                data-status={co.status}
+                style="display:flex;flex-direction:column;gap:6px"
               >
-                <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
-                  {co.description}
-                </span>
-                <span style="font-weight:700;white-space:nowrap">
-                  {co.deltaAmountCents >= 0 ? "+" : "−"}
-                  {fmtMoneyExact(Math.abs(co.deltaAmountCents))}
-                </span>
-                <span
-                  style={`font-size:10.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;padding:2px 7px;border-radius:999px;border:1px solid currentColor;color:${
-                    CO_CHIP_COLOR[co.status]
-                  }`}
-                >
-                  {tFor(lang, `invoicesPage.adjust.coStatus.${co.status}`)}
-                </span>
+                <div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;font-size:13px">
+                  <span
+                    data-cy="invoice-detail-co-text"
+                    style="flex:1 1 140px;min-width:0;overflow-wrap:anywhere"
+                  >
+                    {co.description}
+                  </span>
+                  <span
+                    data-cy="invoice-detail-co-delta"
+                    style="font-weight:700;white-space:nowrap"
+                  >
+                    {co.deltaAmountCents >= 0 ? "+" : "−"}
+                    {fmtMoneyExact(Math.abs(co.deltaAmountCents))}
+                  </span>
+                  <span
+                    style={`font-size:10.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;padding:2px 7px;border-radius:999px;border:1px solid currentColor;white-space:nowrap;color:${
+                      CO_CHIP_COLOR[co.status]
+                    }`}
+                  >
+                    {tFor(lang, `invoicesPage.adjust.coStatus.${co.status}`)}
+                  </span>
+                  {
+                    /* REQ-1264: a change order is edited where it is listed —
+                      until the customer approved it (a signed record) */
+                  }
+                  {isChangeOrderMutable(co) && coEdit?.id !== co.id && (
+                    <button
+                      type="button"
+                      data-cy="invoice-detail-co-edit"
+                      disabled={busy}
+                      onClick={() => {
+                        setCoSavedId(null);
+                        setCoEdit({
+                          id: co.id,
+                          form: coEditStart(co),
+                          err: null,
+                        });
+                      }}
+                      style="appearance:none;min-height:28px;padding:3px 12px;border:1px solid var(--border,#c9cfc4);border-radius:999px;background:#fff;font:inherit;font-size:12px;font-weight:700;color:var(--fg,#144852);cursor:pointer;white-space:nowrap"
+                    >
+                      {tFor(lang, "invoicesPage.adjust.coEdit")}
+                    </button>
+                  )}
+                </div>
+                {!isChangeOrderMutable(co) && (
+                  <div
+                    data-cy="invoice-detail-co-locked"
+                    style="font-size:12px;color:var(--fg-muted,#6b7560)"
+                  >
+                    {tFor(lang, "invoicesPage.adjust.coApprovedLocked")}
+                  </div>
+                )}
+                {coSavedId === co.id && coEdit?.id !== co.id && (
+                  <div
+                    data-cy="invoice-detail-co-saved"
+                    role="status"
+                    style="font-size:12px;font-weight:600;color:var(--brand-green,#519843)"
+                  >
+                    {tFor(lang, "invoicesPage.adjust.coReapproved")}
+                  </div>
+                )}
+                {coEdit?.id === co.id && (
+                  <div
+                    data-cy="invoice-detail-co-form"
+                    style="display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:10px;background:var(--surface-muted,#f6f7f4);border:1px solid var(--border,#d8dcd5)"
+                  >
+                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:8px">
+                      <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;color:var(--fg-muted,#6b7560);min-width:0">
+                        {tFor(lang, "invoicesPage.adjust.coDescLabel")}
+                        <input
+                          type="text"
+                          data-cy="invoice-detail-co-desc"
+                          value={coEdit.form.description}
+                          disabled={busy}
+                          onInput={(e) =>
+                            setCoEdit({
+                              ...coEdit,
+                              err: null,
+                              form: {
+                                ...coEdit.form,
+                                description:
+                                  (e.target as HTMLInputElement).value,
+                              },
+                            })}
+                          style={fieldStyle}
+                        />
+                      </label>
+                      <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;color:var(--fg-muted,#6b7560);min-width:0">
+                        {tFor(lang, "invoicesPage.adjust.coAmountLabel")}
+                        <input
+                          type="number"
+                          step="0.01"
+                          inputMode="decimal"
+                          data-cy="invoice-detail-co-amount"
+                          value={coEdit.form.dollars}
+                          disabled={busy}
+                          onInput={(e) =>
+                            setCoEdit({
+                              ...coEdit,
+                              err: null,
+                              form: {
+                                ...coEdit.form,
+                                dollars: (e.target as HTMLInputElement).value,
+                              },
+                            })}
+                          style={fieldStyle}
+                        />
+                      </label>
+                    </div>
+                    <div style="font-size:12px;color:var(--fg-muted,#6b7560)">
+                      {tFor(lang, "invoicesPage.adjust.coEditHint")}
+                    </div>
+                    {coEdit.err && (
+                      <div
+                        role="alert"
+                        data-cy="invoice-detail-co-error"
+                        style="font-size:12.5px;font-weight:700;color:#a83b3b"
+                      >
+                        {coEdit.err}
+                      </div>
+                    )}
+                    <div style="display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px">
+                      <button
+                        type="button"
+                        data-cy="invoice-detail-co-cancel"
+                        disabled={busy}
+                        onClick={() => setCoEdit(null)}
+                        style="appearance:none;background:none;border:0;padding:8px 12px;font:inherit;font-size:13px;font-weight:700;color:var(--fg-muted,#6b7560);cursor:pointer"
+                      >
+                        {tFor(lang, "common.cancel")}
+                      </button>
+                      <button
+                        type="button"
+                        data-cy="invoice-detail-co-save"
+                        disabled={busy}
+                        onClick={() => saveCoEdit(co)}
+                        style="appearance:none;border:0;border-radius:10px;padding:8px 16px;background:var(--brand-green,#519843);color:#fff;font:inherit;font-size:13px;font-weight:800;cursor:pointer"
+                      >
+                        {tFor(lang, "invoicesPage.adjust.coSave")}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -3466,8 +3675,30 @@ function InvoiceDetail(
       <InvoiceActivity
         invoiceId={inv.id}
         lang={lang}
-        refreshKey={`${inv.stage}|${inv.status}|${inv.paidCents ?? 0}`}
+        refreshKey={`${inv.stage}|${inv.status}|${
+          inv.paidCents ?? 0
+        }|${payEditNonce}`}
+        onEditPayment={setEditPay}
       />
+      {
+        /* REQ-1263 — the payment's own edit form (REQ-1215), opened from its
+          row here; on the page body, over everything (REQ-1231's rule) */
+      }
+      {editPayment && typeof document !== "undefined" &&
+        createPortal(
+          <PaymentEditDialog
+            lang={lang}
+            payment={editPayment}
+            invoices={payTargets}
+            onClose={() => setEditPay(null)}
+            onDone={async () => {
+              setEditPay(null);
+              setPayEditNonce((n) => n + 1);
+              await onChanged();
+            }}
+          />,
+          document.body,
+        )}
     </section>
   );
 }

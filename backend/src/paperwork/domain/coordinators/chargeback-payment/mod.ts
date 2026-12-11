@@ -14,6 +14,7 @@ import { ComputeInvoiceBalance } from "@paperwork/domain/coordinators/compute-in
 import {
   type FeeInvoice,
   withChargebackFee,
+  withChargebackFeeChanged,
   withoutChargebackFee,
 } from "@paperwork/domain/business/chargeback/mod.ts";
 import type { Payment } from "@paperwork/dto/payment.ts";
@@ -60,6 +61,32 @@ export class ChargebackPayment {
     );
     const payment = await this.payments.setReversal(id, userId, null);
     await this.balances.run(p.invoiceId, userId);
+    return { ok: true, payment };
+  }
+
+  /**
+   * REQ-1268: correct the fee and/or the reason of a chargeback. The payment
+   * stays charged back (its stamp kept); the invoice's fee line follows — the
+   * old fee out, the new fee in — and its balance is recomputed without
+   * messaging anyone. `feeCents` / `reason` undefined keep what is there.
+   */
+  async edit(
+    id: string,
+    userId: string,
+    opts: { feeCents?: number; reason?: string },
+  ): Promise<ChargebackOutcome> {
+    const p = await this.payments.getOwned(id, userId);
+    if (!p.reversedAt) return { ok: false, reason: "not_reversed" };
+    if (opts.feeCents !== undefined) {
+      const feeCents = opts.feeCents;
+      await this.applyFee(
+        p.invoiceId,
+        userId,
+        (inv) => withChargebackFeeChanged(inv, id, feeCents),
+      );
+    }
+    const payment = await this.payments.editReversal(id, userId, opts);
+    await this.balances.run(p.invoiceId, userId, { notify: false });
     return { ok: true, payment };
   }
 

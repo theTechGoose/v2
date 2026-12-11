@@ -38,6 +38,12 @@ export const QUOTE_CONTENT_FIELDS = [
   "effectiveDate",
   "startDate",
   "estimatedCompletionDate",
+  // REQ-1265: the customer reads these too (/q, the PDF) — on a sent quote
+  // they wait with the rest of the revision; a signed quote keeps them.
+  "serviceAddress",
+  "jobNameByLang",
+  "summaryByLang",
+  "descriptionByLang",
 ] as const;
 
 /** The fields of an invoice the customer sees — the bill's content. */

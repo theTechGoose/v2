@@ -15,6 +15,11 @@ export interface Thread {
   lastMessageAt: string;
   lastPreview: string;
   unreadCount: number;
+  /** REQ-1269: the name given to a number that is not a customer's (our record only) */
+  name?: string;
+  /** REQ-1269: the customer whose number this is (the list read names them) */
+  customerId?: string;
+  customerName?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -199,6 +204,12 @@ export const commsClient = {
     ),
   threads: (opts?: ApiOptions) =>
     api.get<Thread[]>("/communications/threads", opts),
+  /** REQ-1269 — name a thread whose number is not a customer's (our record only); "" clears */
+  renameThread: (id: string, name: string) =>
+    api.put<{ thread: Thread }>(
+      `/communications/threads/${encodeURIComponent(id)}`,
+      { name },
+    ),
   thread: (peer: string, opts?: ApiOptions) =>
     api.get<ThreadDetail>(
       `/communications/threads/${encodeURIComponent(peer)}`,

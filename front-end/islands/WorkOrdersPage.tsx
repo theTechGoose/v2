@@ -4,6 +4,10 @@
  * quote / invoice it belongs to, filtered by status) and the "New work
  * order" modal. Data: clients/work-orders.ts; the pickers read the customer,
  * quote and invoice lists the other pages already use.
+ *
+ * REQ-1266: every row carries "Edit" beside its number (the first column,
+ * so it shows on a phone without scrolling the table); it opens the work
+ * order's every-field edit form in the house modal, pre-filled.
  */
 import Backdrop from "../components/Backdrop.tsx";
 import { useEffect, useState } from "preact/hooks";
@@ -19,6 +23,7 @@ import {
 } from "../clients/dashboard.ts";
 import { type QuoteCard, quotesClient } from "../clients/quotes.ts";
 import FieldHead from "../components/FieldHead.tsx";
+import WorkOrderEditForm from "../components/WorkOrderEditForm.tsx"; // REQ-1266
 import { ApiError } from "../lib/api.ts";
 import { langSignal, t } from "../lib/i18n.ts";
 import { fmtMoneyExact } from "../lib/format.ts";
@@ -72,6 +77,8 @@ export default function WorkOrdersPage() {
   });
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [filter, setFilter] = useState<"all" | WorkOrderStatus>("all");
+  // REQ-1266: the work order whose Edit form is open
+  const [editing, setEditing] = useState<WorkOrder | null>(null);
   const [showNew, setShowNew] = useState<boolean>(() => {
     if (typeof globalThis.location === "undefined") return false;
     return new URLSearchParams(globalThis.location.search).get("new") === "1";
@@ -206,13 +213,27 @@ export default function WorkOrdersPage() {
                     return (
                       <tr key={wo.id} data-cy="wo-row" data-id={wo.id}>
                         <td>
-                          <a
-                            href={`/wo/${wo.id}`}
-                            data-cy="wo-row-number"
-                            style="font-weight:800;color:var(--brand-teal);text-decoration:none"
-                          >
-                            {wo.number}
-                          </a>
+                          <div style="display:flex;flex-direction:column;align-items:flex-start;gap:6px">
+                            <a
+                              href={`/wo/${wo.id}`}
+                              data-cy="wo-row-number"
+                              style="font-weight:800;color:var(--brand-teal);text-decoration:none;white-space:nowrap"
+                            >
+                              {wo.number}
+                            </a>
+                            {/* REQ-1266: edit every field, from the row */}
+                            <button
+                              type="button"
+                              class="btn btn--ghost btn--sm"
+                              data-cy="wo-row-edit"
+                              aria-label={t("workOrders.edit.aria", {
+                                number: wo.number,
+                              })}
+                              onClick={() => setEditing(wo)}
+                            >
+                              {t("workOrders.detail.edit")}
+                            </button>
+                          </div>
                         </td>
                         <td>
                           <span
@@ -271,6 +292,20 @@ export default function WorkOrdersPage() {
             </div>
           )}
       </div>
+
+      {editing && (
+        <Backdrop class="modal-bg" onClose={() => setEditing(null)}>
+          <WorkOrderEditForm
+            wo={editing}
+            lists={lists}
+            onCancel={() => setEditing(null)}
+            onSaved={async () => {
+              setEditing(null);
+              await reload().catch(() => {});
+            }}
+          />
+        </Backdrop>
+      )}
 
       {showNew && (
         <NewWorkOrderModal
