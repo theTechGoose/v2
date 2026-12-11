@@ -83,6 +83,7 @@ export default define.page(async function AssistantThread(ctx) {
   // — so the first paint does not say the customer and then flip.
   const ssrHeader = detail
     ? deriveChatHeader({
+      name: detail.conversation?.name, // REQ-1277: the given name first
       customerName: detail.customer?.name,
       // REQ-447 (cycle 3, p8-pair10-d): the list's title fallback too.
       title: detail.conversation?.title,
@@ -178,6 +179,7 @@ export default define.page(async function AssistantThread(ctx) {
                   initialCustomer={detail?.customer}
                   initialQuote={detail?.quote}
                   initialTitle={detail?.conversation?.title}
+                  initialName={detail?.conversation?.name}
                   initialDraft={detail?.draft}
                   initialInvoiceStatus={detail?.invoiceStatus}
                   userInitials={userInitials}

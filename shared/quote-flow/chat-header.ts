@@ -71,6 +71,9 @@ export interface ChatHeaderQuote {
 }
 
 export interface ChatHeaderInput {
+  /** REQ-1277: the name the person gave the conversation — it titles the
+   *  header as it titles the list's row. */
+  name?: string | null;
   customerName?: string | null;
   /** REQ-447: the conversation's stored title — the list's fallback too. */
   title?: string | null;
@@ -458,6 +461,7 @@ export function deriveChatHeader(input: ChatHeaderInput): ChatHeader {
   // REQ-447 (cycle 3, p8-pair10-d): and the list's fallback — the stored
   // conversation title — before "New conversation".
   const name = threadLabel({
+    name: input.name, // REQ-1277
     jobName: quote?.jobName,
     customerName: input.customerName,
     title: input.title,
