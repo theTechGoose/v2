@@ -87,17 +87,25 @@ import {
 } from "../../shared/documents/change-order-actions.ts"; // REQ-462, REQ-565, REQ-655, REQ-683
 import { panelAgreedTotal } from "../../shared/documents/ledger.ts"; // REQ-679
 import {
-  canReviseQuote,
   editableJobDetails,
-  editableLines,
-  type EditableQuoteLine,
-  editorTotalCents,
   jobDetailsPatch,
-  linesPatch,
   nextVersionOf,
   type PublishedMark,
   publishedNoteVisible,
 } from "../lib/quote-line-edit.ts";
+import {
+  type QuoteEditFields,
+  quoteEditFields,
+  type QuoteEditLine,
+  quoteEditMode,
+  quoteEditStart,
+  quoteEditTarget,
+  quoteEditTotal,
+  quoteFieldsPatch,
+  quoteLinesForEdit,
+  quoteLinesPatch,
+  revealQuoteEditForm,
+} from "../lib/quote-edit.ts"; // REQ-1265
 import {
   quoteCardValue,
   quotesHeroNumbers,
@@ -199,6 +207,8 @@ interface OpenQuoteState {
   versions: QuoteVersion[];
   /** REQ-570 (m41): who the panel's Send goes to — contact on file. */
   customer?: SendDialogCustomer | null;
+  /** REQ-1265: the account's customers — the edit form's customer picker. */
+  customers?: SendDialogCustomer[];
   /** REQ-701 (cycle 5, M21): the questions clients sent on this quote. */
   inquiries: QuoteInquiry[];
 }
@@ -1416,42 +1426,62 @@ function QuoteLedgerSection(
  *  unsigned quote: description / qty / price per line, add or remove lines,
  *  a live new total. Save PUTs the lines + total; the controller files them
  *  as the pending revision (REQ-201), and the panel's "Publish revision"
- *  takes over. The customer keeps seeing the published version meanwhile. */
+ *  takes over. The customer keeps seeing the published version meanwhile.
+ *  REQ-1265: the same form edits a draft (live), and holds EVERY field the
+ *  quote was created with — customer, job name, summary, job details, their
+ *  translations, the service address and dates, each line's unit and
+ *  translation, the terms. Save sends what changed. */
 function QuoteLineEditor(
-  { lang, q, onCancel, onSaved }: {
+  { lang, q, mode, customers, onCancel, onSaved }: {
     lang: "en" | "es";
     q: BackendQuoteCard;
+    mode: "live" | "revision";
+    customers: SendDialogCustomer[];
     onCancel: () => void;
     onSaved: (version: number) => void;
   },
 ) {
-  const [lines, setLines] = useState<EditableQuoteLine[]>(() =>
-    editableLines(q)
+  const [lines, setLines] = useState<QuoteEditLine[]>(() =>
+    quoteLinesForEdit(q)
   );
   // REQ-561 (demo M28): the job-detail bullets the customer reads.
   const [initialDetails] = useState(() => editableJobDetails(q));
   const [details, setDetails] = useState(initialDetails);
+  // REQ-1265: every other field the quote was created with.
+  const [startFields] = useState(() => quoteEditFields(q));
+  const [fields, setFields] = useState(startFields);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const n = nextVersionOf(q);
-  const total = editorTotalCents(lines);
+  const otherName = tFor(lang, `quotesPage.edit.lang.${fields.other}`);
   const field =
     "padding:7px 9px;border:1px solid rgba(26,83,92,0.22);border-radius:8px;font:inherit;font-size:13px;min-width:0;width:100%;box-sizing:border-box;background:#fff";
-  const grid =
-    "display:grid;grid-template-columns:minmax(0,1fr) 64px 110px auto;gap:6px;align-items:center";
   const mutedStyle = "color:var(--fg-muted,#6b7560)";
+  const capStyle =
+    `display:block;font-size:11px;font-weight:700;margin-bottom:3px;${mutedStyle}`;
+  const blockStyle = "display:block;margin:0 0 10px;min-width:0";
+  const choices = customers.filter((c) => c.id);
 
   function patch(
     i: number,
-    key: "description" | "quantity" | "price",
+    key: "description" | "quantity" | "unit" | "price" | "other",
     value: string,
   ) {
     setLines((ls) => ls.map((l, j) => (j === i ? { ...l, [key]: value } : l)));
   }
+  function set<K extends keyof QuoteEditFields>(
+    key: K,
+    value: QuoteEditFields[K],
+  ) {
+    setFields((f) => ({ ...f, [key]: value }));
+  }
+  const val = (e: Event) =>
+    (e.target as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement)
+      .value;
 
   async function save() {
     if (busy) return;
-    const body = linesPatch(lines);
+    const body = quoteLinesPatch(lines, fields.other);
     if (!body.ok) {
       setErr(tFor(lang, "quotesPage.edit.invalid"));
       return;
@@ -1463,10 +1493,17 @@ function QuoteLineEditor(
         lineItems: body.lineItems,
         estimatedTotal: body.estimatedTotal,
         ...jobDetailsPatch(initialDetails, details),
+        ...quoteFieldsPatch(q, startFields, fields),
       });
       onSaved(n);
-    } catch {
-      setErr(tFor(lang, "quotesPage.edit.error"));
+    } catch (e) {
+      // REQ-1265: a quote moves only to one of the account's own customers
+      setErr(tFor(
+        lang,
+        e instanceof ApiError && e.status === 422
+          ? "quotesPage.edit.unknownCustomer"
+          : "quotesPage.edit.error",
+      ));
     } finally {
       setBusy(false);
     }
@@ -1476,24 +1513,70 @@ function QuoteLineEditor(
     <div
       class="qopen__edit"
       data-cy="quote-edit-form"
+      data-mode={mode}
       style="margin-top:12px;padding:12px;border:1px solid rgba(26,83,92,0.16);border-radius:12px;background:rgba(26,83,92,0.03)"
     >
-      <p style={`margin:0 0 8px;font-size:12.5px;${mutedStyle}`}>
-        {tFor(lang, "quotesPage.edit.heading", { n })}
+      <p style={`margin:0 0 10px;font-size:12.5px;${mutedStyle}`}>
+        {mode === "live"
+          ? tFor(lang, "quotesPage.edit.headingDraft")
+          : tFor(lang, "quotesPage.edit.heading", { n })}
       </p>
-      <label style="display:block;margin:0 0 10px">
-        <span
-          style={`display:block;font-size:11px;font-weight:700;${mutedStyle}`}
+      <label style={blockStyle}>
+        <span style={capStyle}>{tFor(lang, "quotesPage.edit.customer")}</span>
+        <select
+          data-cy="quote-edit-customer"
+          value={fields.customerId}
+          disabled={busy}
+          onChange={(e) => set("customerId", val(e))}
+          style={field}
         >
-          {tFor(lang, "quotesPage.edit.jobDetails")}
-        </span>
+          {!fields.customerId && (
+            <option value="">{tFor(lang, "quotesPage.edit.noCustomer")}</option>
+          )}
+          {fields.customerId &&
+            !choices.some((c) => c.id === fields.customerId) && (
+            <option value={fields.customerId}>
+              {q.customerName ?? fields.customerId}
+            </option>
+          )}
+          {choices.map((c) => (
+            <option key={c.id} value={c.id}>{c.name || c.email || c.id}</option>
+          ))}
+        </select>
+      </label>
+      <div class="qopen__edit-pair">
+        <label style={blockStyle}>
+          <span style={capStyle}>{tFor(lang, "quotesPage.edit.jobName")}</span>
+          <input
+            type="text"
+            data-cy="quote-edit-job-name"
+            value={fields.jobName}
+            disabled={busy}
+            onInput={(e) => set("jobName", val(e))}
+            style={field}
+          />
+        </label>
+        <label style={blockStyle}>
+          <span style={capStyle}>{tFor(lang, "quotesPage.edit.summary")}</span>
+          <input
+            type="text"
+            data-cy="quote-edit-summary"
+            value={fields.summary}
+            disabled={busy}
+            onInput={(e) => set("summary", val(e))}
+            style={field}
+          />
+        </label>
+      </div>
+      <label style={blockStyle}>
+        <span style={capStyle}>{tFor(lang, "quotesPage.edit.jobDetails")}</span>
         <textarea
           data-cy="quote-edit-job-details"
           rows={Math.min(8, Math.max(3, details.split("\n").length + 1))}
           value={details}
           disabled={busy}
           onInput={(e) => setDetails((e.target as HTMLTextAreaElement).value)}
-          style={`${field};margin-top:4px;resize:vertical;line-height:1.45`}
+          style={`${field};resize:vertical;line-height:1.45`}
         />
         <span
           style={`display:block;margin-top:2px;font-size:11px;${mutedStyle}`}
@@ -1501,14 +1584,41 @@ function QuoteLineEditor(
           {tFor(lang, "quotesPage.edit.jobDetailsHint")}
         </span>
       </label>
-      <div style={`${grid};font-size:11px;font-weight:700;${mutedStyle}`}>
-        <span>{tFor(lang, "quotesPage.edit.description")}</span>
-        <span>{tFor(lang, "quotesPage.edit.qty")}</span>
-        <span>{tFor(lang, "quotesPage.edit.price")}</span>
-        <span />
+      <label style={blockStyle}>
+        <span style={capStyle}>
+          {tFor(lang, "quotesPage.edit.serviceAddress")}
+        </span>
+        <input
+          type="text"
+          data-cy="quote-edit-service-address"
+          autoComplete="street-address"
+          value={fields.serviceAddress}
+          disabled={busy}
+          onInput={(e) => set("serviceAddress", val(e))}
+          style={field}
+        />
+      </label>
+      <div class="qopen__edit-dates">
+        {([
+          ["startDate", "quote-edit-start-date"],
+          ["estimatedCompletionDate", "quote-edit-completion-date"],
+          ["effectiveDate", "quote-edit-effective-date"],
+        ] as const).map(([key, cy]) => (
+          <label key={key} style={blockStyle}>
+            <span style={capStyle}>{tFor(lang, `quotesPage.edit.${key}`)}</span>
+            <input
+              type="date"
+              data-cy={cy}
+              value={fields[key]}
+              disabled={busy}
+              onInput={(e) => set(key, val(e))}
+              style={field}
+            />
+          </label>
+        ))}
       </div>
       {lines.map((l, i) => (
-        <div key={i} style={`${grid};margin-top:6px`}>
+        <div key={i} class="qopen__edit-line" data-cy="quote-edit-line">
           <input
             type="text"
             data-cy={`quote-edit-line-desc-${i}`}
@@ -1517,44 +1627,72 @@ function QuoteLineEditor(
             value={l.description}
             disabled={busy}
             onInput={(e) =>
-              patch(i, "description", (e.target as HTMLInputElement).value)}
+              patch(i, "description", val(e))}
             style={field}
           />
+          <div class="qopen__edit-line-nums">
+            <input
+              type="number"
+              min="1"
+              step="1"
+              data-cy={`quote-edit-line-qty-${i}`}
+              aria-label={`${tFor(lang, "quotesPage.edit.qty")} ${i + 1}`}
+              placeholder={tFor(lang, "quotesPage.edit.qty")}
+              value={l.quantity}
+              disabled={busy}
+              onInput={(e) =>
+                patch(i, "quantity", val(e))}
+              style={field}
+            />
+            <input
+              type="text"
+              data-cy={`quote-edit-line-unit-${i}`}
+              aria-label={`${tFor(lang, "quotesPage.edit.unit")} ${i + 1}`}
+              placeholder={tFor(lang, "quotesPage.edit.unit")}
+              value={l.unit}
+              disabled={busy}
+              onInput={(e) =>
+                patch(i, "unit", val(e))}
+              style={field}
+            />
+            <input
+              type="number"
+              step="0.01"
+              inputMode="decimal"
+              data-cy={`quote-edit-line-price-${i}`}
+              aria-label={`${tFor(lang, "quotesPage.edit.price")} ${i + 1}`}
+              placeholder={tFor(lang, "quotesPage.edit.pricePlaceholder")}
+              value={l.price}
+              disabled={busy}
+              onInput={(e) => patch(i, "price", val(e))}
+              style={field}
+            />
+            <button
+              type="button"
+              class="qopen__btn"
+              data-cy={`quote-edit-line-remove-${i}`}
+              disabled={busy || lines.length === 1}
+              onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}
+            >
+              {tFor(lang, "quotesPage.edit.removeLine")}
+            </button>
+          </div>
           <input
-            type="number"
-            min="1"
-            step="1"
-            data-cy={`quote-edit-line-qty-${i}`}
-            aria-label={`${tFor(lang, "quotesPage.edit.qty")} ${i + 1}`}
-            placeholder={tFor(lang, "quotesPage.edit.qty")}
-            value={l.quantity}
+            type="text"
+            data-cy={`quote-edit-line-other-${i}`}
+            aria-label={tFor(lang, "quotesPage.edit.lineIn", {
+              n: i + 1,
+              lang: otherName,
+            })}
+            placeholder={tFor(lang, "quotesPage.edit.lineIn", {
+              n: i + 1,
+              lang: otherName,
+            })}
+            value={l.other}
             disabled={busy}
-            onInput={(e) =>
-              patch(i, "quantity", (e.target as HTMLInputElement).value)}
-            style={field}
+            onInput={(e) => patch(i, "other", val(e))}
+            style={`${field};font-size:12px;background:#fbfcfa`}
           />
-          <input
-            type="number"
-            step="0.01"
-            inputMode="decimal"
-            data-cy={`quote-edit-line-price-${i}`}
-            aria-label={`${tFor(lang, "quotesPage.edit.price")} ${i + 1}`}
-            placeholder={tFor(lang, "quotesPage.edit.pricePlaceholder")}
-            value={l.price}
-            disabled={busy}
-            onInput={(e) =>
-              patch(i, "price", (e.target as HTMLInputElement).value)}
-            style={field}
-          />
-          <button
-            type="button"
-            class="qopen__btn"
-            data-cy={`quote-edit-line-remove-${i}`}
-            disabled={busy || lines.length === 1}
-            onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}
-          >
-            {tFor(lang, "quotesPage.edit.removeLine")}
-          </button>
         </div>
       ))}
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap">
@@ -1566,7 +1704,14 @@ function QuoteLineEditor(
           onClick={() =>
             setLines((ls) => [
               ...ls,
-              { description: "", quantity: "1", unit: "ea", price: "" },
+              {
+                description: "",
+                quantity: "1",
+                unit: "ea",
+                price: "",
+                other: "",
+                otherStart: "",
+              },
             ])}
         >
           {tFor(lang, "quotesPage.edit.addLine")}
@@ -1576,10 +1721,88 @@ function QuoteLineEditor(
           style="font-variant-numeric:tabular-nums;color:var(--brand-teal,#144852)"
         >
           {tFor(lang, "quotesPage.edit.total", {
-            amount: fmtMoneyExact(total),
+            amount: quoteEditTotal(lines),
           })}
         </strong>
       </div>
+      {fields.terms.length > 0 && (
+        <fieldset class="qopen__edit-group" data-cy="quote-edit-terms">
+          <legend style={capStyle}>
+            {tFor(lang, "quotesPage.edit.terms")}
+          </legend>
+          {fields.terms.map((t, i) => (
+            <label key={`${t.stepId}-${i}`} style={blockStyle}>
+              <span style={`${capStyle};font-weight:600`}>
+                {t.label || t.stepId}
+              </span>
+              <input
+                type="text"
+                data-cy={`quote-edit-term-${i}`}
+                data-step={t.stepId}
+                value={t.value}
+                disabled={busy}
+                onInput={(e) =>
+                  set(
+                    "terms",
+                    fields.terms.map((x, j) =>
+                      j === i ? { ...x, value: val(e) } : x
+                    ),
+                  )}
+                style={field}
+              />
+            </label>
+          ))}
+        </fieldset>
+      )}
+      <fieldset class="qopen__edit-group" data-cy="quote-edit-translations">
+        <legend style={capStyle}>
+          {tFor(lang, "quotesPage.edit.translations", { lang: otherName })}
+        </legend>
+        <p style={`margin:0 0 8px;font-size:11px;${mutedStyle}`}>
+          {tFor(lang, "quotesPage.edit.translationsHint")}
+        </p>
+        <label style={blockStyle}>
+          <span style={capStyle}>{tFor(lang, "quotesPage.edit.jobName")}</span>
+          <input
+            type="text"
+            data-cy="quote-edit-job-name-other"
+            lang={fields.other}
+            value={fields.jobNameOther}
+            disabled={busy}
+            onInput={(e) => set("jobNameOther", val(e))}
+            style={field}
+          />
+        </label>
+        <label style={blockStyle}>
+          <span style={capStyle}>{tFor(lang, "quotesPage.edit.summary")}</span>
+          <input
+            type="text"
+            data-cy="quote-edit-summary-other"
+            lang={fields.other}
+            value={fields.summaryOther}
+            disabled={busy}
+            onInput={(e) => set("summaryOther", val(e))}
+            style={field}
+          />
+        </label>
+        <label style={blockStyle}>
+          <span style={capStyle}>
+            {tFor(lang, "quotesPage.edit.jobDetails")}
+          </span>
+          <textarea
+            data-cy="quote-edit-job-details-other"
+            lang={fields.other}
+            rows={Math.min(
+              8,
+              Math.max(3, fields.detailsOther.split("\n").length + 1),
+            )}
+            value={fields.detailsOther}
+            disabled={busy}
+            onInput={(e) => set("detailsOther", val(e))}
+            style={`${field};resize:vertical;line-height:1.45`}
+          />
+        </label>
+      </fieldset>
       {/* One solid primary (save), the cancel a quiet ghost. */}
       <div class="qopen__actions" style="margin-top:10px;align-items:center">
         <button
@@ -1592,6 +1815,8 @@ function QuoteLineEditor(
         >
           {busy
             ? tFor(lang, "quotesPage.edit.saving")
+            : mode === "live"
+            ? tFor(lang, "common.save")
             : tFor(lang, "quotesPage.edit.save", { n })}
         </button>
         <button
@@ -1608,6 +1833,7 @@ function QuoteLineEditor(
       {err && (
         <p
           role="alert"
+          data-cy="quote-edit-error"
           style="margin:8px 0 0;font-size:12.5px;color:#a83b3b;font-weight:600"
         >
           {err}
@@ -1621,9 +1847,12 @@ function QuoteLineEditor(
  *  full-quote actions, and the "emailed to … / texted to …" receipt strip
  *  built from the per-document comms trail (roadmap p.8). */
 function OpenQuotePanel(
-  { lang, state, onClose, onRefresh }: {
+  { lang, state, onClose, onRefresh, editRequest }: {
     lang: "en" | "es";
     state: OpenQuoteState;
+    /** REQ-1265: a card's Edit (or an …&edit=1 link) — open the edit form
+     *  of quote `id` once it is loaded; `n` tells repeated clicks apart. */
+    editRequest?: { id: string; n: number } | null;
     /** REQ-034 (NW-43f): the panel can be closed — X strips ?open=. */
     onClose: () => void;
     /** REQ-201: after a publish the panel re-reads the quote + ledger. */
@@ -1652,6 +1881,38 @@ function OpenQuotePanel(
     setSendChannel(null);
     setSendResult(null);
   }, [openedId]);
+  // REQ-1265: a draft's edit saved in place says so (no version to publish)
+  const [savedDraft, setSavedDraft] = useState(false);
+  useEffect(() => setSavedDraft(false), [openedId]);
+  // REQ-1265: the card's Edit lands on the form, on screen (REQ-1244's
+  // reveal: after the panel's own scroll, clear of a phone's sticky top bar).
+  const [revealN, setRevealN] = useState(0);
+  useEffect(() => {
+    if (!editRequest || !state.quote || state.quote.id !== editRequest.id) {
+      return;
+    }
+    if (!quoteEditMode(state.quote)) return;
+    setSavedVersion(null);
+    setSavedDraft(false);
+    setEditing(true);
+    setRevealN((r) => r + 1);
+  }, [editRequest?.n, openedId]);
+  useEffect(() => {
+    if (revealN === 0) return;
+    const t = setTimeout(() => revealQuoteEditForm(document), 0);
+    return () => clearTimeout(t);
+  }, [revealN]);
+  /** the form closed — a reload of the link no longer reopens it */
+  function closeEdit() {
+    setEditing(false);
+    try {
+      const url = new URL(globalThis.location.href);
+      if (url.searchParams.has("edit")) {
+        url.searchParams.delete("edit");
+        globalThis.history.replaceState(null, "", url.toString());
+      }
+    } catch { /* history unavailable */ }
+  }
 
   if (state.loading) {
     return (
@@ -1680,6 +1941,8 @@ function OpenQuotePanel(
   const hasPending = Boolean(
     q.pendingRevision && Object.keys(q.pendingRevision).length > 0,
   );
+  // REQ-1265: a draft edits live, a sent unsigned quote as Version N+1
+  const editMode = quoteEditMode(q);
 
   async function copyLink() {
     try {
@@ -1862,18 +2125,27 @@ function OpenQuotePanel(
           >
             {tFor(lang, "quotesPage.open.viewAsClient")}
           </a>
-          {/* REQ-315 (B2): a sent, unsigned quote can be repriced here. */}
-          {canReviseQuote(q) && !editing && (
+          {
+            /* REQ-315 (B2): a sent, unsigned quote can be repriced here.
+              REQ-1265: a draft is edited here too (live) — outlined, beside
+              its "Finish & send" primary. */
+          }
+          {editMode && !editing && (
             <button
               type="button"
-              class={`qopen__btn${hasPending ? "" : " qopen__btn--primary"}`}
+              class={`qopen__btn${
+                hasPending || editMode === "live" ? "" : " qopen__btn--primary"
+              }`}
               data-cy="quote-edit"
               onClick={() => {
                 setSavedVersion(null);
+                setSavedDraft(false);
                 setEditing(true);
               }}
             >
-              {tFor(lang, "quotesPage.open.edit", { n: nextVersionOf(q) })}
+              {editMode === "live"
+                ? tFor(lang, "common.edit")
+                : tFor(lang, "quotesPage.open.edit", { n: nextVersionOf(q) })}
             </button>
           )}
           {
@@ -1939,17 +2211,30 @@ function OpenQuotePanel(
             })}
         </p>
       )}
-      {editing && (
+      {editing && editMode && (
         <QuoteLineEditor
+          key={q.id}
           lang={lang}
           q={q}
-          onCancel={() => setEditing(false)}
+          mode={editMode}
+          customers={state.customers ?? []}
+          onCancel={closeEdit}
           onSaved={(n) => {
-            setEditing(false);
-            setSavedVersion(n);
+            closeEdit();
+            if (editMode === "live") setSavedDraft(true);
+            else setSavedVersion(n);
             onRefresh();
           }}
         />
+      )}
+      {savedDraft && !editing && (
+        <p
+          data-cy="quote-edit-saved-draft"
+          role="status"
+          style="margin:10px 0 0;font-size:12.5px;color:var(--brand-green,#519843);font-weight:700"
+        >
+          {tFor(lang, "quotesPage.edit.savedDraft")}
+        </p>
       )}
       {/* REQ-395 (demo m27): only while that unpublished version still waits */}
       {savedVersion !== null && hasPending && !editing && (
@@ -2077,6 +2362,30 @@ export default function QuotesPage(
   const openQRef = useRef(openQ);
   openQRef.current = openQ;
 
+  // REQ-1265: a card's Edit, or a fresh load of /quotes?open=<id>&edit=1 —
+  // the panel opens that quote's edit form.
+  const [editReq, setEditReq] = useState<{ id: string; n: number } | null>(
+    () => {
+      if (typeof globalThis.location === "undefined") return null;
+      const id = quoteEditStart(globalThis.location.search);
+      return id ? { id, n: 1 } : null;
+    },
+  );
+  function editQuote(id: string) {
+    const target = quoteEditTarget(globalThis.location.href, id);
+    if (!target.inPlace) {
+      globalThis.location.assign(target.url);
+      return;
+    }
+    // the same quote already open keeps its loaded panel (re-reading the
+    // same id would never fire the loader again)
+    if (id !== openIdRef.current) openQuote(id);
+    try {
+      globalThis.history.replaceState(null, "", target.url);
+    } catch { /* history unavailable — the form still opens */ }
+    setEditReq((r) => ({ id, n: (r?.n ?? 0) + 1 }));
+  }
+
   function openQuote(id: string) {
     setOpenQ({
       loading: true,
@@ -2091,6 +2400,7 @@ export default function QuotesPage(
     try {
       const url = new URL(globalThis.location.href);
       url.searchParams.set("open", id);
+      url.searchParams.delete("edit"); // REQ-1265: one mode per link
       // REQ-701: another quote opens at its top, not at its questions
       url.hash = "";
       globalThis.history.replaceState(null, "", url.toString());
@@ -2166,6 +2476,7 @@ export default function QuotesPage(
           : null,
         versions: Array.isArray(versions) ? versions : [],
         customer,
+        customers: Array.isArray(customersList) ? customersList : [],
         inquiries: Array.isArray(inquiries) ? inquiries : [],
       });
     });
@@ -2380,6 +2691,7 @@ export default function QuotesPage(
         <OpenQuotePanel
           lang={lang}
           state={openQ}
+          editRequest={editReq}
           onRefresh={() => {
             setOpenTick((n) => n + 1);
             loadPipeline();
@@ -2389,6 +2701,7 @@ export default function QuotesPage(
             try {
               const url = new URL(globalThis.location.href);
               url.searchParams.delete("open");
+              url.searchParams.delete("edit"); // REQ-1265
               url.hash = "";
               globalThis.history.replaceState(null, "", url.toString());
             } catch { /* history unavailable — the panel still closes */ }
@@ -2420,6 +2733,7 @@ export default function QuotesPage(
                   lang={lang}
                   flipOnMount={q.id === openId}
                   onOpen={openQuote}
+                  onEdit={editQuote}
                 />
               ))}
             </div>
@@ -2447,6 +2761,7 @@ export default function QuotesPage(
                   lang={lang}
                   flipOnMount={q.id === openId}
                   onOpen={openQuote}
+                  onEdit={editQuote}
                 />
               ))}
             </div>

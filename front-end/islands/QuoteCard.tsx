@@ -16,6 +16,7 @@ import {
   stageLabelFor,
 } from "../lib/quotes-seed.ts";
 import DeleteQuoteButton from "./DeleteQuoteButton.tsx";
+import { quoteCardEdit, quoteEditTarget } from "../lib/quote-edit.ts";
 import { customerLinkPath, customerLinkUrl } from "../lib/customer-link.ts";
 import { assistantClient } from "../clients/assistant.ts";
 import {
@@ -85,6 +86,8 @@ interface Props {
   /** REQ-239 (M28): open the quote panel (/quotes?open=<id>) — the same
    *  entry point the decided rows have. REQ-626: QuotesPage's openQuote. */
   onOpen?: (id: string) => void;
+  /** REQ-1265: open the quote's edit form (QuotesPage's editQuote). */
+  onEdit?: (id: string) => void;
 }
 
 function OpenDots({ count, max = 5 }: { count: number; max?: number }) {
@@ -101,7 +104,7 @@ function OpenDots({ count, max = 5 }: { count: number; max?: number }) {
 }
 
 export default function QuoteCard(
-  { q, idx, lang = "en", flipOnMount = false, onOpen }: Props,
+  { q, idx, lang = "en", flipOnMount = false, onOpen, onEdit }: Props,
 ) {
   const [flipped, setFlipped] = useState(flipOnMount);
   const [copied, setCopied] = useState(false);
@@ -142,6 +145,17 @@ export default function QuoteCard(
   const [sendNote, setSendNote] = useState<
     { ok: boolean; text: string } | null
   >(null);
+
+  /** REQ-1265: to this quote's edit form (QuotesPage's editQuote, else
+   *  the /quotes?open=<id>&edit=1 link) */
+  function startEdit() {
+    if (onEdit) onEdit(q.id);
+    else {
+      globalThis.location.assign(
+        quoteEditTarget(globalThis.location.href, q.id).url,
+      );
+    }
+  }
 
   function openPanel() {
     if (onOpen) onOpen(q.id);
@@ -219,6 +233,7 @@ export default function QuoteCard(
   );
 
   const mood = moodForQuote(q);
+  const editKind = quoteCardEdit(q); // REQ-1265
   const story = QSTORIES[q.id] ?? tFor(lang, "quoteCard.storyFallback");
   // REQ-626: the label says what the click does (shared/card-actions).
   // REQ-614 (cycle 4, m16): the onboarding sample is an unnumbered draft with
@@ -286,6 +301,35 @@ export default function QuoteCard(
         </div>
         <h3 class="qcard__title">{q.title}</h3>
         <p class="qcard__story">{story}</p>
+        {
+          /* REQ-1265: Edit on the card's front, one click to the edit form —
+            a draft and a sent quote alike. A signed quote is the agreement
+            (change orders), a declined one the customer's answer: the card
+            says so instead of showing a dead button. */
+        }
+        {editKind === "edit" && (
+          <button
+            type="button"
+            class="qcard__edit-link qcard__edit-link--first"
+            data-cy="qcard-edit"
+            onClick={(e) => {
+              e.stopPropagation();
+              startEdit();
+            }}
+          >
+            {tFor(lang, "quoteCard.edit")}
+          </button>
+        )}
+        {(editKind === "signed" || editKind === "declined") && (
+          <p class="qcard__edit-note" data-cy="qcard-edit-locked">
+            {tFor(
+              lang,
+              editKind === "signed"
+                ? "quoteCard.editSigned"
+                : "quoteCard.editDeclined",
+            )}
+          </p>
+        )}
       </div>
       <div class="qcard__foot">
         {
@@ -422,6 +466,22 @@ export default function QuoteCard(
           >
             {tFor(lang, "quoteCard.back.open")}
           </button>
+          {
+            /* REQ-1265: a card opened flipped (a ?open= link) keeps Edit in
+              reach on its back too */
+          }
+          {editKind === "edit" && (
+            <button
+              type="button"
+              data-cy="qcard-edit-back"
+              onClick={(e) => {
+                e.stopPropagation();
+                startEdit();
+              }}
+            >
+              {tFor(lang, "quoteCard.edit")}
+            </button>
+          )}
           {
             /* REQ-626: Resend is real (both channels, the bodies read).
               REQ-360 (demo-loop cycle 1, m11): never for the never-sent

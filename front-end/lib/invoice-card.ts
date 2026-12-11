@@ -237,7 +237,7 @@ export function partialSendParts(
  * overlap and scroll again with that much margin. Nothing to do where the
  * bar is outside the scroller (desktop) — the overlap is then zero.
  */
-function clearTopbar(form: HTMLElement): void {
+export function clearTopbar(form: HTMLElement): void {
   const doc = (globalThis as { document?: Document }).document;
   if (!doc || typeof form.getBoundingClientRect !== "function") return;
   const bar = doc.querySelector<HTMLElement>("header.topbar");

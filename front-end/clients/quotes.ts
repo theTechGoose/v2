@@ -55,7 +55,16 @@ export interface QuoteCard {
     quantity?: number;
     unit?: string;
     price?: number;
+    descriptionByLang?: Record<string, string>;
   }[];
+  /** REQ-333: the language the quote's own text is in. */
+  lang?: string;
+  /** REQ-1265: the rest of what the quote was created with — the terms
+   *  wizard's answers and the job's dates. */
+  terms?: { stepId?: string; label?: string; value?: string }[];
+  effectiveDate?: string;
+  startDate?: string;
+  estimatedCompletionDate?: string;
   estimatedTotal?: number;
   status?: string;
   /** REQ-198/201: the document's number ("Q-001") and version (1..n). */

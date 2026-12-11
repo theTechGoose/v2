@@ -1962,6 +1962,23 @@
 .qcard__edit-link:hover {
   border-color: var(--brand-teal);
 }
+/* REQ-1265: on the quote card it starts its own row (no Open link before it),
+   tall enough for a thumb */
+.qcard__edit-link--first {
+  margin-left: 0;
+  padding: 3px 12px;
+}
+/* REQ-1265: why a decided quote has no Edit (signed: change orders) */
+.qcard__edit-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg-muted, #6b7560);
+}
+.qdone__row .qcard__edit-note {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+}
 /* REQ-1222: right after a new invoice — "INV-004 is ready to print." Print */
 .print-offer {
   margin: 0 0 12px;
@@ -2086,4 +2103,38 @@
   .inv-activity__when {
     grid-column: 2;
   }
+}
+
+/* REQ-1265: the quote edit form — every field the quote was created with.
+   Two columns where there is room, one on a phone. */
+.qopen__edit-pair,
+.qopen__edit-dates {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0 10px;
+}
+.qopen__edit-line {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid rgba(26, 83, 92, 0.1);
+  border-radius: 10px;
+  background: #fff;
+}
+.qopen__edit-line-nums {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 1.3fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+.qopen__edit-group {
+  margin: 12px 0 0;
+  padding: 10px 10px 0;
+  border: 1px solid rgba(26, 83, 92, 0.12);
+  border-radius: 10px;
+  min-width: 0;
+}
+.qopen__edit-group > legend {
+  padding: 0 4px;
 }

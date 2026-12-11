@@ -177,6 +177,18 @@ export class QuoteStore {
       if ("description" in pending) pending.descriptionByLang = {};
       else delete pending.descriptionByLang;
     }
+    // REQ-1265: the same for a renamed job and a new summary — the live
+    // per-language headings describe the old ones.
+    for (
+      const [text, byLang] of [
+        ["jobName", "jobNameByLang"],
+        ["summary", "summaryByLang"],
+      ] as const
+    ) {
+      if (byLang in defined) continue;
+      if (text in pending) pending[byLang] = {};
+      else delete pending[byLang];
+    }
     const updated: Quote = {
       ...live,
       ...(Object.keys(pending).length ? { pendingRevision: pending } : {}),
@@ -320,6 +332,12 @@ export class QuoteStore {
     // text — the cached names describe the old one; the next translate run
     // (lock, preview, send) fills them again.
     const staleHeading = headingTranslationsStale(existing, patch);
+    // REQ-1265: a draft moved to another customer names that customer (the
+    // snapshot creation takes, REQ-204); publishing re-takes it too.
+    const movedTo = definedPatch.customerId &&
+        definedPatch.customerId !== existing.customerId
+      ? await snapshotCustomer(definedPatch.customerId, userId)
+      : undefined;
     const updated: Quote = {
       ...existing,
       // REQ-248: the first issue is version 1's publication — who and when
@@ -328,6 +346,7 @@ export class QuoteStore {
       ...(staleDescription ? { descriptionByLang: undefined } : {}),
       ...(staleHeading.jobName ? { jobNameByLang: undefined } : {}),
       ...(staleHeading.summary ? { summaryByLang: undefined } : {}),
+      ...(movedTo ? { customerSnapshot: movedTo } : {}),
       id: existing.id,
       userId: existing.userId,
       createdAt: existing.createdAt,

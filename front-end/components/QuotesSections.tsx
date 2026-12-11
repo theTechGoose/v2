@@ -392,6 +392,20 @@ export function DecidedRow(
       <div>
         <div class="qdone__title">{q.title}</div>
         <div class="qdone__client">{q.client}</div>
+        {
+          /* REQ-1265: a decided quote is not rewritten — the row says why
+            there is no Edit (signed: scope changes go in a change order). */
+        }
+        {q.isSample !== true && (
+          <p class="qcard__edit-note" data-cy="qcard-edit-locked">
+            {tFor(
+              lang,
+              q.stage === "won"
+                ? "quoteCard.editSigned"
+                : "quoteCard.editDeclined",
+            )}
+          </p>
+        )}
       </div>
       <div class={`qdone__amt ${q.stage === "lost" ? "qdone__amt--lost" : ""}`}>
         {fmtMoney(q.value)}
