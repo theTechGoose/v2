@@ -234,6 +234,10 @@ export interface FieldTask {
   oneOff?: true;
   /** REQ-163: the office deleted it — kept only so the day's generation does not bring it back; never listed */
   deleted?: true;
+  /** REQ-1248: the office edited this ONE occurrence of a repeat visit — a change to the visit (dropOpen) leaves it as it is */
+  edited?: true;
+  /** REQ-1248: the edited occurrence left its slot (another day or service) — it holds no slot of the round; a tombstone holds the old one */
+  detached?: true;
   addedByName?: string;
   completedAt?: string;
   /** REQ-142: set once the task is on an invoice (the invoice's id, in InvoiceStore) */

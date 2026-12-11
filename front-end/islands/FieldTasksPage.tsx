@@ -17,6 +17,11 @@
  * day and more workers; the job is ONE card on each of its days ("Day 2 of 3"),
  * "Edit dates" changes its days and crew, and one check marks it done.
  *
+ * REQ-1248 — "Edit" on every card: ONE form with everything the task was made
+ * with (customer, service, address, day(s), price, worker, crew, office note);
+ * a repeat visit's task changes for that one visit. A task on an invoice says
+ * why it is locked and links to "Edit the invoice".
+ *
  * Ported from a2z/web/tareas.html (demo driver dropped).
  */
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -52,6 +57,14 @@ import {
 } from "../lib/field-task-days.ts"; // REQ-1233
 import { cellDigits, inviteProblems, suggestPin } from "../lib/field-invite.ts"; // REQ-1238
 import { workerError } from "../lib/field-worker-errors.ts"; // REQ-1238
+import {
+  invoiceEditHref,
+  type TaskEditField,
+  type TaskEditForm,
+  taskEditForm,
+  taskEditPayload,
+  taskEditProblem,
+} from "../lib/field-task-edit.ts"; // REQ-1248
 import {
   addedNotice,
   addTaskProblem,
@@ -92,7 +105,11 @@ function invoiceIdOf(e: unknown): string | null {
     e instanceof ApiError && e.status === 409 && e.body &&
     typeof e.body === "object"
   ) {
-    const id = (e.body as { invoiceId?: unknown }).invoiceId;
+    const b = e.body as {
+      invoiceId?: unknown;
+      detail?: { invoiceId?: unknown };
+    };
+    const id = b.invoiceId ?? b.detail?.invoiceId; // REQ-1248: the 409 names it in its detail
     if (typeof id === "string" && id) return id;
   }
   return null;
@@ -133,6 +150,14 @@ interface AddForm {
   moreDays: string[];
   /** the day in the More days box, not added yet (Save counts it) */
   pendingDay: string;
+}
+
+/** REQ-1248 — the open "Edit" form of one card */
+interface EditState {
+  taskId: string;
+  form: TaskEditForm;
+  bad: TaskEditField | null;
+  err: string | null;
 }
 
 /** REQ-785 — the open "Edit dates" form of one card */
@@ -366,6 +391,8 @@ export default function FieldTasksPage(
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   // REQ-785 — the card whose days (and crew) are being edited
   const [dates, setDates] = useState<DatesForm | null>(null);
+  // REQ-1248 — the card whose Edit form is open
+  const [edit, setEdit] = useState<EditState | null>(null);
   const lastPick = useRef<string | null>(null);
 
   async function load(d: string) {
@@ -418,6 +445,7 @@ export default function FieldTasksPage(
     setPriceDraft({});
     setNoteDraft({});
     setDates(null);
+    setEdit(null);
     setDate(d);
   }
 
@@ -648,10 +676,76 @@ export default function FieldTasksPage(
     }
   }
 
+  // REQ-1248 — "Edit": the whole task in one form
+  function openEdit(x: TaskView) {
+    setService(null);
+    setConfirmDelete(null);
+    setDates(null);
+    setEdit({ taskId: x.id, form: taskEditForm(x), bad: null, err: null });
+  }
+
+  function patchEdit(p: Partial<TaskEditForm>) {
+    setEdit((f) =>
+      f && { ...f, form: { ...f.form, ...p }, bad: null, err: null }
+    );
+  }
+
+  async function saveEdit(task: TaskView) {
+    if (!edit || edit.taskId !== task.id) return;
+    const problem = taskEditProblem(edit.form, !!task.oneOff);
+    if (problem) {
+      const need = problem.key === "field.tk.needType"
+        ? serviceHint(types, "need")
+        : { key: problem.key, vars: problem.vars };
+      setEdit((f) =>
+        f && { ...f, bad: problem.field, err: t(need.key, need.vars) }
+      );
+      return;
+    }
+    const patch = taskEditPayload(edit.form, task);
+    if (!Object.keys(patch).length) {
+      setEdit(null);
+      return;
+    }
+    setSaving(task.id);
+    setError(null);
+    try {
+      const next = await fieldClient.updateTask(task.id, patch);
+      setEdit(null);
+      if (!types.some((x) => x.id === next.taskTypeId)) {
+        setTypes((x) => [...x, {
+          id: next.taskTypeId,
+          userId: next.userId,
+          name: next.taskTypeName,
+          createdAt: "",
+        }]);
+      }
+      // a new day may take it off the day on screen (or a job may still cover it): read the day again
+      if (patch.date || "endDate" in patch) await load(date);
+      else replace(next);
+      setFlash(t("field.tk.editSaved"));
+    } catch (e) {
+      const inv = invoiceIdOf(e);
+      if (inv) {
+        setEdit(null);
+        replace({ ...task, invoiceId: inv });
+      } else {
+        const msg = errMsg(e);
+        const bad = addTaskServerProblem(msg);
+        setEdit((f) =>
+          f && { ...f, bad: bad?.field ?? null, err: bad ? t(bad.key) : msg }
+        );
+      }
+    } finally {
+      setSaving(null);
+    }
+  }
+
   // REQ-785 — "Edit dates": a one-off's first and last day, and its other workers
   function openDates(x: TaskView) {
     setService(null);
     setConfirmDelete(null);
+    setEdit(null);
     setDates({
       taskId: x.id,
       first: x.date,
@@ -811,6 +905,14 @@ export default function FieldTasksPage(
     // REQ-785 — a job of several days: which of its days this is, and its form
     const span = jobDayOf(x, date);
     const editing = dates?.taskId === x.id ? dates : null;
+    // REQ-1248 — this card's Edit form, and the customers it picks from (the task's own one even before the list lands)
+    const editOpen = edit?.taskId === x.id ? edit : null;
+    const editCustomers = customers.some((c) => c.id === x.customerId)
+      ? customerOptions(customers)
+      : [
+        { id: x.customerId, label: x.customerName },
+        ...customerOptions(customers),
+      ];
     return (
       <div
         class={cls}
@@ -995,7 +1097,31 @@ export default function FieldTasksPage(
                 ))}
               </select>
             </label>
-            {!adding && !asking && !editing && (
+            {/* REQ-1248 — a task on an invoice: why it is locked, and the way to change it */}
+            {locked && x.invoiceId && (
+              <span class="tk-locked" data-cy="tk-locked">
+                <span data-cy="tk-locked-why">{t("field.tk.lockedWhy")}</span>
+                <a
+                  class="btn btn--ghost btn--sm"
+                  data-cy="tk-edit-invoice"
+                  href={invoiceEditHref(x.invoiceId)}
+                >
+                  <I d={ICN.pencil} size={12} /> {t("field.tk.editInvoice")}
+                </a>
+              </span>
+            )}
+            {!locked && !adding && !asking && !editing && !editOpen && (
+              <button
+                type="button"
+                class="btn btn--ghost btn--sm"
+                data-cy="tk-edit"
+                disabled={saving === x.id}
+                onClick={() => openEdit(x)}
+              >
+                <I d={ICN.pencil} size={12} /> {t("field.tk.edit")}
+              </button>
+            )}
+            {!adding && !asking && !editing && !editOpen && (
               <button
                 type="button"
                 class="btn btn--ghost btn--sm"
@@ -1004,6 +1130,7 @@ export default function FieldTasksPage(
                 onClick={() => {
                   setConfirmDelete(null);
                   setDates(null);
+                  setEdit(null);
                   setService({ taskId: x.id, typeName: "", price: "" });
                 }}
               >
@@ -1011,7 +1138,7 @@ export default function FieldTasksPage(
               </button>
             )}
             {/* REQ-785 — a one-off's days (one, or a job of several) and its other workers */}
-            {!adding && !asking && !editing && x.oneOff && (
+            {!adding && !asking && !editing && !editOpen && x.oneOff && (
               <button
                 type="button"
                 class="btn btn--ghost btn--sm"
@@ -1022,7 +1149,7 @@ export default function FieldTasksPage(
                 <I d={ICN.cal} size={12} /> {t("field.tk.editDates")}
               </button>
             )}
-            {!adding && !asking && !editing && (
+            {!adding && !asking && !editing && !editOpen && (
               <button
                 type="button"
                 class="btn btn--ghost btn--sm"
@@ -1032,6 +1159,7 @@ export default function FieldTasksPage(
                 onClick={() => {
                   setService(null);
                   setDates(null);
+                  setEdit(null);
                   setConfirmDelete(x.id);
                 }}
               >
@@ -1068,6 +1196,192 @@ export default function FieldTasksPage(
               </span>
             )}
           </div>
+          {/* REQ-1248 — the whole task in one form; a repeat visit's task changes for this visit only */}
+          {editOpen && (
+            <form
+              class="tk-edit"
+              data-cy="tk-edit-form"
+              noValidate
+              onSubmit={(e) => {
+                e.preventDefault();
+                saveEdit(x);
+              }}
+            >
+              <span class="tk-edit__title">{t("field.tk.editTitle")}</span>
+              {!x.oneOff && (
+                <p class="hint" data-cy="tk-edit-occurrence" style="margin:0">
+                  {t("field.tk.editOccurrence")}
+                </p>
+              )}
+              <div class="tk-edit__grid">
+                <div class="field tk-edit__wide">
+                  <span>{t("field.tk.customer")}</span>
+                  <div data-cy="tk-edit-customer">
+                    <SearchSelect
+                      name="edit-customer"
+                      options={editCustomers}
+                      value={editOpen.form.customerId}
+                      placeholder={t("field.tk.pickCustomer")}
+                      invalid={editOpen.bad === "customer"}
+                      onSelect={(o) => patchEdit({ customerId: o.id })}
+                      onQuery={(q) => {
+                        const cur = editCustomers.find((c) =>
+                          c.id === editOpen.form.customerId
+                        );
+                        if (cur && q !== cur.label) {
+                          patchEdit({ customerId: "" });
+                        }
+                      }}
+                    />
+                  </div>
+                </div>
+                <label class="field">
+                  <span>{t("field.tk.type")}</span>
+                  <input
+                    type="text"
+                    list="tk-types"
+                    data-cy="tk-edit-type"
+                    placeholder={typePh}
+                    aria-invalid={editOpen.bad === "type" || undefined}
+                    value={editOpen.form.typeName}
+                    onInput={(e) =>
+                      patchEdit({
+                        typeName: (e.currentTarget as HTMLInputElement).value,
+                      })}
+                  />
+                </label>
+                <label class="field">
+                  <span>{t("field.tk.price")} ($)</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    data-cy="tk-edit-price"
+                    aria-invalid={editOpen.bad === "price" || undefined}
+                    value={editOpen.form.price}
+                    onInput={(e) =>
+                      patchEdit({
+                        price: (e.currentTarget as HTMLInputElement).value,
+                      })}
+                  />
+                </label>
+                <label class="field tk-edit__wide">
+                  <span>{t("field.tk.address")}</span>
+                  <input
+                    type="text"
+                    data-cy="tk-edit-address"
+                    value={editOpen.form.address}
+                    onInput={(e) =>
+                      patchEdit({
+                        address: (e.currentTarget as HTMLInputElement).value,
+                      })}
+                  />
+                </label>
+                <label class="field">
+                  <span>
+                    {x.oneOff ? t("field.tk.firstDay") : t("field.tk.date")}
+                  </span>
+                  <input
+                    type="date"
+                    data-cy="tk-edit-date"
+                    aria-invalid={editOpen.bad === "date" || undefined}
+                    value={editOpen.form.date}
+                    onInput={(e) =>
+                      patchEdit({
+                        date: (e.currentTarget as HTMLInputElement).value,
+                      })}
+                  />
+                </label>
+                {x.oneOff && (
+                  <label class="field">
+                    <span>{t("field.tk.lastDay")}</span>
+                    <input
+                      type="date"
+                      data-cy="tk-edit-end"
+                      min={editOpen.form.date}
+                      aria-invalid={editOpen.bad === "end" || undefined}
+                      value={editOpen.form.endDate}
+                      onInput={(e) =>
+                        patchEdit({
+                          endDate: (e.currentTarget as HTMLInputElement).value,
+                        })}
+                    />
+                  </label>
+                )}
+                <label class="field">
+                  <span>{t("field.tk.worker")}</span>
+                  <select
+                    data-cy="tk-edit-worker"
+                    aria-invalid={editOpen.bad === "worker" || undefined}
+                    value={editOpen.form.workerId}
+                    onChange={(e) => {
+                      const v = (e.currentTarget as HTMLSelectElement).value;
+                      // the job's worker is not also on its crew
+                      patchEdit({
+                        workerId: v,
+                        crewIds: editOpen.form.crewIds.filter((id) => id !== v),
+                      });
+                    }}
+                  >
+                    {!workers.some((w) => w.id === x.workerId) && (
+                      <option value={x.workerId}>{x.workerName}</option>
+                    )}
+                    {workers.map((w) => (
+                      <option key={w.id} value={w.id}>{w.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label class="field tk-edit__wide">
+                  <span>{t("field.tk.adminNote")}</span>
+                  <input
+                    type="text"
+                    data-cy="tk-edit-note"
+                    placeholder={t("field.tk.officePh")}
+                    value={editOpen.form.adminNote}
+                    onInput={(e) =>
+                      patchEdit({
+                        adminNote: (e.currentTarget as HTMLInputElement).value,
+                      })}
+                  />
+                </label>
+              </div>
+              <CrewPicks
+                cy="tk-edit-crew"
+                workers={crewChoices(workers, editOpen.form.workerId)}
+                picked={editOpen.form.crewIds}
+                onChange={(ids) => patchEdit({ crewIds: ids })}
+              />
+              {editOpen.err && (
+                <div
+                  class="alert"
+                  role="alert"
+                  data-cy="tk-edit-error"
+                  style="margin:0"
+                >
+                  {editOpen.err}
+                </div>
+              )}
+              <span class="tk-edit__actions">
+                <button
+                  type="submit"
+                  class="btn btn--green btn--sm"
+                  data-cy="tk-edit-save"
+                  disabled={saving === x.id}
+                >
+                  {t("field.common.save")}
+                </button>
+                <button
+                  type="button"
+                  class="btn btn--sm edit-cancel"
+                  data-cy="tk-edit-cancel"
+                  onClick={() => setEdit(null)}
+                >
+                  {t("field.common.cancel")}
+                </button>
+              </span>
+            </form>
+          )}
           {editing && (
             <form
               data-cy="tk-dates-form"

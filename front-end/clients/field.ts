@@ -246,8 +246,9 @@ export interface SubscriptionInput {
   overhead?: boolean;
 }
 
+/** REQ-1250: the customer can change too (the account's own) */
 export type SubscriptionPatch =
-  & Partial<Omit<SubscriptionInput, "customerId">>
+  & Partial<SubscriptionInput>
   & { active?: boolean };
 
 /** GET /field/regions — a zone with its worker, its crews (REQ-841) and its active subscriptions */
@@ -583,6 +584,12 @@ export const fieldClient = {
   /** REQ-841 — the crews staffing the zone, in order ([] clears) */
   staffRegionCrews: (id: string, crewIds: string[], opts?: ApiOptions) =>
     api.put<Region>(`/field/regions/${id}/worker`, { crewIds }, opts),
+  /** REQ-1251 — the zone's name and colour (#rrggbb); a name another zone has is 409 `zone_name_taken` */
+  updateRegion: (
+    id: string,
+    b: { name?: string; color?: string },
+    opts?: ApiOptions,
+  ) => api.put<Region>(`/field/regions/${id}`, b, opts),
 
   // ---- tasks (REQ-141) ----
   tasks: (date?: string, opts?: ApiOptions) =>
@@ -675,6 +682,19 @@ export const fieldClient = {
       `/field/batches/${id}/invoices/${invoiceId}/lines/${index}?key=${
         encodeURIComponent(key)
       }`,
+      opts,
+    ),
+  /** REQ-1249: edit one line of a draft — its words and price; `key` is the row as the page shows it (a stale page is 409) */
+  editLine: (
+    id: string,
+    invoiceId: string,
+    index: number,
+    b: { key: string; description: string; priceCents: number },
+    opts?: ApiOptions,
+  ) =>
+    api.put<BatchView>(
+      `/field/batches/${id}/invoices/${invoiceId}/lines/${index}`,
+      b,
       opts,
     ),
   send: (

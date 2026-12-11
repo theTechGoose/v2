@@ -234,3 +234,32 @@ export function withoutLine(items: StoredLine[], index: number, candidates: Batc
     },
   };
 }
+
+/**
+ * REQ-1249: line `index` of a draft as the office edited it — its words (`text`: what the line bills; on a
+ * structured line its service, the date and address around it kept) and its price — and the draft's amount,
+ * description and title / service dates (REQ-703) recomputed, as `withoutLine` does for a removal.
+ */
+export function withEditedLine(items: StoredLine[], index: number, edit: { text: string; priceCents: number }, candidates: BatchLine[], lang: "en" | "es" = "en") {
+  const item = items[index];
+  const text = edit.text.trim();
+  let description = text;
+  if (item.service) {
+    const parts = item.description.split(" — ");
+    if (parts.length >= 3 && parts[1] === item.service) description = [parts[0], text, ...parts.slice(2)].join(" — ");
+  }
+  const next: StoredLine = { ...item, description, price: edit.priceCents, ...(item.service ? { service: text } : {}) };
+  const rest = items.map((it, i) => (i === index ? next : it));
+  // the edited line names its new words (a one-line draft is titled by them)
+  const lines = rest.map((it, i) => (i === index ? { ...itemLine(it, candidates), description: text } : itemLine(it, candidates)));
+  return {
+    taskId: taskForItem(item, candidates),
+    line: next,
+    patch: {
+      lineItems: rest,
+      amount: rest.reduce((s, it) => s + it.price * (it.quantity ?? 1), 0),
+      description: rest.map((it) => it.description).join("\n"),
+      ...batchTitle(lines.filter((l) => l.date), lang),
+    },
+  };
+}
