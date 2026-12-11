@@ -258,8 +258,10 @@ describe("REQ-1171 /landing4 is the Monster Assist page of the November 2026 cre
     expect(src).toMatch(/SUPPORT_PHONE_HREF/);
     expect(src).toMatch(/<Footer /); // /landing3's footer: the address, the four LEGAL_LINKS, the year
     expect(read("front-end/components/Landing3Sections.tsx")).toMatch(
-      /export function Footer[\s\S]*BUSINESS_ADDRESS[\s\S]*LEGAL_LINKS/,
+      /export function Footer[\s\S]*<SiteAddressLink \/>[\s\S]*LEGAL_LINKS/,
     );
+    // REQ-1274 — the address is the one link every page shares; it reads the one source
+    expect(read("front-end/components/SiteAddress.tsx")).toMatch(/\{BUSINESS_ADDRESS\}/);
     for (const s of SOURCES.map(read)) {
       expect(s).not.toMatch(/855-362-8666|18553628666/);
       expect(s).not.toMatch(/https?:\/\/(www\.)?documonster\.com\//);

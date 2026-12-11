@@ -105,6 +105,11 @@ describe("REQ-367 the footer follows the EN/ES switch on every page", () => {
     ]);
     expect(valueImports("front-end/components/SiteFooterView.tsx")).toEqual([
       "../../shared/legal/contact.ts",
+      "./SiteAddress.tsx",
+    ]);
+    // REQ-1274 — the address link (it opens on a map) reads the same one module and nothing else
+    expect(valueImports("front-end/components/SiteAddress.tsx")).toEqual([
+      "../../shared/legal/contact.ts",
     ]);
     expect(valueImports("front-end/lib/live-lang.ts")).toEqual([
       "./lang.ts",

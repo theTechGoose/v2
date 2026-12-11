@@ -9,8 +9,10 @@
  * on the real deploy without an id.
  *
  * `<MetaPixelEvent>` is what a funnel page puts in its <Head> for the one
- * conversion that page is: Lead on the code page, CompleteRegistration on
- * the welcome wizard, Subscribe where the receipt lands.
+ * conversion that page is: Lead on the code page; AddPaymentInfo, Purchase
+ * and Subscribe where the receipt lands; StartTrial where a first pick of
+ * Monster Free comes back (REQ-1274 — CompleteRegistration is the app's
+ * first landing past setup, handed to the shell as `events`).
  */
 import {
   isPixelPage,
@@ -20,6 +22,10 @@ import {
   pixelEventScript,
   pixelNoscriptSrc,
 } from "../../shared/meta-pixel/pixel.ts";
+import {
+  autoEventsConfig,
+  pixelAutoEventsScript,
+} from "../../shared/meta-pixel/standard-events.ts";
 
 const CONFIG = typeof Deno !== "undefined"
   ? pixelConfig({
@@ -29,16 +35,43 @@ const CONFIG = typeof Deno !== "undefined"
   })
   : null;
 
-export default function MetaPixel({ path }: { path: string }) {
-  if (!CONFIG || !isPixelPage(path)) return null;
+/**
+ * REQ-1274 — `events`: what a page OUTSIDE the funnel says this one load is (the dashboard's
+ * registration landing, routes/dashboard/_middleware.ts). The pixel then loads for that load
+ * alone, quietly — Meta's own collection of button clicks and page metadata is off on a page of
+ * the app — fires those events, and runs no site-wide script. A funnel page gets the snippet, the
+ * site-wide events script (shared/meta-pixel/standard-events.ts: ViewContent, AddToCart,
+ * InitiateCheckout, Contact, FindLocation, Search) and any `events` after them.
+ */
+export default function MetaPixel(
+  { path, events }: { path: string; events?: readonly PixelEvent[] },
+) {
+  const funnel = isPixelPage(path);
+  const due = events ?? [];
+  if (!CONFIG || (!funnel && due.length === 0)) return null;
   return (
     <>
       <script
         data-meta-pixel-boot={CONFIG.mode}
         // Server-built snippet (the loader url and the id come from env, never from a request).
         // deno-lint-ignore react-no-danger
-        dangerouslySetInnerHTML={{ __html: pixelBootScript(CONFIG) }}
+        dangerouslySetInnerHTML={{
+          __html: pixelBootScript(CONFIG, { quiet: !funnel }),
+        }}
       />
+      {funnel
+        ? (
+          <script
+            data-meta-pixel-auto=""
+            // Server-built: the page's path (JSON, `<` escaped), the plans' prices, the house's links.
+            // deno-lint-ignore react-no-danger
+            dangerouslySetInnerHTML={{
+              __html: pixelAutoEventsScript(autoEventsConfig(path)),
+            }}
+          />
+        )
+        : null}
+      {due.map((event) => <MetaPixelEvent key={event.eventId} event={event} />)}
       {CONFIG.mode === "real"
         ? (
           <noscript>

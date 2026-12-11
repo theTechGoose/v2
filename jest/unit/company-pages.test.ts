@@ -182,7 +182,12 @@ describe("REQ-1190 /about says what DocuMonster is, who it is for, how the team 
     const src = read(VIEW);
     expect(src).toMatch(/SUPPORT_PHONE_DISPLAY/);
     expect(src).toMatch(/SUPPORT_PHONE_HREF/);
-    expect(src).toMatch(/BUSINESS_ADDRESS/);
+    // REQ-1274 — the address is the one link every page shares (it opens on a map: Meta's
+    // FindLocation), and that link reads it from the one source
+    expect(src).toMatch(/<SiteAddressLink \/>/);
+    expect(read("front-end/components/SiteAddress.tsx")).toMatch(
+      /\{BUSINESS_ADDRESS\}/,
+    );
     expect(src).toMatch(/SUPPORT_EMAIL/);
     expect(SUPPORT_EMAIL).toBe("hello@documonster.com");
     for (const ns of ["aboutPage", "ourClientsPage"]) {

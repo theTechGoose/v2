@@ -65,6 +65,13 @@ export interface User {
    * path is `UserStore.deferOnboarding` (POST /me/onboarding/deferred).
    */
   onboardingDeferred?: Partial<Record<string, string>>;
+  /**
+   * REQ-1274: when the account's registration was counted for the ads (its own first landing on
+   * the dashboard — Meta's CompleteRegistration). Once set it never changes, so no browser, device
+   * or later visit counts the account again. NEVER part of UpdateUserDto — the only write path is
+   * `UserStore.claimRegistration` (POST /me/registration).
+   */
+  registrationReportedAt?: string;
   createdAt: string;
   updatedAt: string;
 }

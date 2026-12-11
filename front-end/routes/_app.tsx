@@ -202,9 +202,11 @@ export default define.page(function App(ctx) {
             landings, the code page, the welcome wizard, the plan pages,
             settings, login) — Meta's loader on the real deploy with
             META_PIXEL_ID set, the app's own fake on the gate and a dev box,
-            nothing on the real deploy without an id. */
+            nothing on the real deploy without an id. REQ-1274: and for the
+            one load a route says is an ads event outside the funnel — the
+            dashboard's registration landing (ctx.state.pixelEvents). */
         }
-        <MetaPixel path={url.pathname} />
+        <MetaPixel path={url.pathname} events={ctx.state.pixelEvents} />
         {
           /* REQ-125: Crazy Egg's tracking script — theirs on the real deploy, the
             app's own fake on the gate and a dev box. REQ-1189: on every landing

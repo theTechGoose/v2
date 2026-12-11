@@ -249,6 +249,26 @@ export class UserStore {
   }
 
   /**
+   * REQ-1274: claim the account's registration for the ads — the stamp is written only if the
+   * record has none, atomically (two dashboard tabs opening at once count one registration).
+   * Answers the stamped record to the ONE caller that claimed it, null to everyone after.
+   * Kept off `update` so a PUT /me body can never carry the stamp.
+   */
+  async claimRegistration(id: string): Promise<User | null> {
+    const kv = await getKv();
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const entry = await kv.get<User>(["user", id]);
+      if (!entry.value || entry.value.registrationReportedAt) return null;
+      const now = new Date().toISOString();
+      const claimed: User = { ...entry.value, registrationReportedAt: now, updatedAt: now };
+      const res = await kv.atomic().check(entry).set(["user", id], claimed).commit();
+      if (res.ok) return claimed;
+      // the record moved under us (another tab's claim, or an unrelated save): read it again
+    }
+    return null;
+  }
+
+  /**
    * REQ-227: stamp one onboarding question deferred (the wizard step's Skip) with now-ISO; the
    * others are kept. REQ-504: or several at once ("Skip setup for now"). Kept off `update` so a PUT /me body can never carry a deferral.
    */

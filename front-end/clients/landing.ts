@@ -17,6 +17,11 @@ import type {
   AssistTrade,
 } from "../../shared/assist-lead/mod.ts";
 import type { LeadDraftSave } from "../../shared/lead-draft/mod.ts";
+import { firePixelEvent } from "../../shared/meta-pixel/pixel.ts"; // REQ-1274
+import {
+  contactFormEvent,
+  demoRequestEvents,
+} from "../../shared/meta-pixel/standard-events.ts"; // REQ-1274
 
 /** REQ-211 — every landing post also says the page it was made on and the ad on its URL (`?ad=`),
  *  read from the browser's location; on the server (no location) the input goes as it is.
@@ -113,6 +118,44 @@ export type DemoRequestResult =
   | { ok: false; reason: "too_many_attempts"; retryAfterMs: number }
   | { ok: false; reason: string };
 
+/** the browser's window as the pixel's helpers take it; undefined on a server */
+function pixelWindow(): Parameters<typeof firePixelEvent>[1] {
+  return typeof document === "undefined"
+    ? undefined
+    : globalThis as unknown as Parameters<typeof firePixelEvent>[1];
+}
+
+/**
+ * REQ-1274 — every landing form posts through this client, so this is where a request the SERVER
+ * TOOK becomes the ads' event, once per id per browser (the pixel's own guard): a demo on a day →
+ * Schedule, a call-me → Contact, a Monster Assist request → SubmitApplication — keyed by the
+ * Lead's id the server answered, the id the server's own copy carries. The Lead itself is sent
+ * here for a demo and a call (their forms never sent one); the Monster Assist form sends its own,
+ * as one with Google's (shared/campaign-events). Never on a refused request; never throws.
+ */
+function reportDemoRequest(input: DemoRequestInput, res: DemoRequestResult) {
+  try {
+    const w = pixelWindow();
+    if (!w || !res?.ok || !res.eventId) return;
+    if (input.mode !== "assist") {
+      firePixelEvent({ name: "Lead", eventId: res.eventId }, w);
+    }
+    for (const event of demoRequestEvents(input.mode, res.eventId, input.day)) {
+      firePixelEvent(event, w);
+    }
+  } catch { /* tracking never breaks a form */ }
+}
+
+/** REQ-1274 — the contact form the server took is the ads' Contact, keyed by a hash of the address */
+function reportContact(input: ContactInput, res: ContactResult) {
+  try {
+    const w = pixelWindow();
+    if (!w || !res?.ok) return;
+    const event = contactFormEvent({ email: input.email, phone: input.phone });
+    if (event) firePixelEvent(event, w);
+  } catch { /* tracking never breaks a form */ }
+}
+
 export const landingClient = {
   /** POST /auth/send-otp — initiate OTP login flow. */
   sendOtp(input: SendOtpInput, opts: ApiOptions = {}): Promise<SendOtpResult> {
@@ -147,7 +190,10 @@ export const landingClient = {
       "/demo-request",
       withLeadOrigin(input),
       opts,
-    );
+    ).then((res) => {
+      reportDemoRequest(input, res);
+      return res;
+    });
   },
 
   /** POST /contact — public inquiry form (backend ContactPublicController). */
@@ -155,6 +201,10 @@ export const landingClient = {
     input: ContactInput,
     opts: ApiOptions = {},
   ): Promise<ContactResult> {
-    return api.post<ContactResult>("/contact", withLeadOrigin(input), opts);
+    return api.post<ContactResult>("/contact", withLeadOrigin(input), opts)
+      .then((res) => {
+        reportContact(input, res);
+        return res;
+      });
   },
 };

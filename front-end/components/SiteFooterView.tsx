@@ -1,10 +1,10 @@
 import type { LegalDocId } from "../../shared/legal/terms.ts";
 import type { CompanyPageId } from "../../shared/site/company-pages.ts";
 import {
-  BUSINESS_ADDRESS,
   SUPPORT_PHONE_DISPLAY,
   SUPPORT_PHONE_HREF,
 } from "../../shared/legal/contact.ts";
+import { SiteAddressLink } from "./SiteAddress.tsx"; // REQ-1274
 
 /**
  * REQ-367 — the footer's words in one language: the policies grid's label and
@@ -132,7 +132,9 @@ export default function SiteFooterView(
         >
           {SUPPORT_PHONE_DISPLAY}
         </a>
-        <span data-site-address style={item}>{BUSINESS_ADDRESS}</span>
+        <span data-site-address style={item}>
+          <SiteAddressLink />
+        </span>
       </div>
     </footer>
   );
@@ -193,7 +195,9 @@ function CompactFooter(
       >
         {SUPPORT_PHONE_DISPLAY}
       </a>
-      <span data-site-address style={item}>{BUSINESS_ADDRESS}</span>
+      <span data-site-address style={item}>
+        <SiteAddressLink />
+      </span>
       <style>{COMPACT_PHONE_CSS}</style>
     </footer>
   );

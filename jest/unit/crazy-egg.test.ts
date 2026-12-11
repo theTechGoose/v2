@@ -110,16 +110,19 @@ describe("REQ-1189 every landing page carries the trackers — one made later in
     for (const p of ["/", "/landing", "/landing4", "/verify", "/welcome", "/login", "/settings", "/plan/pick"]) {
       expect([p, isPixelPage(p)]).toEqual([p, true]);
     }
-    for (const p of ["/dashboard", "/q/abc", "/contact", "/terms"]) {
+    for (const p of ["/dashboard", "/q/abc", "/terms"]) {
       expect([p, isPixelPage(p)]).toEqual([p, false]);
     }
+    // REQ-1274 — the company's pages carry the pixel now (the contact form is Meta's Contact)
+    expect(isPixelPage("/contact")).toBe(true);
   });
 
   it("REQ-1189 Google Tag Manager and the Google tag are in the app shell's head for every page, and the shell reads a landing page as Spanish-first from the same rule", () => {
     const app = read("front-end/routes/_app.tsx");
     expect(app).toMatch(/<GoogleTagManager \/>/);
     expect(app).toMatch(/<GoogleTag \/>/);
-    expect(app).toMatch(/<MetaPixel path=\{url\.pathname\} \/>/);
+    // REQ-1274 — the shell also hands the pixel what a page says this one load is (`events`)
+    expect(app).toMatch(/<MetaPixel\s+path=\{url\.pathname\}\s+events=\{ctx\.state\.pixelEvents\}\s*\/>/);
     expect(app).toMatch(/const spanishFirst = isLandingPage\(url\.pathname\)/);
     expect(app).not.toMatch(/url\.pathname === "\/landing5"/);
   });

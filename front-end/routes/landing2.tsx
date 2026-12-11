@@ -21,12 +21,12 @@ import {
 } from "../../shared/quote-flow/site-meta.ts";
 import { DEMO_TIMES, upcomingDemoDays } from "../../shared/demo-booking/mod.ts";
 import {
-  BUSINESS_ADDRESS,
   SUPPORT_PHONE_DISPLAY,
   SUPPORT_PHONE_HREF,
 } from "../../shared/legal/contact.ts";
 import { LEGAL_LINKS, type LegalDocId } from "../../shared/legal/terms.ts";
 import { COMPANY_PAGES } from "../../shared/site/company-pages.ts";
+import { SiteAddressLink } from "../components/SiteAddress.tsx"; // REQ-1274
 
 /**
  * REQ-081 — /landing2, the "conversion-first" website, made real: Spanish first like the other
@@ -559,7 +559,9 @@ export default define.page(function Landing2(ctx) {
                   {SUPPORT_PHONE_DISPLAY}
                 </a>
                 <a href={EMAIL_HREF}>hello@documonster.com</a>
-                <span data-site-address>{BUSINESS_ADDRESS}</span>
+                <span data-site-address>
+                  <SiteAddressLink />
+                </span>
               </div>
             </div>
             <nav class="l2-footer__legal" aria-label={t("footerLegalAria")}>

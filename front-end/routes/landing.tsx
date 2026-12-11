@@ -24,7 +24,6 @@ const TIER_PRICE: Record<string, string> = Object.fromEntries(
 
 // Toll-free support line + mailing address (REQ-044): one shared source.
 import {
-  BUSINESS_ADDRESS,
   SUPPORT_PHONE_DISPLAY,
   SUPPORT_PHONE_HREF,
 } from "../../shared/legal/contact.ts";
@@ -33,6 +32,7 @@ import {
   COMPANY_PAGES,
   type CompanyPageId,
 } from "../../shared/site/company-pages.ts";
+import { SiteAddressLink } from "../components/SiteAddress.tsx"; // REQ-1274
 
 /** REQ-067/076 — this page's dictionary key for each policy link's label. */
 /** REQ-1192 — the company pages' labels in this page's dictionary */
@@ -264,7 +264,11 @@ export default define.page(function PromoLanding(ctx) {
                 promise different things at the same price. */
             }
             <div class="pm-plans">
-              <div class="pm-plan" data-cy="pricing-plan">
+              <div
+                class="pm-plan"
+                data-cy="pricing-plan"
+                data-plan={PUBLIC_PLANS[0].id}
+              >
                 <h3 class="pm-plan__name" data-cy="pricing-plan-name">
                   {t("pricingFreeName")}
                 </h3>
@@ -285,7 +289,11 @@ export default define.page(function PromoLanding(ctx) {
                 </a>
               </div>
 
-              <div class="pm-plan pm-plan--featured" data-cy="pricing-plan">
+              <div
+                class="pm-plan pm-plan--featured"
+                data-cy="pricing-plan"
+                data-plan={PUBLIC_PLANS[1].id}
+              >
                 <span class="pm-plan__badge">{t("pricingBadge")}</span>
                 <h3 class="pm-plan__name" data-cy="pricing-plan-name">
                   {t("pricingMonsterName")}
@@ -307,7 +315,11 @@ export default define.page(function PromoLanding(ctx) {
                 </a>
               </div>
 
-              <div class="pm-plan" data-cy="pricing-plan">
+              <div
+                class="pm-plan"
+                data-cy="pricing-plan"
+                data-plan={PUBLIC_PLANS[2].id}
+              >
                 <h3 class="pm-plan__name" data-cy="pricing-plan-name">
                   {t("pricingAssistName")}
                 </h3>
@@ -328,7 +340,11 @@ export default define.page(function PromoLanding(ctx) {
                 </a>
               </div>
 
-              <div class="pm-plan pm-plan--custom" data-cy="pricing-plan">
+              <div
+                class="pm-plan pm-plan--custom"
+                data-cy="pricing-plan"
+                data-plan={PUBLIC_PLANS[3].id}
+              >
                 <h3 class="pm-plan__name" data-cy="pricing-plan-name">
                   {t("pricingProjectsName")}
                 </h3>
@@ -383,7 +399,7 @@ export default define.page(function PromoLanding(ctx) {
                 {SUPPORT_PHONE_DISPLAY}
               </a>
               <span class="pm-footer__address" data-site-address>
-                {BUSINESS_ADDRESS}
+                <SiteAddressLink />
               </span>
             </div>
             {/* REQ-067/076 — the four policy links, broken out, from the one list */}

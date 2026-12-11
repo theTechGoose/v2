@@ -32,5 +32,14 @@ export const BUSINESS_ADDRESS_PARTS = {
 export const BUSINESS_ADDRESS =
   `${BUSINESS_ADDRESS_PARTS.street}, ${BUSINESS_ADDRESS_PARTS.city}, ${BUSINESS_ADDRESS_PARTS.region} ${BUSINESS_ADDRESS_PARTS.postalCode}`;
 
+/**
+ * REQ-1274 — the address on a map: what the printed address links to, so a person looking for
+ * where DocuMonster is finds it (and the ads' FindLocation has its moment).
+ */
+export const BUSINESS_MAP_HREF =
+  `https://www.google.com/maps/search/?api=1&query=${
+    encodeURIComponent(BUSINESS_ADDRESS)
+  }`;
+
 /** REQ-1190 — the team's inbox, the address the landing pages print. */
 export const SUPPORT_EMAIL = "hello@documonster.com";

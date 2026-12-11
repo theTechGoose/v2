@@ -15,7 +15,7 @@ export function dollars(cents: number): string {
 }
 
 export function PlanCards(
-  { plans, lang, featuredId, disabled, back, merchant, note }: {
+  { plans, lang, featuredId, disabled, back, merchant, note, pxUser }: {
     plans: readonly PricingPlan[];
     lang: Lang;
     /** the card drawn as the recommended one */
@@ -28,6 +28,9 @@ export function PlanCards(
     /** REQ-127 — ONE line under the card saying exactly what picking it does ("Upgrade · $300
      *  today, then $399/month"); null = no line */
     note?: (plan: PricingPlan) => string | null;
+    /** REQ-1274 — the account picking: the ads' InitiateCheckout carries an id made of the plan,
+     *  the account and the day, the one the server's copy of the same pick carries */
+    pxUser?: string;
   },
 ) {
   return (
@@ -38,6 +41,7 @@ export function PlanCards(
           method="post"
           action="/plan/pick"
           class="plan-card-form"
+          data-px-user={pxUser}
         >
           <input type="hidden" name="planId" value={p.id} />
           <input type="hidden" name="back" value={back} />

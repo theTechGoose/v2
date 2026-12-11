@@ -14,9 +14,15 @@
  * known is left out, never sent empty. Nothing here reads the environment or the network.
  */
 
+import type { PixelEventName } from "#meta-pixel/pixel.ts";
+
+/** a custom_data value as Meta takes it: `value` a number, `content_ids` an array (REQ-1274) */
+export type CapiCustomValue = string | number | boolean | string[];
+
 /** one event of the Conversions API's `data` array */
 export interface CapiEvent {
-  event_name: "Lead";
+  /** REQ-1274 — any of Meta's standard events, named as the browser's pixel names it */
+  event_name: PixelEventName;
   /** Unix seconds */
   event_time: number;
   event_id: string;
@@ -32,17 +38,16 @@ export interface CapiEvent {
     fbp?: string;
     fbc?: string;
   };
-  custom_data?: Record<string, string>;
+  custom_data?: Record<string, CapiCustomValue>;
 }
 
-export interface CapiLeadInput {
-  /** the browser's eventID for the same moment */
-  eventId: string;
+/** who and where a conversion happened — everything but the event's own name and id */
+export interface CapiWho {
   eventTimeMs: number;
-  /** the page the form was sent from */
+  /** the page the moment happened on */
   sourceUrl: string;
   /** E.164 */
-  phone: string;
+  phone?: string;
   email?: string;
   /** the person's name as typed */
   name?: string;
@@ -50,6 +55,21 @@ export interface CapiLeadInput {
   userAgent?: string;
   fbp?: string;
   fbc?: string;
+  /** what the moment was: its kind, its page, its campaign, Meta's own keys (value, currency …) */
+  custom?: Record<string, CapiCustomValue>;
+}
+
+/** REQ-1274 — any standard event: its name and the browser's eventID for the same moment */
+export interface CapiEventInput extends CapiWho {
+  eventName: PixelEventName;
+  eventId: string;
+}
+
+export interface CapiLeadInput extends Omit<CapiWho, "custom"> {
+  /** the browser's eventID for the same moment */
+  eventId: string;
+  /** E.164 */
+  phone: string;
   /** what the lead was: its kind, its page, its campaign */
   custom?: Record<string, string>;
 }
@@ -67,11 +87,23 @@ export async function sha256Hex(value: string): Promise<string> {
 const hashed = async (value: string): Promise<string[] | undefined> =>
   value ? [await sha256Hex(value)] : undefined;
 
-/** the Lead, as Meta's Conversions API takes it */
-export async function capiLeadEvent(input: CapiLeadInput): Promise<CapiEvent> {
+/** a custom value worth sending: a non-empty string, a finite number, a boolean, a list of non-empty strings */
+function keptValue(v: unknown): CapiCustomValue | undefined {
+  if (typeof v === "string") return v !== "" ? v : undefined;
+  if (typeof v === "number") return Number.isFinite(v) ? v : undefined;
+  if (typeof v === "boolean") return v;
+  if (Array.isArray(v)) {
+    const list = v.filter((x): x is string => typeof x === "string" && x !== "");
+    return list.length > 0 ? list : undefined;
+  }
+  return undefined;
+}
+
+/** REQ-1274 — any standard event, as Meta's Conversions API takes it */
+export async function capiEvent(input: CapiEventInput): Promise<CapiEvent> {
   const names = (input.name ?? "").trim().toLowerCase().split(/\s+/).filter(Boolean);
   const em = await hashed((input.email ?? "").trim().toLowerCase());
-  const ph = await hashed(input.phone.replace(/\D/g, ""));
+  const ph = await hashed((input.phone ?? "").replace(/\D/g, ""));
   const fn = await hashed(names[0] ?? "");
   const ln = await hashed(names.length > 1 ? names[names.length - 1] : "");
   const ip = publicIp(input.clientIp);
@@ -85,17 +117,68 @@ export async function capiLeadEvent(input: CapiLeadInput): Promise<CapiEvent> {
     ...(input.fbp?.trim() ? { fbp: input.fbp.trim() } : {}),
     ...(input.fbc?.trim() ? { fbc: input.fbc.trim() } : {}),
   };
-  const custom = Object.fromEntries(
-    Object.entries(input.custom ?? {}).filter(([, v]) => typeof v === "string" && v !== ""),
-  );
+  const custom: Record<string, CapiCustomValue> = {};
+  for (const [k, v] of Object.entries(input.custom ?? {})) {
+    const kept = keptValue(v);
+    if (kept !== undefined) custom[k] = kept;
+  }
   return {
-    event_name: "Lead",
+    event_name: input.eventName,
     event_time: Math.floor(input.eventTimeMs / 1000),
     event_id: input.eventId,
     action_source: "website",
     event_source_url: input.sourceUrl,
     user_data,
     ...(Object.keys(custom).length > 0 ? { custom_data: custom } : {}),
+  };
+}
+
+/** the Lead, as Meta's Conversions API takes it */
+export function capiLeadEvent(input: CapiLeadInput): Promise<CapiEvent> {
+  return capiEvent({ ...input, eventName: "Lead" });
+}
+
+/** what a page may forward of its browser (REQ-1274: the dashboard's server-side render) */
+export interface BrowserContext {
+  sourceUrl: string;
+  userAgent?: string;
+  clientIp?: string;
+  fbp?: string;
+  fbc?: string;
+}
+
+const MAX_USER_AGENT = 512;
+
+/**
+ * REQ-1274 — the browser context a page forwards in a POST body, cleaned: it is untrusted, so only
+ * an absolute http(s) page (else `fallbackUrl`), a public address, the pixel's own cookie shapes
+ * and a bounded user agent are kept; anything else is dropped, never sent.
+ */
+export function browserContextOf(body: unknown, fallbackUrl: string): BrowserContext {
+  const b = body && typeof body === "object" && !Array.isArray(body)
+    ? body as Record<string, unknown>
+    : {};
+  const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  let sourceUrl = fallbackUrl;
+  const raw = str(b.sourceUrl);
+  if (raw) {
+    try {
+      const u = new URL(raw);
+      if (u.protocol === "https:" || u.protocol === "http:") sourceUrl = u.href;
+    } catch {
+      // not a URL: the fallback
+    }
+  }
+  const userAgent = str(b.userAgent).slice(0, MAX_USER_AGENT);
+  const clientIp = publicIp(str(b.clientIp));
+  const fbp = fbpOf(str(b.fbp));
+  const fbc = fbpOf(str(b.fbc)); // the click id's cookie has the same shape; a bare fbclid is not one
+  return {
+    sourceUrl,
+    ...(userAgent ? { userAgent } : {}),
+    ...(clientIp ? { clientIp } : {}),
+    ...(fbp ? { fbp } : {}),
+    ...(fbc ? { fbc } : {}),
   };
 }
 

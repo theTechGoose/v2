@@ -14,10 +14,7 @@ import {
   absoluteUrl,
   socialMetaTags,
 } from "../../shared/quote-flow/site-meta.ts";
-import {
-  BUSINESS_ADDRESS,
-  SUPPORT_PHONE_HREF,
-} from "../../shared/legal/contact.ts";
+import { SUPPORT_PHONE_HREF } from "../../shared/legal/contact.ts";
 import { LEGAL_LINKS, type LegalDocId } from "../../shared/legal/terms.ts";
 import { COMPANY_PAGES } from "../../shared/site/company-pages.ts";
 import {
@@ -29,6 +26,7 @@ import {
   Tick,
   VANITY,
 } from "../components/Landing3Sections.tsx";
+import { SiteAddressLink } from "../components/SiteAddress.tsx"; // REQ-1274
 
 /**
  * REQ-149 — /landing5, the "Landing v5" Meta ads page (landing-variations/v5, Nov 3): the simple
@@ -243,7 +241,9 @@ export default define.page(function Landing5(ctx) {
           <div class="l5-footer__in">
             <span>
               {t("copyright", { year })} ·{" "}
-              <span data-site-address>{BUSINESS_ADDRESS}</span>
+              <span data-site-address>
+                <SiteAddressLink />
+              </span>
             </span>
             <nav class="l5-footer__links" aria-label={t("footerLegalAria")}>
               <a href={EMAIL_HREF}>{EMAIL}</a>

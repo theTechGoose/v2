@@ -21,6 +21,10 @@
  * request, the stories (e2e/try-monster-assist) drive the page.
  */
 import * as fs from "fs";
+import {
+  autoEventsConfig,
+  pixelAutoEventsScript,
+} from "../../shared/meta-pixel/standard-events";
 import * as path from "path";
 import {
   CAMPAIGN_PAGES,
@@ -388,10 +392,12 @@ describe("REQ-1209 the conversion events: a name, a trigger and a destination ea
       name: "VideoView",
       kind: "custom",
     });
-    expect(campaignEventDef("phone_click").meta).toEqual({
-      name: "Contact",
-      kind: "standard",
-    });
+    // REQ-1274: a phone link's Contact is the site-wide events script's, on every pixel page —
+    // this page included — so the campaign's own event names none (one click, one Contact)
+    expect(campaignEventDef("phone_click").meta).toBeNull();
+    const page = autoEventsConfig("/try-monster-assist");
+    expect([page.landing, page.app]).toEqual([true, false]);
+    expect(pixelAutoEventsScript(page)).toContain("track('Contact'");
     // a failed submission is a diagnostic of its own and never a Meta event
     expect(campaignEventDef("form_error").meta).toBeNull();
   });

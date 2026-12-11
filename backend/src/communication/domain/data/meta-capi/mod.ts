@@ -2,13 +2,18 @@ import { Injectable } from "#danet/core";
 import { onRealDeploy } from "@core/business/real-deploy/mod.ts";
 import {
   type CapiEvent,
+  capiEvent,
+  type CapiEventInput,
   capiEventsUrl,
-  capiLeadEvent,
   type CapiLeadInput,
+  type CapiWho,
 } from "@communication/domain/business/meta-capi/mod.ts";
-import { pixelDatasetId } from "#meta-pixel/pixel.ts";
+import { pixelDatasetId, type PixelEvent } from "#meta-pixel/pixel.ts";
 
-export type { CapiLeadInput };
+export type { CapiEventInput, CapiLeadInput };
+
+/** REQ-1274 — who and where a shared PixelEvent happened; its time defaults to now */
+export type CapiTrackInput = Omit<CapiWho, "eventTimeMs"> & { eventTimeMs?: number };
 
 export interface CapiResult {
   ok: boolean;
@@ -58,10 +63,30 @@ export class MetaCapi {
   /** the fake's record: what would have gone to Meta (bounded) */
   sent: CapiEvent[] = [];
 
-  async lead(input: CapiLeadInput): Promise<CapiResult> {
+  /** REQ-1211 — the Lead: `send` with the name Lead */
+  lead(input: CapiLeadInput): Promise<CapiResult> {
+    return this.send({ ...input, eventName: "Lead" });
+  }
+
+  /**
+   * REQ-1274 — a shared builder's event (shared/meta-pixel) as it is: its name, its id, its params
+   * as the event's custom data (over the caller's own custom keys), with who and where.
+   */
+  track(event: PixelEvent, who: CapiTrackInput): Promise<CapiResult> {
+    return this.send({
+      ...who,
+      eventTimeMs: who.eventTimeMs ?? Date.now(),
+      eventName: event.name,
+      eventId: event.eventId,
+      custom: { ...(who.custom ?? {}), ...(event.params ?? {}) },
+    });
+  }
+
+  /** REQ-1274 — any standard event, with exactly the Lead's behaviour; never throws */
+  async send(input: CapiEventInput): Promise<CapiResult> {
     let event: CapiEvent;
     try {
-      event = await capiLeadEvent(input);
+      event = await capiEvent(input);
     } catch (err) {
       return { ok: false, mode: "off", reason: `build_failed: ${(err as Error).name}` };
     }

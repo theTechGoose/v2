@@ -118,7 +118,9 @@ describe("REQ-106 pay hand-off", () => {
     expect(island).not.toContain("i18n"); // the words come from the route: the island carries no dictionary
     // the pick sends the browser there
     const pick = readFileSync(join(__dirname, "../../front-end/routes/plan/pick.tsx"), "utf8");
-    expect(pick).toContain("redirect(afterPickOf(r.data, back))");
+    // REQ-1274 — the same place, held in `next`: a first pick of Monster Free adds its marker to it
+    expect(pick).toContain("const next = afterPickOf(r.data, back);");
+    expect(pick).toContain("return redirect(next);");
   });
 
   test("REQ-106 the cards pages show a pending pick as its page, as being prepared, or as the cards again after a refusal", () => {

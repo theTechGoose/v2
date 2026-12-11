@@ -3,6 +3,7 @@ import { getSessionId, loadUser } from "../../lib/auth.ts";
 import { ssrBackendPostAuthed } from "../../lib/backend-fetch.ts";
 import type { UserPlan } from "../../clients/profile.ts";
 import { afterPickOf, backOf, merchantOf, pickErrorQuery } from "../../lib/plan-return.ts";
+import { trialMarker } from "../../../shared/meta-pixel/standard-events.ts";
 
 /**
  * POST /plan/pick (REQ-055/059) — a plan card is a form that posts here (`planId`, `back`), and
@@ -13,6 +14,10 @@ import { afterPickOf, backOf, merchantOf, pickErrorQuery } from "../../lib/plan-
  * on the account; `?plan=error` — the CRM did not answer). Without a session: the front page.
  * REQ-106 — the paid pick answers at once, pending with no page yet: the browser goes to the
  * hand-off page (/plan/pay), which waits for the page and moves there the moment it is minted.
+ * REQ-1274 — Monster Free picked as the account's FIRST plan (the backend's reply says so:
+ * `trialStarted` — shared/meta-pixel isTrialStart) goes back with `px=trial:<account>`: the page it
+ * lands on, the wizard or Settings → Billing, fires the ads' StartTrial with the id the server
+ * sent its own copy under. Free picked after any other plan is a downgrade and carries nothing.
  */
 export const handler = define.handlers({
   async POST(ctx) {
@@ -26,7 +31,13 @@ export const handler = define.handlers({
     const r = await ssrBackendPostAuthed<UserPlan>("/me/plan", { planId, back, ...(merchant ? { merchant } : {}) }, getSessionId(ctx.req))
       .catch(() => ({ ok: false as const, status: 0 }));
     if (!r.ok || !r.data) return redirect(`${back}${pickErrorQuery(r.status)}`);
-    return redirect(afterPickOf(r.data, back));
+    const next = afterPickOf(r.data, back);
+    if (r.data.trialStarted === true && r.data.status === "free") {
+      const to = new URL(next, ctx.url);
+      to.searchParams.set("px", trialMarker(user.id));
+      return redirect(to.pathname + to.search);
+    }
+    return redirect(next);
   },
 });
 

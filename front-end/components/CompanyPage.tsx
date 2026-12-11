@@ -11,7 +11,6 @@ import {
   otherCompanyPage,
 } from "../../shared/site/company-pages.ts";
 import {
-  BUSINESS_ADDRESS,
   SUPPORT_EMAIL,
   SUPPORT_PHONE_DISPLAY,
   SUPPORT_PHONE_HREF,
@@ -22,6 +21,7 @@ import {
   organizationJsonLd,
   socialMetaTags,
 } from "../../shared/quote-flow/site-meta.ts";
+import { SiteAddressLink } from "./SiteAddress.tsx"; // REQ-1274
 
 /** Art, Ben, Sergio and Keren — the team the landing pages show (landing3.team.*) */
 const TEAM = [
@@ -277,7 +277,9 @@ function AboutSections(
             <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>
           </dd>
           <dt>{t("s4.addressLbl")}</dt>
-          <dd data-site-address>{BUSINESS_ADDRESS}</dd>
+          <dd data-site-address>
+            <SiteAddressLink />
+          </dd>
         </dl>
         <Ctas t={t} lang={lang} back={back} />
       </section>

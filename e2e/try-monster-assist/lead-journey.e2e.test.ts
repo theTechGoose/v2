@@ -119,6 +119,12 @@ function seen(page: Page): Promise<Seen> {
     };
   });
 }
+/** REQ-1274 — what the visitor DID, as the pixel was told: everything but the views (the page
+ *  opened, its plans scrolled into view), which arrive whenever the page shows them */
+const did = (s: Seen) =>
+  s.pixel.filter((p) => p.name !== "ViewContent").map((p) =>
+    `${p.method}:${p.name}`
+  );
 const names = (s: Seen) => ({
   layer: s.layer.map((e) => String(e.event)),
   ga: s.ga.map((e) => e.name),
@@ -271,8 +277,17 @@ Deno.test("REQ-1213 REQ-1209 REQ-1210 REQ-1211: the lead journey from a tagged a
       "cta_click",
       "one cta_click for Google Analytics",
     );
+    // REQ-1274 — opening a landing page is Meta's ViewContent (the site-wide script), before any
+    // click; the page's plans scrolling into view is another, whenever that happens — so what the
+    // visitor DID is read apart from what they saw
     expect.eq(
-      all.pixel.map((p) => `${p.method}:${p.name}`).join(","),
+      (all.pixel[0]?.name ?? "") + " " +
+        String(all.pixel[0]?.params.content_category ?? ""),
+      "ViewContent landing_page",
+      "the pixel's first event is the page's ViewContent",
+    );
+    expect.eq(
+      did(all).join(","),
       "trackCustom:CTAClick",
       "one CTAClick on the pixel",
     );
@@ -289,10 +304,12 @@ Deno.test("REQ-1213 REQ-1209 REQ-1210 REQ-1211: the lead journey from a tagged a
       "a phone_click, apart",
     );
     expect.eq(all.layer[1].click_location, "team", "from the team section");
+    // REQ-1274 — the Contact comes from the site-wide script now (every pixel page's phone links),
+    // and the campaign's own phone_click no longer names a Meta event: still exactly one
     expect.eq(
-      all.pixel.map((p) => `${p.method}:${p.name}`).join(","),
+      did(all).join(","),
       "trackCustom:CTAClick,track:Contact",
-      "Contact on the pixel",
+      "one Contact on the pixel",
     );
 
     // ---- the form: its start, once, and each step it reaches
@@ -446,6 +463,14 @@ Deno.test("REQ-1213 REQ-1209 REQ-1210 REQ-1211: the lead journey from a tagged a
       [lead.method, lead.eventID].join(" "),
       `track ${answer.eventId}`,
       "the pixel's Lead carries the server's event id (Meta counts the two as one)",
+    );
+    // REQ-1274 — a Monster Assist request with its qualifying answers is also Meta's SubmitApplication
+    expect.eq(
+      all.pixel.filter((p) => p.name === "SubmitApplication").map((p) =>
+        `${p.method} ${p.eventID}`
+      ).join(","),
+      `track apply:${String(answer.eventId).slice("lead:".length)}`,
+      "one SubmitApplication, keyed by the lead — the id the server sends its copy under",
     );
     const ga = all.ga.find((e) => e.name === "generate_lead")!;
     expect.eq(

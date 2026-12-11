@@ -1,6 +1,5 @@
 import { asset, Head } from "fresh/runtime";
 import {
-  BUSINESS_ADDRESS,
   SUPPORT_PHONE_DISPLAY,
   SUPPORT_PHONE_HREF,
 } from "../../shared/legal/contact.ts";
@@ -37,6 +36,7 @@ import PhoneChat, {
   type Bubble,
   type QuoteCopy,
 } from "../islands/PhoneChat.tsx";
+import { SiteAddressLink } from "../components/SiteAddress.tsx"; // REQ-1274
 
 /** ES rotor phrase per word ("cotizaciones" → "las cotizaciones."), so each
  *  rotating word carries its OWN agreeing article (P-16) instead of the hero
@@ -996,7 +996,7 @@ export default define.page(async function Landing(ctx) {
               client-side language toggle keeps working. */
           }
           <div class="pricing-tiers">
-            <div class="tier" data-cy="pricing-plan">
+            <div class="tier" data-cy="pricing-plan" data-plan={PUBLIC_PLANS[0].id}>
               <div
                 class="tier-name"
                 data-i18n="price.t1.name"
@@ -1029,7 +1029,7 @@ export default define.page(async function Landing(ctx) {
               </a>
             </div>
 
-            <div class="tier featured" data-cy="pricing-plan">
+            <div class="tier featured" data-cy="pricing-plan" data-plan={PUBLIC_PLANS[1].id}>
               <span class="tier-badge" data-i18n="price.t2.badge">
                 {t("price.t2.badge")}
               </span>
@@ -1065,7 +1065,7 @@ export default define.page(async function Landing(ctx) {
               </a>
             </div>
 
-            <div class="tier" data-cy="pricing-plan">
+            <div class="tier" data-cy="pricing-plan" data-plan={PUBLIC_PLANS[2].id}>
               <div
                 class="tier-name"
                 data-i18n="price.t3.name"
@@ -1098,7 +1098,7 @@ export default define.page(async function Landing(ctx) {
               </a>
             </div>
 
-            <div class="tier tier--custom" data-cy="pricing-plan">
+            <div class="tier tier--custom" data-cy="pricing-plan" data-plan={PUBLIC_PLANS[3].id}>
               <div
                 class="tier-name"
                 data-i18n="price.t4.name"
@@ -1354,7 +1354,7 @@ export default define.page(async function Landing(ctx) {
               {SUPPORT_PHONE_DISPLAY}
             </a>
             <span class="footer-address" data-site-address>
-              {BUSINESS_ADDRESS}
+              <SiteAddressLink />
             </span>
           </div>
           <div class="copy" data-i18n="footer.copy">{t("footer.copy")}</div>

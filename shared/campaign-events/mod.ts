@@ -102,7 +102,10 @@ export const CAMPAIGN_EVENTS: readonly CampaignEventDef[] = [
   {
     id: "phone_click",
     ga4: "phone_click",
-    meta: { name: "Contact", kind: "standard" },
+    // REQ-1274: the pixel's Contact for a phone link is sent by the site-wide events script on
+    // EVERY pixel page (shared/meta-pixel/standard-events.ts), this one included — so this event
+    // names no Meta event of its own, or one click would be two Contacts.
+    meta: null,
     server: false,
     primary: false,
     trigger:

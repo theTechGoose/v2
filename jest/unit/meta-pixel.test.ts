@@ -87,6 +87,10 @@ describe("REQ-080 a Meta Pixel on the ad funnel, behind META_PIXEL_ID", () => {
         "/pay/fake",
         "/settings",
         "/login",
+        // REQ-1274 — the company's pages, where a Contact happens
+        "/contact",
+        "/about",
+        "/our-clients",
       ]
     ) {
       expect([p, isPixelPage(p)]).toEqual([p, true]);
@@ -103,7 +107,6 @@ describe("REQ-080 a Meta Pixel on the ad funnel, behind META_PIXEL_ID", () => {
         "/s/abc",
         "/terms",
         "/privacy",
-        "/contact",
         "/admin",
         "/api/me",
       ]
@@ -146,6 +149,7 @@ describe("REQ-080 a Meta Pixel on the ad funnel, behind META_PIXEL_ID", () => {
     expect(reg).toEqual({
       name: "CompleteRegistration",
       eventId: "reg:user_42",
+      params: { status: true }, // REQ-1274
     });
 
     // the receipt's way back carries one marker; the page it lands on turns it into the event
@@ -194,20 +198,28 @@ describe("REQ-080 a Meta Pixel on the ad funnel, behind META_PIXEL_ID", () => {
     expect(app).toMatch(
       /import MetaPixel from "\.\.\/components\/MetaPixel\.tsx"/,
     );
-    expect(app).toMatch(/<MetaPixel path=\{url\.pathname\} \/>/);
+    // REQ-1274: and the events a route says this one load is (the dashboard's registration landing)
+    expect(app).toMatch(
+      /<MetaPixel path=\{url\.pathname\} events=\{ctx\.state\.pixelEvents\} \/>/,
+    );
     const verify = read("front-end/routes/verify.tsx");
     expect(verify).toMatch(/searchParams\.get\("px"\) === "lead"/);
     expect(verify).toMatch(/<MetaPixelEvent event=\{leadEvent\(phone\)\} \/>/);
     const welcome = read("front-end/routes/welcome.tsx");
-    // REQ-229: only the account's own session (jest/unit/meta-pixel-registration.test.ts)
-    expect(welcome).toMatch(/registrationForRequest\(ctx\.req\)/);
-    expect(welcome).toMatch(/<MetaPixelEvent event=\{registered\} \/>/);
-    expect(welcome).toMatch(
-      /subscribeEventFrom\(ctx\.url\.searchParams\.get\("px"\)\)/,
+    // REQ-1274: the registration moved to the account's first dashboard landing (the gate asks
+    // the backend — jest/unit/meta-standard-events.test.ts); the wizard counts none
+    expect(welcome).not.toMatch(/registrationEvent|registrationForRequest/);
+    expect(read("front-end/routes/dashboard/_middleware.ts")).toMatch(
+      /claimRegistration\(ctx\.req, user, remoteIp\(ctx\.info\)\)/,
     );
+    // the receipt's marker: Subscribe (REQ-080) with AddPaymentInfo and Purchase beside it (REQ-1274)
+    expect(welcome).toMatch(/const px = ctx\.url\.searchParams\.get\("px"\);/);
+    expect(welcome).toMatch(/receiptEvents\(px\)/);
     const settings = read("front-end/routes/settings/index.tsx");
-    expect(settings).toMatch(
-      /subscribeEventFrom\(ctx\.url\.searchParams\.get\("px"\)\)/,
+    expect(settings).toMatch(/const px = ctx\.url\.searchParams\.get\("px"\);/);
+    expect(settings).toMatch(/receiptEvents\(px\)/);
+    expect(read("shared/meta-pixel/standard-events.ts")).toMatch(
+      /const subscribe = subscribeEventFrom\(marker\);/,
     );
     const ret = read("front-end/routes/plan/return.tsx");
     expect(ret).toMatch(/subscribeMarker\(/);
@@ -252,9 +264,15 @@ describe("REQ-080 a Meta Pixel on the ad funnel, behind META_PIXEL_ID", () => {
   });
 
   it("REQ-080 the stories read the pixel's events from the fake on the gate and from the real pixel's requests on the user's own headed prod run", () => {
-    const story = read("e2e/meta-pixel/meta-pixel.e2e.test.ts");
+    // REQ-1274 — the reading moved to the module the pixel's story files share
+    expect(read("e2e/meta-pixel/meta-pixel.e2e.test.ts")).toMatch(
+      /from "\.\/_pixel\.ts"/,
+    );
+    const story = read("e2e/meta-pixel/_pixel.ts");
     expect(story).toMatch(/__pmPixel/);
-    expect(story).toMatch(/www\.facebook\.com\/tr/);
+    expect(story).toMatch(/www\.facebook\.com/);
     expect(story).toMatch(/page\.on\("request"/);
+    // and an event sent on the way out of a page is read off the fake's console lines
+    expect(story).toMatch(/page\.on\("console"/);
   });
 });

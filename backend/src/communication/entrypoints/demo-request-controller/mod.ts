@@ -14,6 +14,7 @@ import {
   fbpOf,
 } from "@communication/domain/business/meta-capi/mod.ts";
 import { leadEvent } from "#meta-pixel/pixel.ts";
+import { demoRequestEvents } from "#meta-pixel/standard-events.ts"; // REQ-1274
 import { absoluteUrl, SITE_ORIGIN } from "#quote-flow/site-meta.ts";
 import { UTM_KEYS } from "#lead-origin/mod.ts";
 import {
@@ -47,6 +48,8 @@ const WINDOW_MS = 60 * 60 * 1000;
  * phone — shared/meta-pixel leadEvent), and answers that id (`eventId`) so the browser uses the
  * very one; `capi` says whether the server's copy went. Only after everything above succeeded —
  * a refused or rate-limited request reports nothing — and never a reason to fail the lead.
+ * REQ-1274 — after the Lead, what the request is goes too (shared demoRequestEvents, keyed by the
+ * Lead's id): Schedule for a demo on a day, Contact for a call, SubmitApplication for Monster Assist.
  *
  * Rate-limited per phone at 5 an hour; a malformed body answers `{ ok:false, reason:"invalid",
  * field }` in the 200 envelope the other public forms use (ContactPublicController).
@@ -114,8 +117,7 @@ export class DemoRequestController {
     const page = req.origin?.page ?? "/";
     const referer = header("referer") ?? "";
     const utm = req.origin?.utm;
-    const reported = await this.capi.lead({
-      eventId,
+    const who = {
       eventTimeMs: now,
       // the page the form was on, with the tags it was opened with — when the browser says so and
       // it is this site's; else the page the form named
@@ -138,7 +140,20 @@ export class DemoRequestController {
           UTM_KEYS.filter((k) => utm?.[k]).map((k) => [k, utm![k] as string]),
         ),
       },
-    });
+    };
+    const reported = await this.capi.lead({ ...who, eventId });
+    // REQ-1274 — and what the request is, with the id the page's pixel fires it with: a demo on a
+    // day → Schedule, a call → Contact, an assist request → SubmitApplication. Never a reason to
+    // fail the lead, never a change to the reply.
+    for (const ev of demoRequestEvents(req.mode, eventId, req.day)) {
+      try {
+        await this.capi.track(ev, who);
+      } catch (e) {
+        console.warn(
+          `[demo-request] ${ev.name} not reported: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      }
+    }
 
     return ctx.json({
       ok: true,
