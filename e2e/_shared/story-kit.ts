@@ -18,6 +18,36 @@ export function storyPhone(): string {
   return `+1512${exchange}${line}`;
 }
 
+/**
+ * A worker cell nobody holds, as ten digits — fictional (555-01xx, in one of
+ * ten area codes). A worker's cell is their sign-in and unique across ALL
+ * accounts, so the story's own (new) account cannot know which are taken:
+ * a throwaway worker proves the cell free and is deleted again. (REQ-1238's
+ * story looked only at its own account and met a held cell 14 times in 100
+ * on a long-lived dev database, 2026-12-11.)
+ */
+export async function freeWorkerCell(
+  http: Http,
+  auth: Record<string, string>,
+): Promise<string> {
+  const areas = ["843", "512", "214", "305", "404", "415", "602", "702", "713", "801"];
+  for (let i = 0; i < 60; i++) {
+    const area = areas[Math.floor(Math.random() * areas.length)];
+    const cell = `${area}55501${String(Math.floor(Math.random() * 100)).padStart(2, "0")}`;
+    const r = await http("/api/field/workers", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ name: "Probe", phoneNumber: cell, pin: "1234" }),
+    });
+    const body = await r.json().catch(() => null) as { id?: string } | null;
+    if (r.status === 201 && body?.id) {
+      await send(http, auth, "DELETE", `/api/field/workers/${body.id}`);
+      return cell;
+    }
+  }
+  throw new Error("no free fictional worker cell");
+}
+
 export interface SignedIn {
   /** headers that carry the session cookie, for the story's own API calls */
   auth: Record<string, string>;

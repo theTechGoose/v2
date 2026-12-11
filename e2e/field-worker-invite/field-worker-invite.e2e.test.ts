@@ -7,26 +7,15 @@
  * them. On Workers, "Send invite again" re-sends it. Also at 390 px and in
  * Spanish.
  */
-import { story, type StoryTools } from "#shots";
-import { clickUntil, send, signIn } from "../_shared/story-kit.ts";
+import { story } from "#shots";
+import { clickUntil, freeWorkerCell, send, signIn } from "../_shared/story-kit.ts";
 
-type Http = StoryTools["http"];
 type Worker = { id: string; name: string; phoneNumber: string };
 type Task = { id: string; workerId?: string; taskTypeName?: string };
 
 const FORM = "[data-cy='tk-add-form']";
 const BOX = "[data-cy='tk-invite-form']";
 const DONE = "[data-cy='tk-invite-done']";
-
-/** a cell nobody holds yet (the cell is a worker's login, unique app-wide; fictional 555-01xx) */
-async function freeCell(http: Http, auth: Record<string, string>): Promise<string> {
-  const taken = new Set((await send<Worker[]>(http, auth, "GET", "/api/field/workers")).map((w) => w.phoneNumber));
-  for (let i = 0; i < 200; i++) {
-    const cell = `84355501${String(Math.floor(Math.random() * 100)).padStart(2, "0")}`;
-    if (!taken.has(cell)) return cell;
-  }
-  throw new Error("no free fictional cell");
-}
 
 /** `sel` and everything it holds sit inside the window; no button's words are cut */
 const fitsWindow = (sel: string) => {
@@ -51,7 +40,7 @@ Deno.test("REQ-1238: Tasks → Add task → Invite a worker — an empty box nam
       name: "Carla Fieldstone",
       address: "4601 Dick Pond Rd, Myrtle Beach, SC",
     });
-    const cell = await freeCell(http, auth);
+    const cell = await freeWorkerCell(http, auth);
 
     await page.goto("/field/tasks");
     const form = page.locator(FORM);
