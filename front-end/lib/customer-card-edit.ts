@@ -28,10 +28,11 @@ export function openIdFromSearch(
   return id ? id : null;
 }
 
-/** where a "fix this customer" link goes: their own card, else the list */
+/** where a "fix this customer" link goes: their own page (REQ-1240 — Edit details is there),
+ *  else Customers */
 export function customerFixHref(customerId?: string | null): string {
   return customerId
-    ? `/customers?open=${encodeURIComponent(customerId)}`
+    ? `/customers/${encodeURIComponent(customerId)}`
     : "/customers";
 }
 

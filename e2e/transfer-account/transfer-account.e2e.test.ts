@@ -115,8 +115,9 @@ Deno.test("REQ-220: Settings → Transfer account next to the phone; the new num
     expect.eq(next.body.userId, owner.body.userId, "the same account");
     expect.eq(next.body.isNewUser, false, "a transfer is not a sign-up");
     await useCookie(page, baseUrl, next.cookie);
+    // REQ-1240: Customers opens the (only) customer's page — hers
     await page.goto("/customers");
-    await page.locator(".ccard2", { hasText: "Ana Torres" }).waitFor({
+    await page.locator("[data-cy='cws-name']", { hasText: "Ana Torres" }).waitFor({
       timeout: 20_000,
     });
     await page.goto("/settings");

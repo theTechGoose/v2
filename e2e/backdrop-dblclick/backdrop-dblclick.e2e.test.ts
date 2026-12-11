@@ -62,20 +62,21 @@ async function clickBackdropCorner(page: StoryTools["page"]) {
   await page.mouse.click(4, 4);
 }
 
-Deno.test("REQ-354 M39: a double-click on New customer leaves the dialog open; a deliberate backdrop click still closes it", (t) =>
+Deno.test("REQ-354 M39: a double-click on New customer leaves the dialog open; a deliberate backdrop click still closes it (REQ-1240: on the customer page)", (t) =>
   story(t, async ({ page, expect, http, baseUrl }) => {
     await signIn(http, page, baseUrl);
+    // REQ-1240: no customer yet — the empty state of the new view, and its New customer
     await page.goto("/customers");
     const dialog = page.getByRole("dialog", { name: "New customer" });
     const open = async () => (await dialog.count()) > 0 && await dialog.isVisible();
 
     // hydrate: one click opens it; a deliberate backdrop click closes it
-    await clickUntil(page, "button.ph2__cta", open);
+    await clickUntil(page, "[data-cy='customers-home-new']", open);
     await clickBackdropCorner(page);
     await waitFor(page, "the New customer dialog closes on a deliberate backdrop click", async () => !(await open()));
 
     // the demo's gesture: a double-click on the opener
-    await page.locator("button.ph2__cta").first().dblclick();
+    await page.locator("[data-cy='customers-home-new']").first().dblclick();
     await page.waitForTimeout(800);
     expect(await open(), "after a double-click on New customer the dialog is still open");
   }));

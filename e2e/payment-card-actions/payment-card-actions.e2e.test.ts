@@ -171,12 +171,12 @@ Deno.test("REQ-555 M24: a /payments card's View receipt, Receipt, Match invoice 
     );
 
     // REQ-555 AMENDMENT — reconciled with develop on demo-fixes (REQ-626):
-    // Text client opens the client's sheet, where Message texts them.
+    // Text client opens the customer's page (REQ-1240 — the sheet is gone), where Send a text is.
     const textHref = await card.locator("[data-cy='pay-card-text']")
       .getAttribute("href");
     expect(
-      !!textHref && textHref.startsWith("/clients?open="),
-      `Text client opens the client's sheet (${textHref})`,
+      !!textHref && /^\/customers\/[^/?]+$/.test(textHref),
+      `Text client opens the customer's page (${textHref})`,
     );
 
     // Match invoice lands on that invoice's detail.

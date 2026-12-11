@@ -8,6 +8,8 @@
  * (a scheduled completion invoice), and the open /customers page stayed on
  * "0 trabajos firmados" after a signature until a reload — it never followed
  * the REQ-493 change feed.
+ * REQ-1240: the board is gone; the change-feed pin now points at the customer page
+ * (CustomerWorkspace.tsx), the only customers view.
  */
 import * as fs from "fs";
 import * as path from "path";
@@ -130,11 +132,9 @@ describe("REQ-696 M5 the 'to bill' balance state", () => {
 });
 
 describe("REQ-696 M5 /customers follows the change feed", () => {
-  test("ClientsPage re-reads its page when a quote or invoice changes (REQ-493)", () => {
-    const src = read("front-end/islands/ClientsPage.tsx");
+  test("the open customers page re-reads when a quote or invoice changes (REQ-493) (REQ-1240: on the customer page)", () => {
+    const src = read("front-end/islands/CustomerWorkspace.tsx");
     expect(src).toMatch(/from "\.\.\/lib\/change-feed\.ts"/);
-    expect(src).toMatch(
-      /useEffect\(\s*\(\)\s*=>\s*followChanges\(\s*isDocChange,\s*refreshClients,?\s*\),\s*\[\s*page,\s*q,\s*filter,?\s*\],?\s*\)/,
-    );
+    expect(src).toMatch(/followChanges\(\s*isDocChange,/);
   });
 });

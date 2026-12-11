@@ -6,6 +6,7 @@
  *
  * The status itself is pinned by the backend's build-customer-cards tests; this pins the page's
  * side: the label, the mood, the story, the filter chip and both dictionaries.
+ * REQ-1240: the board's tests were removed with the board (SUPERSEDED).
  */
 import * as fs from "fs";
 import * as path from "path";
@@ -76,11 +77,5 @@ describe("REQ-271 a brand-new customer is labelled new, never regular", () => {
       ES["clientsDisplay.story.new"].replace("{when}", "hace 1 min"),
     );
     expect(storyLineFor(card, "es", minuteLater)).not.toContain("habitual");
-  });
-
-  it("the board offers a New filter chip", () => {
-    expect(read("front-end/islands/ClientsBoard.tsx")).toMatch(
-      /\{ id: "new", labelKey: "clientsBoard\.filter\.new" \}/,
-    );
   });
 });

@@ -52,7 +52,7 @@ async function post(http: StoryTools["http"], auth: Record<string, string>, url:
   return json;
 }
 
-Deno.test("REQ-924: the Customers sidebar lists the customers with what they owe; a row opens her full page; Record payment lowers what she owes; the top-bar search is scoped and puts her first", (t) =>
+Deno.test("REQ-924: the Customers sidebar lists the customers with what they owe; a row opens her full page; Record payment lowers what she owes; the top-bar search is scoped and puts her first (REQ-1240: on the customer page)", (t) =>
   story(t, async ({ page, expect, http, baseUrl }) => {
     const auth = await signIn(http, page, baseUrl);
     const tag = digits();
@@ -67,11 +67,13 @@ Deno.test("REQ-924: the Customers sidebar lists the customers with what they owe
       dueDate: inDays(-10),
     });
 
-    // (1) /customers rests on the Customers context: All customers active, Ana first with "$500 overdue"
+    // (1) /customers rests on the Customers context, Ana first with "$500 overdue"
+    // REQ-1240: there is no All customers page — /customers opens the first customer's page (Ana's)
     await page.goto("/customers");
+    await page.waitForURL((u) => u.pathname === `/customers/${ana.id}`, { timeout: 20_000 });
     const nav = page.locator(".sb__nav");
     await nav.locator("[data-cy='nav-customer-row']").first().waitFor({ timeout: 20_000 });
-    expect.eq(await nav.locator("a.nav-item--active[data-cy='nav-customers-all']").count(), 1, "All customers is the open page");
+    expect.eq(await nav.locator("[data-cy='nav-customers-all']").count(), 0, "no All customers row (REQ-1240)");
     expect.eq(await nav.locator("[data-cy='nav-back']").count(), 1, "Back to the root menu");
     expect.eq(await page.locator(".sb input").count(), 0, "no search box in the sidebar");
     const first = nav.locator("[data-cy='nav-customer-row']").first();
@@ -81,8 +83,11 @@ Deno.test("REQ-924: the Customers sidebar lists the customers with what they owe
     const bobRow = nav.locator(`[data-cy='nav-customer-row'][data-id='${bob.id}']`);
     expect.eq((await bobRow.locator("[data-cy='nav-customer-line']").textContent())?.trim(), "Paid up", "his status line");
 
-    // (2) her row opens her full page in the main screen; the top bar is menu + search + EN/ES
-    await first.click();
+    // (2) a row opens that customer's full page in the main screen (Bob's, then hers); the top bar is menu + search + EN/ES
+    await bobRow.click();
+    await page.waitForURL((u) => u.pathname === `/customers/${bob.id}`, { timeout: 20_000 });
+    await page.locator(`[data-cy='customer-workspace'][data-customer='${bob.id}']`).waitFor({ timeout: 20_000 });
+    await nav.locator(`[data-cy='nav-customer-row'][data-id='${ana.id}']`).click();
     await page.waitForURL((u) => u.pathname === `/customers/${ana.id}`, { timeout: 20_000 });
     const ws = page.locator(`[data-cy='customer-workspace'][data-customer='${ana.id}']`);
     await ws.waitFor({ timeout: 20_000 });

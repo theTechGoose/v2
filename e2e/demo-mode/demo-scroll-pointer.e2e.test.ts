@@ -194,7 +194,7 @@ const pointerAt = (page: Page, name: string) =>
 /** the demo on the customer's account: the admin on the stage, the customer's page on `start` */
 async function demoOn(
   tools: StoryTools,
-  start: (q: { id: string }) => string,
+  start: (q: { id: string; customerId: string }) => string,
 ) {
   const { page, expect, http, baseUrl } = tools;
   await page.setViewportSize({ width: 1280, height: 860 });
@@ -278,7 +278,7 @@ async function demoOn(
   });
 
   // the customer opens their start page; the stage mirrors it
-  const startPath = start(quote);
+  const startPath = start({ id: quote.id, customerId: customer.id });
   await userPage.goto(`${baseUrl}${startPath}`);
   await until(
     `the stage's mirror is on the customer's ${startPath}`,
@@ -497,10 +497,10 @@ Deno.test("REQ-305 (demo M7, m16, setup-m6): the customer scrolls /q by window.s
     }
   }));
 
-Deno.test("REQ-305 (demo M2) + REQ-451 (demo M1) + REQ-645 (cycle 5 M1 + M2) + REQ-813 (dm1 m4): after the customer goes to another page the arrow is not put on whatever is under his still mouse — the stage says it isn't on their screen and his move brings it; after a reload it is back on the same element with no move; when the customer scrolls it rides with its element and the stage draws its ghost there", (t) =>
+Deno.test("REQ-305 (demo M2) + REQ-451 (demo M1) + REQ-645 (cycle 5 M1 + M2) + REQ-813 (dm1 m4): after the customer goes to another page the arrow is not put on whatever is under his still mouse — the stage says it isn't on their screen and his move brings it; after a reload it is back on the same element with no move; when the customer scrolls it rides with its element and the stage draws its ghost there (REQ-1240: on the customer page)", (t) =>
   story(t, async (tools) => {
     const { page, expect, baseUrl } = tools;
-    const d = await demoOn(tools, () => "/customers");
+    const d = await demoOn(tools, (q) => `/customers/${q.customerId}`); // REQ-1240: /customers opens her page
     const { userPage, toStage, frameFollows } = d;
     try {
       await d.mirrorAsTall("the customers page");

@@ -17,6 +17,7 @@ import { WorkOrderStore } from "@paperwork/domain/data/work-order-store/mod.ts";
 import { FieldTaskStore, SubscriptionStore, TaskTypeStore } from "@field/domain/data/field-stores/mod.ts";
 import { fieldToday, shiftDate } from "@field/domain/business/schedule/mod.ts";
 import type { FieldTask, Subscription } from "@field/dto/field.ts";
+import { subscriptionBilling } from "@field/domain/business/quote-subscription/mod.ts";
 
 @Module({ imports: [UsersModule, CrmModule, PaperworkModule, AnalyticsModule] })
 class TestApp {}
@@ -110,5 +111,27 @@ Deno.test("REQ-924 GET /customers/:id/workspace — summary, documents, payments
     const anon = await fetch(`${base}/customers/${c.id}/workspace`);
     assertEquals(anon.status, 401);
     await anon.body?.cancel();
+  });
+});
+
+Deno.test("REQ-699 / REQ-1240 GET /customers/:id/workspace — a service made from a quote says the quote's billing (the card that said it is gone); one made by hand has none", async () => {
+  await withServer(async (base) => {
+    const H = await login(base, "+15125559243");
+    const c = await fetch(`${base}/customers`, { method: "POST", headers: H, body: JSON.stringify({ name: "Harbor Lofts" }) }).then((r) => r.json());
+    const uid: string = c.userId;
+    const today = fieldToday();
+    const type = { id: crypto.randomUUID(), userId: uid, name: "Lawn care", createdAt: today, updatedAt: today };
+    await new TaskTypeStore().put(type as never);
+    const sub = (over: Partial<Subscription>): Subscription => ({ id: crypto.randomUUID(), userId: uid, customerId: c.id, address: "9 Pier St", lat: 0, lng: 0, items: [{ taskTypeId: type.id, priceCents: 18000 }], cadence: "monthly", monthDays: [1], startDate: today, active: true, createdAt: today, updatedAt: today, ...over } as Subscription);
+    const fromQuote = sub({ quoteId: "q-1", quoteNumber: "Q-007" });
+    const byHand = sub({ address: "10 Pier St" });
+    await new SubscriptionStore().put(fromQuote);
+    await new SubscriptionStore().put(byHand);
+
+    const ws = await fetch(`${base}/customers/${c.id}/workspace`, { headers: H }).then((r) => r.json());
+    const of = (id: string) => ws.services.find((s: { id: string }) => s.id === id);
+    assertEquals(of(fromQuote.id).billing, subscriptionBilling(fromQuote), "the same words Field → Repeat visits prints");
+    assert(/\$180/.test(of(fromQuote.id).billing.en) && /\$180/.test(of(fromQuote.id).billing.es), "the month's amount, in both languages");
+    assertEquals("billing" in of(byHand.id), false, "a service made by hand: its schedule says it");
   });
 });

@@ -6,6 +6,8 @@
  * the Invoices page's new-invoice form, the payment form, the invoice send sheet, an assistant thread
  * bound to her, the Repeat visits form, the customer form. After an action the page re-reads
  * GET /customers/:id/workspace and tells the sidebar (its rows show what she owes).
+ * REQ-1240: there is no board of cards — More carries what only the board could do (Delete customer,
+ * Export customers). REQ-1241: every invoice row has a PDF button (the print PDF, in a new tab).
  */
 import { useEffect, useState } from "preact/hooks";
 import { type Lang, langSignal, tFor } from "../lib/i18n.ts";
@@ -28,7 +30,14 @@ import { toE164 } from "../lib/communications.ts";
 import { assistantThreadPath } from "../lib/quote-panel-send.ts";
 import { invoiceSendContact } from "../lib/invoice-send-sheet.ts";
 import { initialsOf } from "../lib/customer-nav.ts";
-import { CUSTOMERS_CHANGED } from "../components/CustomersNav.tsx";
+import {
+  CUSTOMERS_CHANGED,
+  forgetCustomersNav,
+} from "../components/CustomersNav.tsx";
+import { clientsClient } from "../clients/clients.ts"; // REQ-1240
+import { putFlash, takeFlash } from "../lib/customers-home.ts"; // REQ-1240
+import { followChanges, isDocChange } from "../lib/change-feed.ts"; // REQ-696
+import { printPdfPath } from "../../shared/documents/pay-qr.ts"; // REQ-1241
 import Backdrop from "../components/Backdrop.tsx";
 import PaymentReceivedForm from "../components/PaymentReceivedForm.tsx";
 import type { PaymentMethod } from "../clients/payments.ts"; // REQ-1215
@@ -76,6 +85,8 @@ type Modal =
   | { kind: "edit" }
   /** REQ-1214: the account statement */
   | { kind: "statement" }
+  /** REQ-1240: Delete customer asks first, in the page */
+  | { kind: "delete"; busy?: boolean; error?: string }
   | null;
 
 const money = (cents: number, lang: Lang, whole = false) =>
@@ -186,6 +197,11 @@ export default function CustomerWorkspace(
   useEffect(() => {
     load();
   }, [customerId]);
+  // REQ-1240: what the page before this one left to say ("<name> deleted")
+  useEffect(() => {
+    const text = takeFlash();
+    if (text) setToast({ text });
+  }, []);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 4000);
@@ -204,6 +220,20 @@ export default function CustomerWorkspace(
     globalThis.dispatchEvent(new Event(CUSTOMERS_CHANGED));
     if (text) setToast({ text });
   }
+
+  // REQ-696 / REQ-1240: the customers page is this page now — a signature, a payment or a new
+  // invoice made elsewhere (REQ-493's change feed) re-reads it and the sidebar's rows. Nobody asked
+  // for this read: when it fails the page keeps what it shows (the next change reads again)
+  useEffect(() =>
+    followChanges(isDocChange, async () => {
+      try {
+        setWs(await customerWorkspaceClient.get(customerId));
+        setLoadErr(null);
+      } catch {
+        return;
+      }
+      globalThis.dispatchEvent(new Event(CUSTOMERS_CHANGED));
+    }), [customerId]);
 
   function setTab(t: WsTab) {
     setTabState(t);
@@ -225,7 +255,7 @@ export default function CustomerWorkspace(
         <h2>{tFor(lang, "customerWs.missing.title")}</h2>
         <p>{tFor(lang, "customerWs.missing.body")}</p>
         <a class="cws-btn cws-btn--outline" href="/customers">
-          {tFor(lang, "customerWs.nav.all")}
+          {tFor(lang, "customerWs.nav.label")}
         </a>
       </div>
     );
@@ -336,6 +366,24 @@ export default function CustomerWorkspace(
       setToast({ text: tFor(lang, "customerWs.err.generic"), err: true });
     } finally {
       setBusy(null);
+    }
+  }
+
+  /** REQ-1240: Delete customer (REQ-802's soft delete) — then Customers opens the next one */
+  async function deleteCustomer() {
+    setModal({ kind: "delete", busy: true });
+    try {
+      await clientsClient.delete(c.id);
+      forgetCustomersNav();
+      putFlash(tFor(lang, "customerWs.deleted", { name: c.name }));
+      globalThis.location.assign("/customers");
+    } catch (err) {
+      setModal({
+        kind: "delete",
+        error: tFor(lang, "customerWs.delete.error", {
+          message: (err as Error).message,
+        }),
+      });
     }
   }
 
@@ -456,6 +504,23 @@ export default function CustomerWorkspace(
                   onClick={() => setModal({ kind: "edit" })}
                 >
                   ✏️ {tFor(lang, "customerWs.act.edit")}
+                </button>
+                {/* REQ-1240: what only the board could do */}
+                <a
+                  role="menuitem"
+                  href="/api/customers/export.csv"
+                  data-cy="cws-export"
+                >
+                  ⬇️ {tFor(lang, "customerWs.act.export")}
+                </a>
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="cws-menu__danger"
+                  data-cy="cws-delete"
+                  onClick={() => setModal({ kind: "delete" })}
+                >
+                  🗑️ {tFor(lang, "customerWs.act.delete")}
                 </button>
               </div>
             )}
@@ -694,6 +759,7 @@ export default function CustomerWorkspace(
                   rows={ws.quotes.filter((q) =>
                     q.state !== "accepted" && q.state !== "declined"
                   )}
+                  docs={ws.customer.documents}
                   lang={lang}
                   onNew={newQuote}
                 />
@@ -796,7 +862,13 @@ export default function CustomerWorkspace(
                 + {tFor(lang, "customerWs.act.newQuote")}
               </button>
             </div>
-            <QuoteTable rows={ws.quotes} lang={lang} onNew={newQuote} />
+            <QuoteTable
+              rows={ws.quotes}
+              docs={ws.customer.documents}
+              changeOrders
+              lang={lang}
+              onNew={newQuote}
+            />
           </div>
         )}
 
@@ -1171,6 +1243,51 @@ export default function CustomerWorkspace(
           onClose={() => setModal(null)}
         />
       )}
+      {modal?.kind === "delete" && (
+        <Backdrop
+          onClose={() => modal.busy || setModal(null)}
+          class="cws-scrim"
+        >
+          <section
+            class="cws-sheet cws-sheet--ask"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="cws-delete-ask"
+            data-cy="cws-delete-sheet"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="cws-delete-ask">
+              {tFor(lang, "customerWs.delete.ask", { name: c.name })}
+            </h2>
+            <p>{tFor(lang, "customerWs.delete.body")}</p>
+            {modal.error && (
+              <p class="cws-sheet__err" role="alert" data-cy="cws-delete-error">
+                {modal.error}
+              </p>
+            )}
+            <div class="cws-sheet__ft">
+              <button
+                type="button"
+                class="cws-btn cws-btn--outline"
+                data-cy="cws-delete-keep"
+                disabled={modal.busy}
+                onClick={() => setModal(null)}
+              >
+                {tFor(lang, "customerWs.delete.keep")}
+              </button>
+              <button
+                type="button"
+                class="cws-btn cws-btn--danger"
+                data-cy="cws-delete-yes"
+                disabled={modal.busy}
+                onClick={deleteCustomer}
+              >
+                {tFor(lang, "customerWs.delete.yes")}
+              </button>
+            </div>
+          </section>
+        </Backdrop>
+      )}
       {modal?.kind === "edit" && (
         <CustomerFormDialog
           mode="edit"
@@ -1234,144 +1351,177 @@ function InvoiceTable(
     );
   }
   return (
-    <table
-      class="cws-table cws-table--inv"
-      data-cy={compact ? "cws-unpaid" : "cws-invoices"}
-    >
-      <thead>
-        <tr>
-          <th>{tFor(lang, "customerWs.col.invoice")}</th>
-          {!compact && <th>{tFor(lang, "customerWs.col.sent")}</th>}
-          <th>{tFor(lang, "customerWs.col.due")}</th>
-          <th>{tFor(lang, "customerWs.col.status")}</th>
-          <th class="num">{tFor(lang, "customerWs.col.total")}</th>
-          <th class="num">{tFor(lang, "customerWs.col.balance")}</th>
-          <th />
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((i) => {
-          const pill = invoicePill(i, lang);
-          // REQ-1242 — "i want to be able to see the events in customer view -> invoices"
-          const events = i.activity ?? [];
-          const headline = activityHeadline(events);
-          const open = openActivity.has(i.id);
-          return [
-            <tr
-              key={i.id}
-              data-cy="cws-invoice-row"
-              data-id={i.id}
-              class={`cws-inv-row${headline ? " cws-row--has-act" : ""}`}
-            >
-              {
-                /* the cws-c-* classes and data-label: on a phone an invoice is a block, each
-                  figure with its column's name (customer-workspace.css, REQ-1242) */
-              }
-              <td class="cws-doc cws-c-doc">
-                <a href={i.url}>{i.number}</a>
-                {i.title && <small>{i.title}</small>}
-              </td>
-              {!compact && (
-                <td class="cws-c-sent">{day(i.issuedDate, lang)}</td>
-              )}
-              <td
-                class="cws-c-due"
-                data-label={tFor(lang, "customerWs.col.due")}
-              >
-                {day(i.dueDate, lang)}
-              </td>
-              <td class="cws-c-status">
-                <span class={`cws-pill cws-pill--${pill.cls}`}>
-                  {pill.text}
-                </span>
-              </td>
-              <td
-                class="num cws-c-total"
-                data-label={tFor(lang, "customerWs.col.total")}
-              >
-                {money(i.amountCents, lang)}
-              </td>
-              <td
-                class="num cws-c-balance"
-                data-label={tFor(lang, "customerWs.col.balance")}
-              >
-                <b>{i.balanceCents ? money(i.balanceCents, lang) : "—"}</b>
-              </td>
-              <td class="cws-c-act">
-                <div class="cws-rowact">
-                  {i.balanceCents > 0
-                    ? (
-                      <>
-                        <button
-                          type="button"
-                          class="cws-btn cws-btn--outline cws-btn--sm"
-                          onClick={() => onRemind(i)}
-                        >
-                          {tFor(lang, "customerWs.act.remind")}
-                        </button>
-                        <button
-                          type="button"
-                          class="cws-btn cws-btn--outline cws-btn--sm"
-                          data-cy="cws-mark-paid"
-                          onClick={() => onPay(i.id)}
-                        >
-                          {tFor(lang, "customerWs.act.markPaid")}
-                        </button>
-                      </>
-                    )
-                    : (
-                      <a
-                        class="cws-btn cws-btn--ghost cws-btn--sm"
-                        href={`/invoices?open=${i.id}`}
-                      >
-                        {tFor(lang, "customerWs.act.open")}
-                      </a>
-                    )}
-                </div>
-              </td>
-            </tr>,
-            headline && (
+    // REQ-1241 / REQ-1242: the wrapper is the measure — a narrow list (a phone, the Overview's
+    // column) draws each invoice as a block so its buttons stay on one line inside it
+    <div class="cws-invwrap">
+      <table
+        class="cws-table cws-table--inv"
+        data-cy={compact ? "cws-unpaid" : "cws-invoices"}
+      >
+        <thead>
+          <tr>
+            <th>{tFor(lang, "customerWs.col.invoice")}</th>
+            {!compact && <th>{tFor(lang, "customerWs.col.sent")}</th>}
+            <th>{tFor(lang, "customerWs.col.due")}</th>
+            <th>{tFor(lang, "customerWs.col.status")}</th>
+            <th class="num">{tFor(lang, "customerWs.col.total")}</th>
+            <th class="num">{tFor(lang, "customerWs.col.balance")}</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((i) => {
+            const pill = invoicePill(i, lang);
+            // REQ-1242 — "i want to be able to see the events in customer view -> invoices"
+            const events = i.activity ?? [];
+            const headline = activityHeadline(events);
+            const open = openActivity.has(i.id);
+            return [
               <tr
-                key={`${i.id}-activity`}
-                class="cws-inv-act"
-                data-cy="cws-invoice-activity"
+                key={i.id}
+                data-cy="cws-invoice-row"
                 data-id={i.id}
+                class={`cws-inv-row${headline ? " cws-row--has-act" : ""}`}
               >
-                <td colSpan={compact ? 6 : 7}>
-                  <div class="cws-inv-act__in">
-                    <ActivityRows
-                      events={open ? events : [headline]}
-                      lang={lang}
-                    />
-                    <button
-                      type="button"
-                      class="cws-inv-act__toggle"
-                      data-cy="cws-invoice-activity-toggle"
-                      aria-expanded={open}
-                      onClick={() => toggleActivity(i.id)}
-                    >
-                      {tFor(lang, "invoiceActivity.toggle", {
-                        count: String(events.length),
+                {
+                  /* the cws-c-* classes and data-label: on a phone an invoice is a block, each
+                    figure with its column's name (customer-workspace.css, REQ-1242) */
+                }
+                <td class="cws-doc cws-c-doc">
+                  <a href={i.url}>{i.number}</a>
+                  {i.title && <small>{i.title}</small>}
+                </td>
+                {!compact && (
+                  <td class="cws-c-sent">{day(i.issuedDate, lang)}</td>
+                )}
+                <td
+                  class="cws-c-due"
+                  data-label={tFor(lang, "customerWs.col.due")}
+                >
+                  {day(i.dueDate, lang)}
+                </td>
+                <td class="cws-c-status">
+                  <span class={`cws-pill cws-pill--${pill.cls}`}>
+                    {pill.text}
+                  </span>
+                </td>
+                <td
+                  class="num cws-c-total"
+                  data-label={tFor(lang, "customerWs.col.total")}
+                >
+                  {money(i.amountCents, lang)}
+                </td>
+                <td
+                  class="num cws-c-balance"
+                  data-label={tFor(lang, "customerWs.col.balance")}
+                >
+                  <b>{i.balanceCents ? money(i.balanceCents, lang) : "—"}</b>
+                </td>
+                <td class="cws-c-act">
+                  <div class="cws-rowact">
+                    {/* REQ-1241: the invoice's print PDF, one click away, in a new tab */}
+                    <a
+                      class="cws-btn cws-btn--outline cws-btn--sm"
+                      data-cy="cws-invoice-pdf"
+                      href={printPdfPath(i.id)}
+                      target="_blank"
+                      rel="noopener"
+                      aria-label={tFor(lang, "customerWs.act.pdfAria", {
+                        number: i.number,
                       })}
-                    </button>
+                    >
+                      <I d={ICN.doc} size={13} />{" "}
+                      {tFor(lang, "customerWs.act.pdf")}
+                    </a>
+                    {i.balanceCents > 0
+                      ? (
+                        <>
+                          <button
+                            type="button"
+                            class="cws-btn cws-btn--outline cws-btn--sm"
+                            onClick={() => onRemind(i)}
+                          >
+                            {tFor(lang, "customerWs.act.remind")}
+                          </button>
+                          <button
+                            type="button"
+                            class="cws-btn cws-btn--outline cws-btn--sm"
+                            data-cy="cws-mark-paid"
+                            onClick={() => onPay(i.id)}
+                          >
+                            {tFor(lang, "customerWs.act.markPaid")}
+                          </button>
+                        </>
+                      )
+                      : (
+                        <a
+                          class="cws-btn cws-btn--ghost cws-btn--sm"
+                          href={`/invoices?open=${i.id}`}
+                        >
+                          {tFor(lang, "customerWs.act.open")}
+                        </a>
+                      )}
                   </div>
                 </td>
-              </tr>
-            ),
-          ];
-        })}
-      </tbody>
-    </table>
+              </tr>,
+              headline && (
+                <tr
+                  key={`${i.id}-activity`}
+                  class="cws-inv-act"
+                  data-cy="cws-invoice-activity"
+                  data-id={i.id}
+                >
+                  <td colSpan={compact ? 6 : 7}>
+                    <div class="cws-inv-act__in">
+                      <ActivityRows
+                        events={open ? events : [headline]}
+                        lang={lang}
+                      />
+                      <button
+                        type="button"
+                        class="cws-inv-act__toggle"
+                        data-cy="cws-invoice-activity-toggle"
+                        aria-expanded={open}
+                        onClick={() => toggleActivity(i.id)}
+                      >
+                        {tFor(lang, "invoiceActivity.toggle", {
+                          count: String(events.length),
+                        })}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ),
+            ];
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
+/** "+$1,200.00" / "−$300.00" — what a change order adds or takes off */
+const signedMoney = (cents: number, lang: Lang) =>
+  `${cents < 0 ? "−" : "+"}${money(Math.abs(cents), lang)}`;
+
 function QuoteTable(
-  { rows, lang, onNew }: {
+  { rows, docs, changeOrders, lang, onNew }: {
     rows: Workspace["quotes"];
+    /** REQ-565: the customer's documents — a quote's approved change orders, summed */
+    docs: Workspace["customer"]["documents"];
+    /** REQ-565: list the change orders under the quotes (the Quotes tab) */
+    changeOrders?: boolean;
     lang: Lang;
     onNew: () => void;
   },
 ) {
+  const added = new Map(
+    (docs ?? []).filter((d) => d.kind === "quote" && d.changeOrdersCents)
+      .map((d) => [d.id, d.changeOrdersCents ?? 0]),
+  );
+  const orders = changeOrders
+    ? (docs ?? []).filter((d) => d.kind === "change_order")
+    : [];
   if (!rows.length) {
     return (
       <div class="cws-none">
@@ -1405,6 +1555,15 @@ function QuoteTable(
               <td class="cws-doc">
                 <a href={q.url}>{q.number}</a>
                 {q.title && <small>{q.title}</small>}
+                {added.has(q.id) && (
+                  /* REQ-565 (demo m33): the total is the agreed one — what its approved
+                    change orders added is said here, as the card said it */
+                  <small data-cy="cws-quote-incl">
+                    {tFor(lang, "clientsBoard.doc.inclChangeOrders", {
+                      amount: signedMoney(added.get(q.id) ?? 0, lang),
+                    })}
+                  </small>
+                )}
               </td>
               <td>{day(q.updatedAt, lang)}</td>
               <td>
@@ -1423,6 +1582,37 @@ function QuoteTable(
             </tr>
           );
         })}
+        {/* REQ-565 (demo m33): the customer's change orders, each opening its own page */}
+        {orders.map((d) => (
+          <tr key={d.id} data-cy="cws-co-row" data-id={d.id}>
+            <td class="cws-doc">
+              <a href={d.url}>{d.number}</a>
+              <small>{tFor(lang, "clientsBoard.doc.change_order")}</small>
+            </td>
+            <td>{day(d.updatedAt, lang)}</td>
+            <td>
+              <span
+                class={`cws-pill cws-pill--${
+                  d.state === "approved"
+                    ? "paid"
+                    : d.state === "pending"
+                    ? "sent"
+                    : "draft"
+                }`}
+              >
+                {tFor(lang, `clientsBoard.docState.${d.state}`)}
+              </span>
+            </td>
+            <td class="num">{signedMoney(d.amountCents, lang)}</td>
+            <td>
+              <div class="cws-rowact">
+                <a class="cws-btn cws-btn--outline cws-btn--sm" href={d.url}>
+                  {tFor(lang, "customerWs.act.open")}
+                </a>
+              </div>
+            </td>
+          </tr>
+        ))}
       </tbody>
     </table>
   );
@@ -1464,7 +1654,9 @@ function ServiceCard(
         <div class="cws-svc__who">
           <div class="cws-svc__name">{name}</div>
           <div class="cws-svc__sub">
-            {sv.schedule[lang]} · 📍 {sv.address}
+            {sv.schedule[lang]}
+            {/* REQ-699: a quote-billed service says its billing, as its card did */}
+            {sv.billing ? ` · ${sv.billing[lang]}` : ""} · 📍 {sv.address}
             {!sv.active && (
               <span class="cws-pill cws-pill--draft">
                 {tFor(lang, "customerWs.svc.pausedPill")}

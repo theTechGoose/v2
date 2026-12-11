@@ -18,6 +18,7 @@ import { SessionStore } from "@users/domain/data/session-store/mod.ts";
 import { requireUser } from "@users/domain/coordinators/require-user/mod.ts";
 import { BuildCustomerWorkspace, CustomerNotFound } from "@analytics/domain/coordinators/build-customer-workspace/mod.ts"; // REQ-924
 import { clientsPage, type ClientsPageResponse } from "@analytics/domain/business/clients-page/mod.ts"; // REQ-135
+import { firstForNav } from "#customers/nav-order.ts"; // REQ-1240
 
 const SEGMENT_LABELS: Record<ClientSegment | "unsorted", string> = {
   property_mgmt: "Property mgmt",
@@ -61,6 +62,14 @@ export class ClientsController {
       if (err instanceof CustomerNotFound) return ctx.json({ error: "customer_not_found" }, 404);
       throw err;
     }
+  }
+
+  /** REQ-1240 — the customer `/customers` opens: the first of the left bar's order, in one read */
+  @Get("clients/first")
+  async firstCustomer(@Context() ctx: ExecutionContext): Promise<{ id: string | null }> {
+    const user = await requireUser(ctx, this.sessions, this.users);
+    const cards = await this.flow.run(user.id, new Date());
+    return { id: firstForNav(cards)?.id ?? null };
   }
 
   /** REQ-135 — one page of the roster: `?page=&pageSize=&q=&status=`, with the chip counts and the roster's totals */

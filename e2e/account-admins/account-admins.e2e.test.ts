@@ -109,8 +109,9 @@ Deno.test("REQ-146: the owner invites a number on /admins; that number signs in 
       "the admin's session is the owner's account",
     );
     await useCookie(page, baseUrl, admin.cookie);
+    // REQ-1240: Customers opens the (only) customer's page — hers
     await page.goto("/customers");
-    await page.locator(".ccard2", { hasText: "Ana Torres" }).waitFor({
+    await page.locator("[data-cy='cws-name']", { hasText: "Ana Torres" }).waitFor({
       timeout: 20_000,
     });
     await expect.see("Ana Torres");

@@ -1,14 +1,15 @@
 /**
  * REQ-924 — the sidebar's Customers context (rendered by the DashSidebar island on /customers and
- * /customers/<id>): Back to the root, "Customers · N", All customers (the board), New customer, then
- * one row per customer — initials, name, and the status line ("$X overdue" / "Owes $X" / the repeat
- * visit's schedule / "Paid up"). The open customer's row is the active one. No search box here: the
- * top bar's search is the context-aware one.
+ * /customers/<id>): Back to the root, "Customers · N", New customer, then one row per customer —
+ * initials, name, and the status line ("$X overdue" / "Owes $X" / the repeat visit's schedule /
+ * "Paid up"). The open customer's row is the active one. No search box here: the top bar's search is
+ * the context-aware one. REQ-1240: no "All customers" row — there is no board; `/customers` opens the
+ * first customer of this list.
  */
 import { useEffect, useState } from "preact/hooks";
 import { I, ICN } from "../lib/dash-icons.tsx";
 import { type Lang, tFor } from "../lib/i18n.ts";
-import { clientsClient, type CustomerCard } from "../clients/clients.ts";
+import { allCustomerCards } from "../clients/clients.ts";
 import { fieldClient, type SubscriptionView } from "../clients/field.ts";
 import { subscriptionsByCustomer } from "../lib/field.ts";
 import {
@@ -20,17 +21,6 @@ import {
 /** the workspace fires this after an action changes what a customer owes — the rows re-read */
 export const CUSTOMERS_CHANGED = "pm:customers-changed";
 
-/** every page of the roster (100 a page, the server's cap), at most 20 pages */
-async function allCards(): Promise<CustomerCard[]> {
-  const out: CustomerCard[] = [];
-  for (let page = 1; page <= 20; page++) {
-    const r = await clientsClient.list({ page, pageSize: 100 });
-    out.push(...r.items);
-    if (page >= r.totalPages) break;
-  }
-  return out;
-}
-
 const CACHE_KEY = "pm:customers-nav";
 function readCachedRows(): CustomerNavRow[] | null {
   try {
@@ -39,6 +29,12 @@ function readCachedRows(): CustomerNavRow[] | null {
   } catch {
     return null;
   }
+}
+/** REQ-1240: a deleted customer's row must not flash back from the last list this tab read */
+export function forgetCustomersNav() {
+  try {
+    globalThis.sessionStorage?.removeItem(CACHE_KEY);
+  } catch { /* storage off — nothing was kept */ }
 }
 function writeCachedRows(rows: CustomerNavRow[]) {
   try {
@@ -49,6 +45,9 @@ function writeCachedRows(rows: CustomerNavRow[]) {
 export const CUSTOMERS_NAV_CSS = `.nav-item--cust{padding:7px 12px}
 .nav-item--cust .nav-item__label{display:flex;flex-direction:column;line-height:1.2;min-width:0}
 .nav-item--cust .cnav__name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13.5px}
+.nav-item--cust .cnav__nameline{display:flex;align-items:baseline;gap:6px;min-width:0}
+.nav-item--cust .cnav__nameline .cnav__name{flex:0 1 auto;min-width:0}
+.nav-item--cust .cnav__tag{flex:none;font-size:10.5px;font-weight:600;opacity:.7;white-space:nowrap}
 .nav-item--cust .cnav__sub{font-size:11px;font-weight:500;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nav-item--cust .cnav__sub--late{color:#ffb3b3;opacity:1;font-weight:700}
 .nav-item--active .cnav__sub--late{color:#fff}
@@ -73,12 +72,12 @@ function statusLine(r: CustomerNavRow, lang: Lang): string {
 }
 
 export default function CustomersNav(
-  { lang, activeId, onAllCustomers, collapsed, onBack, named }: {
+  { lang, activeId, onNew, collapsed, onBack, named }: {
     lang: Lang;
-    /** the open customer, null on the board */
+    /** the open customer, null when none is open */
     activeId: string | null;
-    /** true on /customers (the board is the open page) */
-    onAllCustomers: boolean;
+    /** true on /customers itself (REQ-1240: the customer form, or the empty state) */
+    onNew: boolean;
     collapsed: boolean;
     onBack: () => void;
     named: (label: string) => Record<string, string | undefined>;
@@ -94,7 +93,7 @@ export default function CustomersNav(
     if (cached) setRows(cached);
     const load = () =>
       Promise.all([
-        allCards(),
+        allCustomerCards(),
         fieldClient.subscriptions().catch(() => [] as SubscriptionView[]),
       ]).then(([cards, subs]) => {
         if (!alive) return;
@@ -137,23 +136,8 @@ export default function CustomersNav(
         </div>
       )}
       <a
-        href="/customers"
-        class={`nav-item ${onAllCustomers ? "nav-item--active" : ""}`}
-        data-cy="nav-customers-all"
-        {...named(tFor(lang, "customerWs.nav.all"))}
-      >
-        <span class="nav-item__icon">
-          <I d={ICN.user} size={18} />
-        </span>
-        {!collapsed && (
-          <span class="nav-item__label">
-            {tFor(lang, "customerWs.nav.all")}
-          </span>
-        )}
-      </a>
-      <a
         href="/customers?new=1"
-        class="nav-item"
+        class={`nav-item ${onNew ? "nav-item--active" : ""}`}
         data-cy="nav-customers-new"
         {...named(tFor(lang, "customerWs.nav.new"))}
       >
@@ -190,14 +174,22 @@ export default function CustomersNav(
             data-id={r.id}
             data-tone={r.tone}
             aria-current={r.id === activeId ? "page" : undefined}
-            {...named(`${r.name} · ${line}`)}
+            {...named(`${r.name}${r.tag ? ` ${r.tag}` : ""} · ${line}`)}
           >
             <span class="nav-item__icon">
               <span class="cnav__av" aria-hidden="true">{r.initials}</span>
             </span>
             {!collapsed && (
               <span class="nav-item__label">
-                <span class="cnav__name">{r.name}</span>
+                <span class="cnav__nameline">
+                  <span class="cnav__name">{r.name}</span>
+                  {r.tag && (
+                    /* REQ-390: two "Bob" rows are told apart */
+                    <span class="cnav__tag" data-cy="nav-customer-tag">
+                      {r.tag}
+                    </span>
+                  )}
+                </span>
                 <span
                   class={`cnav__sub ${
                     r.tone === "late" ? "cnav__sub--late" : ""

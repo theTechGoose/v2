@@ -184,6 +184,7 @@ export class BuildCustomerWorkspace {
           active: s.active,
           cadence: s.cadence,
           schedule: view.schedule,
+          ...(view.billing ? { billing: view.billing } : {}), // REQ-699
           items: view.items.map((i) => ({ taskTypeId: i.taskTypeId, taskTypeName: i.taskTypeName, priceCents: i.priceCents })),
           ...(s.netDays != null ? { netDays: s.netDays } : {}),
           ...(s.quoteNumber ? { quoteNumber: s.quoteNumber } : {}),

@@ -3,6 +3,8 @@
  * it, the rows' order and status line), the top-bar search scoped to Customers (the open customer's
  * results first, a customer result opens her page), the route → island wiring, the client's paths,
  * and every `customerWs.*` string in both dictionaries.
+ * REQ-1240: the sidebar has no "All customers" row and `/customers` is no longer the board; the
+ * assertions say so (REQ-924 (a)'s "All customers" is SUPERSEDED).
  */
 import * as fs from "fs";
 import * as path from "path";
@@ -70,10 +72,11 @@ describe("REQ-924 the sidebar's Customers context", () => {
     expect(shortMoney(0)).toBe("$0");
   });
 
-  test("the sidebar renders the context: Back to the root, All customers, New customer, one row per customer", () => {
+  test("the sidebar renders the context: Back to the root, New customer, one row per customer (REQ-1240: no All customers row — there is no board)", () => {
     expect(read("front-end/islands/DashSidebar.tsx")).toMatch(/CUSTOMERS_CONTEXT/);
     const src = read("front-end/components/CustomersNav.tsx");
-    expect(src).toMatch(/data-cy="nav-customers-all"/);
+    expect(src).toMatch(/data-cy="nav-back"/);
+    expect(src).not.toMatch(/data-cy="nav-customers-all"/);
     expect(src).toMatch(/data-cy="nav-customers-new"/);
     expect(src).toMatch(/data-cy="nav-customer-row"/);
     expect(src).toMatch(/customerNavRows\(/);
@@ -110,7 +113,7 @@ describe("REQ-924 the top-bar search, scoped to Customers", () => {
     expect(g[2].hits.map((h) => h.id)).toEqual(["i2"]);
   });
 
-  test("no open customer (the board) or no scope: the type groups only", () => {
+  test("no open customer (REQ-1240: /customers with no customer, or ?new=1) or no scope: the type groups only", () => {
     expect(scopeGroups(hits, {}).map((x) => x.key)).toEqual(["customer", "quote", "invoice"]);
     expect(scopeGroups(hits, null).map((x) => x.key)).toEqual(["customer", "quote", "invoice"]);
   });

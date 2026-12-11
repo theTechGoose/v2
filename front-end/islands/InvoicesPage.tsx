@@ -5151,7 +5151,7 @@ function InvoiceCard(
  *  with no contact on file offers — the REQ-401 noRecipient fix, on the card. */
 interface ContactFix {
   lang: Lang;
-  /** the client's own card (`/customers?open=<id>`); null with no customer */
+  /** the client's own page (REQ-1240: `/customers/<id>`); null with no customer */
   href: string | null;
   busy: boolean;
   error: string | null;

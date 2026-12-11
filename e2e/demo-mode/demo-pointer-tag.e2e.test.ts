@@ -95,7 +95,7 @@ const VIEW = { width: 420, height: 800 };
 /** the demo on the customer's account: the admin on the stage, the customer's page on `start` */
 async function demoOn(
   tools: StoryTools,
-  start: (q: { id: string }) => string,
+  start: (q: { id: string; customerId: string }) => string,
 ) {
   const { page, expect, http, baseUrl } = tools;
   await page.setViewportSize({ width: 1280, height: 860 });
@@ -179,7 +179,7 @@ async function demoOn(
   });
 
   // the customer opens their start page; the stage mirrors it
-  const startPath = start(quote);
+  const startPath = start({ id: quote.id, customerId: customer.id });
   await userPage.goto(`${baseUrl}${startPath}`);
   await until(
     `the stage's mirror is on the customer's ${startPath}`,
@@ -324,10 +324,10 @@ Deno.test("REQ-437 (demo m3): the presenter rests at the centre of a button — 
     }
   }));
 
-Deno.test("REQ-437 (demo p8-pair3-a): a glide to the frame's left edge never draws the presenter's tag past the customer's window; the customer's tag at their left edge stays inside the stage's frame", (t) =>
+Deno.test("REQ-437 (demo p8-pair3-a): a glide to the frame's left edge never draws the presenter's tag past the customer's window; the customer's tag at their left edge stays inside the stage's frame (REQ-1240: on the customer page)", (t) =>
   story(t, async (tools) => {
     const { page, expect } = tools;
-    const d = await demoOn(tools, () => "/customers");
+    const d = await demoOn(tools, (q) => `/customers/${q.customerId}`); // REQ-1240: /customers opens her page
     const { userPage, toStage, fb } = d;
     try {
       await d.mirrorAsTall("the customers page");

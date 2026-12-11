@@ -77,6 +77,8 @@ export interface WorkspaceService {
   active: boolean;
   cadence: string;
   schedule: { en: string; es: string };
+  /** REQ-699: a quote's billing term ("Monthly · $180/mo"), when the service came from one */
+  billing?: { en: string; es: string };
   items: { taskTypeId: string; taskTypeName: string; priceCents: number }[];
   netDays?: number;
   quoteNumber?: string;

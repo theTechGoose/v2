@@ -172,6 +172,9 @@ export const clientsClient = {
       ...opts,
       query: { limit },
     }),
+  /** REQ-1240 — the customer `/customers` opens (the left bar's first), in one read; null: none */
+  first: (opts: ApiOptions = {}) =>
+    api.get<{ id: string | null }>("/clients/first", opts),
   /** REQ-626 — one customer (the client sheet opens by id, any page) */
   get: (id: string, opts: ApiOptions = {}) =>
     api.get<CustomerCard>(`/customers/${encodeURIComponent(id)}`, opts),
@@ -188,3 +191,17 @@ export const clientsClient = {
     opts: ApiOptions = {},
   ) => api.post<CustomerCard>("/customers", patch, opts),
 };
+
+/** REQ-924 / REQ-1240 — every page of the roster (100 a page, the server's cap), at most 20 pages:
+ *  the left bar's rows, and the customer `/customers` opens */
+export async function allCustomerCards(
+  opts: ApiOptions = {},
+): Promise<CustomerCard[]> {
+  const out: CustomerCard[] = [];
+  for (let page = 1; page <= 20; page++) {
+    const r = await clientsClient.list({ page, pageSize: 100 }, opts);
+    out.push(...r.items);
+    if (page >= r.totalPages) break;
+  }
+  return out;
+}

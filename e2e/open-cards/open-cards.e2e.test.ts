@@ -5,6 +5,7 @@
  * opens the quote panel; the invoice card's Open opens the EDITABLE invoice
  * panel in-app (View as customer stays a separate link to /i/:id); the
  * payment card's buttons go to the invoice and the client.
+ * REQ-1240: the board's stories were removed with the board (SUPERSEDED).
  */
 import { story, type StoryTools } from "#shots";
 
@@ -126,54 +127,6 @@ async function seed(http: StoryTools["http"], auth: Record<string, string>) {
   return { customer, quote, invoice };
 }
 
-Deno.test("REQ-626: client card → Open card opens the client's sheet with Edit and a working Message", (t) =>
-  story(t, async ({ page, expect, http, baseUrl }) => {
-    const { auth } = await signIn(http, page, baseUrl);
-    const { customer } = await seed(http, auth);
-    await page.goto("/customers");
-    const card = page.locator(".ccard2", { hasText: "Ana Torres" });
-    await card.waitFor({ timeout: 20_000 });
-    await clickUntil(
-      page,
-      '.ccard2:has-text("Ana Torres") .ccard2__name',
-      async () => (await page.locator(".ccard2--open").count()) > 0,
-    );
-    const msg = page.locator(".ccard2--open [data-cy='ccard2-message']");
-    expect.eq(
-      await msg.getAttribute("href"),
-      "sms:+15125550142",
-      "Message texts the client",
-    );
-    await clickUntil(
-      page,
-      ".ccard2--open [data-cy='ccard2-open']",
-      visible(page, "[data-cy='client-sheet']"),
-    );
-    await expect.see("725 Frederick Rd, Rockingham, VA 22801");
-    expect(
-      page.url().includes(`open=${customer.id}`),
-      `the sheet is a link (${page.url()})`,
-    );
-    expect.eq(
-      await page.locator("[data-cy='client-sheet-message']").getAttribute(
-        "href",
-      ),
-      "sms:+15125550142",
-      "the sheet's Message texts the client",
-    );
-    await page.locator("[data-cy='client-sheet-edit']").click();
-    await page.locator("[data-cy='customer-form'][data-mode='edit']").waitFor({
-      timeout: 10_000,
-    });
-    await page.locator("[data-cy='cf-cancel']").click();
-    // the deep link opens the same sheet on a fresh load
-    await page.goto(`/customers?open=${customer.id}`);
-    await page.locator("[data-cy='client-sheet-name']", {
-      hasText: "Ana Torres",
-    })
-      .waitFor({ timeout: 20_000 });
-  }));
-
 Deno.test("REQ-626: quote card → Open quote opens the quote's panel; Resend answers on the card", (t) =>
   story(t, async ({ page, expect, http, baseUrl }) => {
     const { auth } = await signIn(http, page, baseUrl);
@@ -264,7 +217,7 @@ Deno.test("REQ-626: invoice card → Open opens the editable invoice panel in-ap
     );
   }));
 
-Deno.test("REQ-626: payment card → its buttons go to the invoice and the client", (t) =>
+Deno.test("REQ-626: payment card → its buttons go to the invoice and the client (REQ-1240: Text client opens the customer page)", (t) =>
   story(t, async ({ page, expect, http, baseUrl }) => {
     const { auth } = await signIn(http, page, baseUrl);
     const { invoice, customer } = await seed(http, auth);
@@ -299,8 +252,8 @@ Deno.test("REQ-626: payment card → its buttons go to the invoice and the clien
     );
     expect.eq(
       await back.locator("[data-cy='pay-card-text']").getAttribute("href"),
-      `/clients?open=${customer.id}`,
-      "Text client opens the client's sheet",
+      `/customers/${customer.id}`,
+      "Text client opens the customer's page",
     );
     expect.eq(
       await back.locator("[data-cy='pay-card-receipt']").getAttribute("href"),

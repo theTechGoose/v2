@@ -77,14 +77,15 @@ async function clickUntil(
   throw new Error(`${selector}: the click never took`);
 }
 
-Deno.test("REQ-599 m30: the New customer modal takes an address (autocomplete, typed text first) and the card shows it", (t) =>
+Deno.test("REQ-599 m30: the New customer modal takes an address (autocomplete, typed text first) and the customer's page shows it (REQ-1240: on the customer page)", (t) =>
   story(t, async ({ page, expect, http, baseUrl }) => {
     const { auth } = await signIn(http, page, baseUrl);
+    // REQ-1240: no customer yet — the empty state of the new view, and its New customer
     await page.goto("/customers");
     const modal = page.locator("form[role='dialog']");
     await clickUntil(
       page,
-      "button.ph2__cta",
+      "[data-cy='customers-home-new']",
       async () => (await modal.count()) > 0,
     );
     await expect.see("Address (optional)");
@@ -108,7 +109,12 @@ Deno.test("REQ-599 m30: the New customer modal takes an address (autocomplete, t
     );
 
     await modal.locator("button[type='submit']").click();
-    await expect.see("Bob Builder added");
+    // her own page opens (REQ-1240: the board's "<name> added" flash is gone)
+    await page.waitForURL((u) => /^\/customers\/[^/]+$/.test(u.pathname), {
+      timeout: 20_000,
+    });
+    await page.locator("[data-cy='cws-name']", { hasText: "Bob Builder" })
+      .waitFor({ timeout: 20_000 });
 
     const list = await (await http("/api/customers", { headers: auth })).json();
     const bob = list.find((c: { name: string }) => c.name === "Bob Builder");
@@ -117,19 +123,8 @@ Deno.test("REQ-599 m30: the New customer modal takes an address (autocomplete, t
       "1600 Congress Ave, Austin, TX 78701",
       "the address is saved with the customer",
     );
-    // the card's panel shows it instead of "No address on file"
-    const card = page.locator(".ccard2").filter({ hasText: "Bob Builder" });
-    await clickUntil(
-      page,
-      ".ccard2:has-text('Bob Builder') .ccard2__name",
-      async () =>
-        ((await card.first().getAttribute("class")) ?? "").includes(
-          "ccard2--open",
-        ),
-    );
-    await expect.see("1600 Congress Ave, Austin, TX 78701");
-    expect(
-      !(await card.textContent() ?? "").includes("No address on file"),
-      "the card no longer says 'No address on file'",
-    );
+    // her page shows it
+    await page.locator(".cws-contact", {
+      hasText: "1600 Congress Ave, Austin, TX 78701",
+    }).waitFor({ timeout: 15_000 });
   }));

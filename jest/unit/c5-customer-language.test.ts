@@ -16,6 +16,8 @@
  *  - the send dialog's "Sends in" starts on it (front-end/lib/send-dialog.ts);
  *  - the New customer form, the card and the New invoice modal's inline new
  *    client set it (shared/quote-flow/customer-contact.ts + the islands).
+ * REQ-1240: the board is gone; the card's language test now reads the
+ * customer page and its Edit details form.
  */
 import * as fs from "fs";
 import * as path from "path";
@@ -249,7 +251,9 @@ describe("REQ-715 wiring — every place a customer is made or edited, and every
   // REQ-715 AMENDMENT — reconciled with develop on demo-fixes: the New
   // customer form is develop's shared CustomerFormDialog (REQ-625)
   const page = src("front-end/components/CustomerForm.tsx");
-  const board = src("front-end/islands/ClientsBoard.tsx");
+  // REQ-1240: the board is gone; the customer's page shows the language and
+  // its Edit details opens the shared form, which carries the select
+  const workspace = src("front-end/islands/CustomerWorkspace.tsx");
   const invoices = src("front-end/islands/InvoicesPage.tsx");
   const sendDialog = src("front-end/components/QuoteSendDialog.tsx");
   const chat = src("front-end/islands/AsstChat.tsx");
@@ -267,10 +271,15 @@ describe("REQ-715 wiring — every place a customer is made or edited, and every
     expect(page()).toMatch(/customerCreatePayload\(values, language\)/);
   });
 
-  it("REQ-715 the card shows the language and saves a change through PUT /customers/:id", () => {
-    expect(board()).toMatch(/ccard2-row-language/);
-    expect(board()).toMatch(/<CustomerLanguageSelect/);
-    expect(board()).toMatch(/clientsClient\.update\([^)]*\{\s*language/);
+  it("REQ-715 the card shows the language and saves a change through PUT /customers/:id (REQ-1240: on the customer page)", () => {
+    expect(workspace()).toMatch(/customerWs\.ov\.language/);
+    expect(workspace()).toMatch(/c\.language/);
+    expect(workspace()).toMatch(/data-cy="cws-edit"/);
+    expect(workspace()).toMatch(/<CustomerFormDialog[\s\S]*?mode="edit"/);
+    expect(page()).toMatch(/<CustomerLanguageSelect/);
+    expect(page()).toMatch(
+      /clientsClient\.update\([\s\S]*?\.\.\.\(language \? \{ language \}/,
+    );
   });
 
   it("REQ-715 the New invoice modal's new client carries the language", () => {

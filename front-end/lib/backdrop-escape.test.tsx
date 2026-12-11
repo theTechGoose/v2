@@ -2,7 +2,8 @@
  * REQ-732 — Raphael: "fix every issue the demo found, loop until there are none."
  * Demo-loop cycle 5 (run r37f88707), issue m26 "Escape and backdrop click don't
  * close dialogs": New invoice and Nueva suscripción ignored Escape. Escape was
- * per-dialog and opt-in (only ClientsPage's New customer, REQ-289, had one), and
+ * per-dialog and opt-in (only ClientsPage's New customer, REQ-289, had one —
+ * REQ-1240: ClientsPage is gone with the board), and
  * the shared <Backdrop> (REQ-354) wired the mouse only.
  *
  * The rule: every dialog on <Backdrop> closes on Escape. Only the topmost open
@@ -167,25 +168,45 @@ Deno.test("REQ-732 m26: a mounted <Backdrop> closes on Escape (onEscape over onC
 
 const src = (p: string) => Deno.readTextFileSync(new URL(p, import.meta.url));
 
-Deno.test("REQ-732 m26: ClientsPage drops its own Escape listener — its Backdrop's onEscape closes the New customer modal (not while saving; a dirty draft is kept, REQ-300)", () => {
-  const s = src("../islands/ClientsPage.tsx");
-  assert(
-    !/addEventListener\(\s*["']keydown["']/.test(s),
-    "ClientsPage still registers its own keydown listener (Escape would fire twice)",
-  );
+// REQ-1240: ClientsPage went with the board. New customer opens from
+// CustomersHome, Edit details and Delete customer from the customer page's
+// More — none of them may add its own Escape listener; the <Backdrop> owns it.
+Deno.test("REQ-732 m26: CustomersHome and the customer page add no Escape listener of their own — the Backdrop's onEscape closes the customer form (not while saving; a dirty draft is kept, REQ-300)", () => {
+  for (const f of ["CustomersHome.tsx", "CustomerWorkspace.tsx"]) {
+    const s = src(`../islands/${f}`);
+    assert(
+      !/addEventListener\(\s*["']keydown["']/.test(s),
+      `${f} registers its own keydown listener (Escape would fire twice)`,
+    );
+  }
   // REQ-732 AMENDMENT — reconciled with develop on demo-fixes: the modal is
   // develop's CustomerFormDialog (REQ-625); its <Backdrop> owns Escape
-  const modal = s.slice(s.indexOf("{addOpen && ("));
+  const home = src("../islands/CustomersHome.tsx");
+  const modal = home.slice(home.indexOf("{formOpen && ("));
   assert(
-    /^\{addOpen && \(\s*<CustomerFormDialog[\s\S]{0,300}onClose=\{\(\) => setAddOpen\(false\)\}/
+    /^\{formOpen && \(\s*<CustomerFormDialog[\s\S]{0,300}onClose=\{closeForm\}/
       .test(modal),
-    "ClientsPage opens the shared CustomerFormDialog",
+    "CustomersHome opens the shared CustomerFormDialog",
   );
   const form = src("../components/CustomerForm.tsx");
   assert(
     /<Backdrop[\s\S]{0,400}onEscape=\{\(\) => !busy && onClose\(\)\}/
       .test(form),
     "the New customer Backdrop closes on Escape unless the save is in flight",
+  );
+});
+
+Deno.test("REQ-732 m26 / REQ-1240: the Delete customer ask is on <Backdrop> and its onClose (what Escape runs) holds while the delete is in flight", () => {
+  const ws = src("../islands/CustomerWorkspace.tsx");
+  const ask = ws.slice(ws.indexOf('modal?.kind === "delete" && ('));
+  assert(
+    /^modal\?\.kind === "delete" && \(\s*<Backdrop\s+onClose=\{\(\) => modal\.busy \|\| setModal\(null\)\}/
+      .test(ask),
+    "the delete ask's Backdrop closes only when no delete is in flight",
+  );
+  assert(
+    !/^modal\?\.kind === "delete" && \(\s*<Backdrop[^>]*onEscape=/.test(ask),
+    "no onEscape: Escape takes onClose and its busy guard",
   );
 });
 
@@ -196,15 +217,21 @@ Deno.test("REQ-732 m26: a list inside a dialog keeps its Escape — SearchSelect
       .test(ss),
     "SearchSelect: an Escape that closes the open list must not also close the dialog",
   );
+  // REQ-921 (624d6d26e): the subscription line search (onComboKey) is gone — a
+  // line's service is the ServiceSelect, which is a SearchSelect, so the rule
+  // above is the one that holds for it (re-pinned while amending for REQ-1240).
   const fs = src("../islands/FieldSubscriptionsPage.tsx");
-  const combo = fs.slice(fs.indexOf("function onComboKey"));
-  const esc = combo.slice(
-    combo.indexOf('e.key === "Escape"'),
-    combo.indexOf("function toggleDay"),
+  assert(
+    !fs.includes("function onComboKey"),
+    "a hand-rolled line search is back: pin its Escape here",
   );
   assert(
-    /if \(form\.searchOn \|\| form\.options\.length\)\s*\{?\s*e\.stopPropagation\(\)/
-      .test(esc),
-    `the line search swallows every Escape, so Nueva suscripción never closes from it:\n${esc}`,
+    /<ServiceSelect\b/.test(fs),
+    "the subscription line picks its service with ServiceSelect",
+  );
+  const svc = src("../components/ServiceSelect.tsx");
+  assert(
+    /<SearchSelect\b/.test(svc),
+    "ServiceSelect is a SearchSelect (whose Escape rule is pinned above)",
   );
 });
