@@ -105,6 +105,12 @@ export default function AsstThreads(
       setThreads(next);
       setRenaming(null);
       setNameErr(null);
+      // REQ-1277: the open conversation's header follows its row
+      globalThis.dispatchEvent(
+        new CustomEvent("pm:asst-thread-renamed", {
+          detail: { id, name: saved.name ?? "" },
+        }),
+      );
     } catch (x) {
       setNameErr(
         x instanceof Error && x.message

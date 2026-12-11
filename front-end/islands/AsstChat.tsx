@@ -717,6 +717,9 @@ interface Props {
   /** REQ-447 (cycle 3, p8-pair10-d): the conversation's stored title — the
    *  header falls back to it the way the thread list does. */
   initialTitle?: string;
+  /** REQ-1277: the name the person gave the conversation — the header shows
+   *  it, as the list's row does. */
+  initialName?: string;
   /** REQ-700 (cycle 5, m20): the bound invoice's LIVE status from the
    *  snapshot (null: no bill) — the header names the bill with it. */
   initialInvoiceStatus?: string | null;
@@ -870,6 +873,7 @@ export default function AsstChat({
   initialCustomer,
   initialQuote,
   initialTitle,
+  initialName,
   initialInvoiceStatus,
   initialDraft,
   userInitials = "?",
@@ -900,6 +904,19 @@ export default function AsstChat({
   const [convTitle, setConvTitle] = useState<string | undefined>(
     initialTitle,
   );
+  // REQ-1277: the conversation's given name — a rename in the list beside
+  // the chat (AsstThreads) reaches this open conversation at once
+  const [convName, setConvName] = useState<string | undefined>(initialName);
+  useEffect(() => {
+    function onRenamed(e: Event) {
+      const d = (e as CustomEvent<{ id?: string; name?: string }>).detail;
+      if (!d || d.id !== conversationId) return;
+      setConvName(d.name?.trim() ? d.name : undefined);
+    }
+    globalThis.addEventListener("pm:asst-thread-renamed", onRenamed);
+    return () =>
+      globalThis.removeEventListener("pm:asst-thread-renamed", onRenamed);
+  }, [conversationId]);
   // REQ-700 (demo-loop cycle 5, m20): the bill's LIVE status — the
   // snapshot's, then the list's re-read (THREAD_SERVER_INVOICE_EVENT) — so
   // the header names the bill as the list chip does, not by the signed
@@ -1859,6 +1876,7 @@ export default function AsstChat({
     setMessages(initialMessages);
     setCustomer(initialCustomer);
     setConvTitle(initialTitle); // REQ-447
+    setConvName(initialName); // REQ-1277
     setLiveInvoiceStatus(initialInvoiceStatus); // REQ-700
     // Seed the quote from the route's SSR detail (when present) so the
     // quote-fetch effect below kicks in without waiting for a CTA click.
@@ -2186,6 +2204,8 @@ export default function AsstChat({
     // REQ-700 (cycle 5, m20): the bill as the server says it now — the same
     // value the list chip reads.
     invoiceStatus: liveInvoiceStatus,
+    // REQ-1277: the given name titles the header, as it titles the list's row
+    name: convName,
   });
   useEffect(() => {
     if (typeof globalThis.window === "undefined") return;
@@ -2249,6 +2269,7 @@ export default function AsstChat({
     messages.length,
     lang,
     convTitle, // REQ-447
+    convName, // REQ-1277
     needsJobPolish, // REQ-369
     threadHeader.statusKey, // REQ-369: whatever moves the rule moves this
   ]);
