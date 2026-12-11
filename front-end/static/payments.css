@@ -379,3 +379,35 @@
     align-items: stretch;
   }
 }
+
+/* REQ-1275: a payment's row (Just landed past a day, and Earlier) — one
+   full-width column (the shared two-column grid left a row ~330px wide and
+   its text wrapping a word a line), and a styled second line (it had none,
+   so it read at the default 16px). */
+.qdone--pay {
+  grid-template-columns: 1fr;
+}
+.qdone--pay .qdone__body {
+  min-width: 0;
+}
+.qdone__sub {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--fg-muted, #6b7560);
+  margin-top: 2px;
+}
+/* REQ-1275: phone — the buttons go under the text, side by side, so the
+   name keeps its room; tall enough to tap */
+@media (max-width: 640px) {
+  .qdone--pay .qdone__row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .qdone--pay .pcard__row-acts {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    justify-content: flex-end;
+  }
+  .qdone--pay .pcard__cb-btn {
+    min-height: 34px;
+  }
+}

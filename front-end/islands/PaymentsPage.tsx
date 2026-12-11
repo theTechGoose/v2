@@ -55,6 +55,12 @@ import PaymentsKpis from "../components/PaymentsKpis.tsx";
 import { docNumberOf } from "../../shared/documents/numbering.ts";
 import { type PaymentClaim, pendingClaims } from "../lib/payment-claims.ts";
 import { cashFlowWeeks } from "../lib/cash-flow-weeks.ts";
+import {
+  EARLIER_PAGE,
+  earlierPage,
+  landedByMonth,
+} from "../lib/payments-sections.ts"; // REQ-1275
+import { shortDate } from "../../shared/documents/linked-view.ts"; // REQ-1275
 import { creditedPayments } from "../lib/headline-counts.ts";
 import { refreshDash } from "../lib/dash-cache.ts";
 import {
@@ -331,6 +337,8 @@ export default function PaymentsPage({ lang: _lang }: { lang?: Lang } = {}) {
   const [editing, setEditing] = useState<EnrichedPayment | null>(null);
   // REQ-1268: the charged-back payment whose chargeback Edit dialog is open
   const [editingCb, setEditingCb] = useState<EnrichedPayment | null>(null);
+  // REQ-1275: how many Earlier rows are on screen
+  const [earlierShown, setEarlierShown] = useState(EARLIER_PAGE);
   async function undoChargeback(p: EnrichedPayment) {
     try {
       await paymentsClient.undoChargeback(p.id);
@@ -379,17 +387,24 @@ export default function PaymentsPage({ lang: _lang }: { lang?: Lang } = {}) {
     .map((p) => enrich(lang, p, invoiceById, customerNames, now))
     .sort((a, b) => a.daysAgo - b.daysAgo);
 
-  const monthCutoff = new Date(now.getFullYear(), now.getMonth(), 1);
   // Partition by status. Landed = recorded this month (REQ-926: at once —
-  // no In transit). Reversed = charged back (kept, outside every total).
+  // no In transit). Earlier = every landed payment from before this month
+  // (REQ-1275: listed, each with Edit — the page used to drop them).
+  // Reversed = charged back (kept, outside every total).
   // Attention = customer claims awaiting confirm/reject (REQ-281): they are
   // on the invoices, not the payments, until the contractor confirms.
-  const landed = enriched.filter((p) =>
-    p.status === "landed" && new Date(p.receivedAt) >= monthCutoff
-  );
+  const { month: landed, earlier } = landedByMonth(enriched, now);
+  const earlierRows = earlierPage(earlier, earlierShown);
   const reversed = enriched.filter((p) => p.status === "reversed");
   const reversedTotal = reversed.reduce((sum, p) => sum + p.amount, 0);
   const attention = pendingClaims(s.invoices, customerNames, now);
+  // REQ-1275: the sections number themselves in the order they show
+  let trackNo = 0;
+  const nextNo = () => String(++trackNo).padStart(2, "0");
+  const attentionNo = attention.length > 0 ? nextNo() : "";
+  const landedNo = nextNo();
+  const earlierNo = earlier.length > 0 ? nextNo() : "";
+  const reversedNo = nextNo();
   const recentLanded = landed.filter((p) => p.daysAgo <= 1);
   const olderLanded = landed.filter((p) => p.daysAgo > 1);
 
@@ -413,7 +428,10 @@ export default function PaymentsPage({ lang: _lang }: { lang?: Lang } = {}) {
   const attentionTotal = attention.reduce((sum, p) => sum + p.amount, 0);
 
   // Avg days to pay — over landed payments, average of receivedAt minus invoice issuedDate.
-  const daysToPay = landed.flatMap((p) => {
+  // REQ-1275: over every landed payment, not just this month's — the tile
+  // reads "across landed payments" and said "no paid history yet" on an
+  // account whose payments were all from earlier months
+  const daysToPay = [...landed, ...earlier].flatMap((p) => {
     const inv = invoiceById.get(p.invoiceId);
     if (!inv?.issuedDate) return [];
     const issued = new Date(inv.issuedDate).getTime();
@@ -437,6 +455,7 @@ export default function PaymentsPage({ lang: _lang }: { lang?: Lang } = {}) {
         monthTotal={monthTotal}
         monthOverpaid={monthOverpaid}
         attentionCount={attention.length}
+        hasEarlier={earlier.length > 0}
         stubs={stubs}
         recordOptions={(Array.isArray(s.invoices) ? s.invoices : [])
           .filter((i) => i.status !== "paid" && i.status !== "void")
@@ -470,7 +489,7 @@ export default function PaymentsPage({ lang: _lang }: { lang?: Lang } = {}) {
         <div>
           {attention.length > 0 && (
             <QuoteTrack
-              num="01"
+              num={attentionNo}
               title={tFor(lang, "paymentsPage.track.attention")}
               count={attention.length}
               unit={tFor(lang, "paymentsPage.unit.claim")}
@@ -492,7 +511,7 @@ export default function PaymentsPage({ lang: _lang }: { lang?: Lang } = {}) {
           )}
 
           <QuoteTrack
-            num={attention.length > 0 ? "02" : "01"}
+            num={landedNo}
             title={tFor(lang, "paymentsPage.track.landed")}
             count={landed.length}
             unit={tFor(lang, "paymentsPage.unit.payment")}
@@ -502,7 +521,16 @@ export default function PaymentsPage({ lang: _lang }: { lang?: Lang } = {}) {
             {recentLanded.length === 0 && olderLanded.length === 0
               ? (
                 <div style="padding:14px 4px;color:var(--fg-muted, #6b7560);font-size:13.5px;line-height:1.5">
-                  {tFor(lang, "paymentsPage.track.landedEmpty")}
+                  {
+                    /* REQ-1275: with older payments on the books, say this
+                      month is empty — not that none was ever logged */
+                    tFor(
+                      lang,
+                      earlier.length > 0
+                        ? "paymentsPage.track.landedEmptyMonth"
+                        : "paymentsPage.track.landedEmpty",
+                    )
+                  }
                 </div>
               )
               : (
@@ -523,7 +551,7 @@ export default function PaymentsPage({ lang: _lang }: { lang?: Lang } = {}) {
                     </div>
                   )}
                   {olderLanded.length > 0 && (
-                    <div class="qdone" style="margin-top:14px">
+                    <div class="qdone qdone--pay" style="margin-top:14px">
                       {olderLanded.map((p) => (
                         <LandedRow
                           key={p.id}
@@ -539,10 +567,51 @@ export default function PaymentsPage({ lang: _lang }: { lang?: Lang } = {}) {
               )}
           </QuoteTrack>
 
+          {
+            /* REQ-1275: every payment from before this month — its day, and
+              Edit on each row; a long history a page at a time */
+          }
+          {earlier.length > 0 && (
+            <QuoteTrack
+              num={earlierNo}
+              title={tFor(lang, "paymentsPage.track.earlier")}
+              count={earlier.length}
+              unit={tFor(lang, "paymentsPage.unit.payment")}
+              defaultOpen
+              storageKey="payments:track:earlier"
+            >
+              <div class="qdone qdone--pay" data-cy="payments-earlier-track">
+                {earlierRows.rows.map((p) => (
+                  <LandedRow
+                    key={p.id}
+                    lang={lang}
+                    p={p}
+                    when={shortDate(p.receivedAt, lang)}
+                    onChargeback={setChargeback}
+                    onEdit={setEditing}
+                  />
+                ))}
+              </div>
+              {earlierRows.more > 0 && (
+                <button
+                  type="button"
+                  class="pcard__cb-btn"
+                  style="margin-top:12px"
+                  data-cy="payments-earlier-more"
+                  onClick={() => setEarlierShown((n) => n + EARLIER_PAGE)}
+                >
+                  {tFor(lang, "paymentsPage.track.earlierMore", {
+                    n: Math.min(EARLIER_PAGE, earlierRows.more),
+                  })}
+                </button>
+              )}
+            </QuoteTrack>
+          )}
+
           {/* REQ-926: charged back — kept on record, outside every total */}
           {reversed.length > 0 && (
             <QuoteTrack
-              num={attention.length > 0 ? "03" : "02"}
+              num={reversedNo}
               unit={tFor(lang, "paymentsPage.unit.payment")}
               title={tFor(lang, "paymentsPage.track.reversed")}
               count={reversed.length}
@@ -568,8 +637,13 @@ export default function PaymentsPage({ lang: _lang }: { lang?: Lang } = {}) {
         </div>
 
         <aside class="qside">
-          <PSideFlow lang={lang} landed={landed} />
-          <PSideTopPayors lang={lang} landed={landed} />
+          {/* REQ-1275: the 12 weeks reach back before this month */}
+          <PSideFlow lang={lang} landed={[...landed, ...earlier]} />
+          <PSideTopPayors
+            lang={lang}
+            landed={landed}
+            hasEarlier={earlier.length > 0}
+          />
           <PSideMix lang={lang} landed={landed} />
           <PSideTip lang={lang} />
         </aside>
@@ -668,6 +742,7 @@ function PaymentsHero(
     monthTotal,
     monthOverpaid = 0,
     attentionCount,
+    hasEarlier = false,
     stubs,
     recordOptions,
     onRecorded,
@@ -678,6 +753,9 @@ function PaymentsHero(
     /** REQ-551: received this month beyond what the bills owed. */
     monthOverpaid?: number;
     attentionCount: number;
+    /** REQ-1275: payments from earlier months exist — an empty month is
+     *  "nothing this month yet", not "nothing ever landed" */
+    hasEarlier?: boolean;
     stubs: EnrichedPayment[];
     /** REQ-019 (NW-33): unpaid invoices the contractor can record against. */
     recordOptions: Array<
@@ -751,7 +829,12 @@ function PaymentsHero(
           {fresh
             ? (
               <>
-                {tFor(lang, "paymentsPage.hero.freshTitlePre")}{" "}
+                {tFor(
+                  lang,
+                  hasEarlier
+                    ? "paymentsPage.hero.freshTitlePreMonth"
+                    : "paymentsPage.hero.freshTitlePre",
+                )}{" "}
                 <em style="color:var(--brand-pink);font-style:normal">
                   {tFor(lang, "paymentsPage.hero.freshTitleEm")}
                 </em>.
@@ -770,23 +853,34 @@ function PaymentsHero(
             )}
         </h1>
         <p class="pph__sub">
-          {fresh ? <>{tFor(lang, "paymentsPage.hero.freshSub")}</> : (
-            <>
-              {/* REQ-926: no In transit — what is waiting, else every dollar */}
-              {attentionCount > 0
-                // REQ-350: one counted sentence — never "logged. and 1 waiting"
-                ? (
-                  <>
-                    {tnFor(
-                      lang,
-                      "paymentsPage.hero.everyDollarWaiting",
-                      attentionCount,
-                    )}
-                  </>
-                )
-                : <>{tFor(lang, "paymentsPage.hero.everyDollar")}</>}
-            </>
-          )}
+          {fresh
+            ? (
+              <>
+                {tFor(
+                  lang,
+                  hasEarlier
+                    ? "paymentsPage.hero.freshSubMonth"
+                    : "paymentsPage.hero.freshSub",
+                )}
+              </>
+            )
+            : (
+              <>
+                {/* REQ-926: no In transit — what is waiting, else every dollar */}
+                {attentionCount > 0
+                  // REQ-350: one counted sentence — never "logged. and 1 waiting"
+                  ? (
+                    <>
+                      {tnFor(
+                        lang,
+                        "paymentsPage.hero.everyDollarWaiting",
+                        attentionCount,
+                      )}
+                    </>
+                  )
+                  : <>{tFor(lang, "paymentsPage.hero.everyDollar")}</>}
+              </>
+            )}
         </p>
         {monthOverpaid > 0 && (
           <p class="pph__sub" data-cy="payments-overpaid">
@@ -1352,9 +1446,11 @@ function CardFeeLine(
 /* ---------------- Landed row (compact tail of month) ---------------- */
 
 function LandedRow(
-  { lang, p, onChargeback, onEdit }: {
+  { lang, p, when, onChargeback, onEdit }: {
     lang: Lang;
     p: EnrichedPayment;
+    /** REQ-1275: an Earlier row shows the day, not a day count */
+    when?: string;
     /** REQ-926 */
     onChargeback: (p: EnrichedPayment) => void;
     /** REQ-1215 */
@@ -1369,7 +1465,8 @@ function LandedRow(
       <div class="qdone__body">
         <div class="qdone__title">{p.client}</div>
         <div class="qdone__sub">
-          {paidMethodLabel(lang, p.method)} · {p.whenLabel} · {p.invoiceRef}
+          {paidMethodLabel(lang, p.method)} · {when ?? p.whenLabel} ·{" "}
+          {p.invoiceRef}
           {/* REQ-1228 */}
           {p.surchargeCents
             ? (
@@ -1609,7 +1706,12 @@ function PSideFlow(
 }
 
 function PSideTopPayors(
-  { lang, landed }: { lang: Lang; landed: EnrichedPayment[] },
+  { lang, landed, hasEarlier = false }: {
+    lang: Lang;
+    landed: EnrichedPayment[];
+    /** REQ-1275: with older payments, an empty month is not "no history" */
+    hasEarlier?: boolean;
+  },
 ) {
   const tally = new Map<string, number>();
   for (const p of landed) {
@@ -1626,7 +1728,12 @@ function PSideTopPayors(
       {top.length === 0
         ? (
           <div style="font-size:13px;color:var(--fg-muted)">
-            {tFor(lang, "paymentsPage.payors.empty")}
+            {tFor(
+              lang,
+              hasEarlier
+                ? "paymentsPage.mix.empty"
+                : "paymentsPage.payors.empty",
+            )}
           </div>
         )
         : (
