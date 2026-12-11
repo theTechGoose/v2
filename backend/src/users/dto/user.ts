@@ -5,6 +5,7 @@ import type { Features } from "#features";
 import { accountEmailError } from "#quote-flow/settings-fields.ts"; // REQ-501
 import { IDLE_LOGOUT_CHOICES } from "#idle-logout/mod.ts"; // REQ-929
 import { SEARCH_MODES, type SearchMode } from "#search-mode/mod.ts"; // REQ-1225
+import { TEXT_SIZES, type TextSize } from "#text-size/mod.ts"; // REQ-1239
 
 export type Language = "en" | "es";
 
@@ -27,6 +28,8 @@ export interface User {
   idleLogoutMinutes?: number;
   /** REQ-1225 — the person's own top-bar search: "simple" (client names only) or "full" (unset = full) */
   searchMode?: SearchMode;
+  /** REQ-1239 — the person's own text size: "normal", "large" or "larger" (unset = normal) */
+  textSize?: TextSize;
   /** REQ-1226 — the OWNER's rule for everyone on this account: sign out after this many idle
    *  minutes (0/unset = each person decides). Lives on the account's record only. */
   accountIdleLogoutMinutes?: number;
@@ -89,6 +92,11 @@ export class UpdateUserDto {
   @IsIn([...SEARCH_MODES])
   searchMode?: SearchMode;
 
+  /** REQ-1239 — "normal", "large" or "larger" */
+  @IsOptional()
+  @IsIn([...TEXT_SIZES])
+  textSize?: TextSize;
+
   /** REQ-1226 — the owner's rule for the account: one of 0 (each person decides), 15, 30, 60, 120, 240 */
   @IsOptional()
   @IsIn([...IDLE_LOGOUT_CHOICES])
@@ -119,6 +127,10 @@ export function parseUpdateUser(input: unknown): UpdateUserDto {
   // REQ-1225: same for the search mode — "no choice" is absent, never null
   if ((input as { searchMode?: unknown } | null)?.searchMode === null) {
     throw new UserInputError("invalid user patch: searchMode");
+  }
+  // REQ-1239: same for the text size
+  if ((input as { textSize?: unknown } | null)?.textSize === null) {
+    throw new UserInputError("invalid user patch: textSize");
   }
   const dto = plainToInstance(UpdateUserDto, input);
   const errors = validateSync(dto);

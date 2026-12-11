@@ -230,12 +230,17 @@ Deno.test("REQ-626: invoice card → Open opens the editable invoice panel in-ap
       async () => (await page.locator(".qcard--flipped").count()) > 0,
     );
     const back = page.locator(".qcard--flipped");
+    // REQ-586 — the link may carry the document's language (`?lang=en`); the page it goes to is /i/<id>
+    const viewHref = (await back.locator("[data-cy='invoice-view-as-customer']")
+      .getAttribute("href")) ?? "";
     expect.eq(
-      await back.locator("[data-cy='invoice-view-as-customer']").getAttribute(
-        "href",
-      ),
+      viewHref.split("?")[0],
       `/i/${invoice.id}`,
       "View as customer goes to the customer's page",
+    );
+    expect(
+      /^(lang=(en|es))?$/.test(viewHref.split("?")[1] ?? ""),
+      `the link carries nothing but the document's language (${viewHref})`,
     );
     const pagesBefore = page.context().pages().length;
     await back.locator("[data-cy='invoice-back-open']").click();

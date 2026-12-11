@@ -1243,7 +1243,8 @@ export default function FieldTasksPage(
           aria-labelledby="tk-date-label"
         >
           <label id="tk-date-label" for="tk-date">{t("field.tk.date")}</label>
-          <span style="display:flex;gap:4px;align-items:center">
+          {/* REQ-1239 — wraps: with bigger letters on a phone, Today moves under the date instead of off the screen */}
+          <span style="display:flex;gap:4px;align-items:center;flex-wrap:wrap">
             <button
               type="button"
               class="btn btn--ghost btn--sm"

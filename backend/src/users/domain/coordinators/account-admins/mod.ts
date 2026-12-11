@@ -52,6 +52,8 @@ export interface ActorView {
   idleLogoutMinutes?: number;
   /** REQ-1225 — HER top-bar search mode (her own record's; never the owner's) */
   searchMode?: "full" | "simple";
+  /** REQ-1239 — HER text size (her own record's; never the owner's) */
+  textSize?: "normal" | "large" | "larger";
 }
 
 export interface AccountsView {
@@ -187,6 +189,7 @@ export class AccountAdmins {
       ...(language ? { language } : {}),
       ...(actor.idleLogoutMinutes !== undefined ? { idleLogoutMinutes: actor.idleLogoutMinutes } : {}),
       ...(actor.searchMode !== undefined ? { searchMode: actor.searchMode } : {}),
+      ...(actor.textSize !== undefined ? { textSize: actor.textSize } : {}),
     };
   }
 
