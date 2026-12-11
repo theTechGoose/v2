@@ -2324,6 +2324,39 @@ Deno.test("REQ-810 remove an invoice from a batch — the draft is deleted, leav
   });
 });
 
+Deno.test("REQ-1237 delete a batch — its drafts are deleted and their tasks un-invoiced, a sent invoice stays an invoice with its tasks billed, the batch leaves the list; a re-pull bills the freed tasks; another account's is 404; a second delete is 404", async () => {
+  await withServer(async (call) => {
+    const { H, ana, bob, today, batch, anaInv, bobInv, tasks } = await pulledTwo(call);
+    // Ana's is sent: a real invoice now
+    assertEquals((await call("PUT", `/invoices/${anaInv.id}`, { status: "sent" }, H)).status, 200);
+    // another account: 404, nothing changes
+    const other = await login(call, "+15125551498", "Other Owner");
+    assertEquals((await call("DELETE", `/field/batches/${batch.id}`, undefined, other)).status, 404);
+    assertEquals((await call("GET", `/field/batches/${batch.id}`, undefined, H)).body.invoiceIds.length, 2);
+
+    const r = await call("DELETE", `/field/batches/${batch.id}`, undefined, H);
+    assertEquals(r.status, 200, JSON.stringify(r.body));
+    assertEquals(r.body, { ok: true, deleted: 1, kept: 1 });
+    // the draft is gone and its tasks are free
+    assertEquals((await call("GET", `/invoices/${bobInv.id}`, undefined, H)).status, 404, "the draft is deleted");
+    const all = await tasks();
+    assertEquals(all.filter((t) => t.customerId === bob.id).map((t) => t.invoiceId), [undefined, undefined], "Bob's tasks are un-invoiced");
+    // the sent invoice is untouched, its tasks stay billed
+    assertEquals((await call("GET", `/invoices/${anaInv.id}`, undefined, H)).body.status, "sent");
+    assertEquals(all.filter((t) => t.customerId === ana.id).map((t) => t.invoiceId), [anaInv.id, anaInv.id], "Ana's tasks stay billed");
+    // the batch is gone
+    assertEquals((await call("GET", "/field/batches", undefined, H)).body.map((b: { id: string }) => b.id), []);
+    assertEquals((await call("DELETE", `/field/batches/${batch.id}`, undefined, H)).status, 404, "a second delete");
+    // a later pull bills Bob again, and only Bob
+    const again = await call("POST", "/field/batches/pull", { from: today, to: today }, H);
+    assertEquals([again.status, again.body.invoices.length, again.body.invoices[0].customerId, again.body.invoices[0].amount], [201, 1, bob.id, 9000]);
+    // a batch of drafts only: everything goes
+    const gone = await call("DELETE", `/field/batches/${again.body.id}`, undefined, H);
+    assertEquals(gone.body, { ok: true, deleted: 1, kept: 0 });
+    assertEquals((await tasks()).filter((t) => t.customerId === bob.id).map((t) => t.invoiceId), [undefined, undefined]);
+  });
+});
+
 Deno.test("REQ-810 remove a line — exactly its task is freed and the amount drops; the overhead line just leaves; a stale guard is 409 with the current invoice; the last task line removes the invoice; a sent invoice is 409", async () => {
   await withServer(async (call) => {
     const { H, ana, batch, anaInv, bobInv, tasks } = await pulledTwo(call);

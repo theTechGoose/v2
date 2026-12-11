@@ -27,6 +27,8 @@ import { I, ICN } from "../lib/dash-icons.tsx";
 import { fmtMoneyExact, shiftIso, todayIso } from "../lib/field.ts";
 import {
   batchCounts,
+  batchDeleteAsk,
+  batchDeletedFlash,
   defaultBatchChecks,
   describeSend,
   lineKey,
@@ -120,6 +122,9 @@ export default function FieldBatchesPage(
   // REQ-810: the card whose removal is running ("<invoiceId>" or "<invoiceId>:<line>"), its inline ask, its error
   const [removing, setRemoving] = useState<string | null>(null);
   const [asking, setAsking] = useState<string | null>(null);
+  // REQ-1237: Delete batch — asked first, then busy
+  const [askDelete, setAskDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [cardError, setCardError] = useState<
     { id: string; text: string } | null
   >(
@@ -272,6 +277,32 @@ export default function FieldBatchesPage(
     }
   }
 
+  /** REQ-1237: delete the open batch — its drafts go (their visits can be
+   *  billed again), invoices already sent stay in Invoices */
+  async function deleteBatch() {
+    if (!current || deleting) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      const r = await fieldClient.deleteBatch(current.id);
+      const rows = await load();
+      const next = rows[0] ?? null;
+      setAskDelete(false);
+      setCurrent(next);
+      setSummary(null);
+      setFailures([]);
+      setZeroBlocked(false);
+      setAsking(null);
+      setCardError(null);
+      setChecked(defaultBatchChecks(next, new Set()));
+      setFlash(batchDeletedFlash(r, t));
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   async function removeLine(inv: BatchInvoice, index: number) {
     const line = inv.lineItems?.[index];
     if (!current || removing || !line) return;
@@ -306,6 +337,7 @@ export default function FieldBatchesPage(
     setFailures([]);
     setZeroBlocked(false);
     setAsking(null);
+    setAskDelete(false);
     setCardError(null);
     setChecked(defaultBatchChecks(b, new Set())); // REQ-608 — its drafts, ticked
   }
@@ -366,7 +398,13 @@ export default function FieldBatchesPage(
           </button>
         </div>
         {flash && (
-          <div class="chip chip--green" style="margin-top:12px">{flash}</div>
+          <div
+            class="chip chip--green"
+            data-cy="lt-flash"
+            style="margin-top:12px"
+          >
+            {flash}
+          </div>
         )}
         {summary && (
           <div class="hint" data-cy="lt-summary" style="margin-top:8px">
@@ -410,7 +448,8 @@ export default function FieldBatchesPage(
 
       {current && (
         <div class="panel">
-          <h3 class="panel__title">
+          {/* REQ-1237: on a phone the row wraps — Select all and Send ran past the edge */}
+          <h3 class="panel__title panel__title--wrap">
             {t("field.lt.batch")} {fmtD(current.from, lang)} →{" "}
             {fmtD(current.to, lang)}{" "}
             <span class="count" data-cy="lt-count">
@@ -463,6 +502,50 @@ export default function FieldBatchesPage(
             <b data-cy="lt-batch-total">
               {t("field.lt.total")}: {fmtMoneyExact(batchTotal(current))}
             </b>
+          </div>
+          {/* REQ-1237: the whole batch can be deleted — the question says what goes and what stays */}
+          <div class="lt-delete">
+            {askDelete
+              ? (
+                <span class="inv__ask" data-cy="lt-delete-ask" role="alert">
+                  <span>{batchDeleteAsk(current.invoices, t)}</span>
+                  <button
+                    type="button"
+                    class="btn btn--danger btn--sm"
+                    data-cy="lt-delete-confirm"
+                    aria-busy={deleting}
+                    disabled={deleting}
+                    onClick={deleteBatch}
+                  >
+                    {deleting
+                      ? t("field.common.loading")
+                      : t("field.lt.deleteYes")}
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn--ghost btn--sm"
+                    data-cy="lt-delete-cancel"
+                    disabled={deleting}
+                    onClick={() => setAskDelete(false)}
+                  >
+                    {t("field.common.cancel")}
+                  </button>
+                </span>
+              )
+              : (
+                <button
+                  type="button"
+                  class="btn btn--ghost btn--sm inv__remove"
+                  data-cy="lt-delete"
+                  disabled={busy !== null || removing !== null}
+                  onClick={() => {
+                    setAskDelete(true);
+                    setFlash("");
+                  }}
+                >
+                  <I d={ICN.trash} size={12} /> {t("field.lt.deleteBatch")}
+                </button>
+              )}
           </div>
           {current.invoices.length === 0 && (
             <div class="hint" data-cy="lt-empty">

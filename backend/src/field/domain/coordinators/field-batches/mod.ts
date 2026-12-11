@@ -14,6 +14,7 @@ import { SendPaperworkEmail } from "@paperwork/domain/coordinators/send-paperwor
 import { SendPaperworkSms } from "@paperwork/domain/coordinators/send-paperwork-sms/mod.ts";
 import type { Invoice } from "@paperwork/dto/invoice.ts";
 import { BatchStore, FieldTaskStore, SubscriptionStore, TaskTypeStore } from "@field/domain/data/field-stores/mod.ts";
+import { splitBatchForDelete } from "@field/domain/business/batch-delete/mod.ts"; // REQ-1237
 import { batchTitle, lineItem, lineText, linesFor, summarize, taskLines, withoutLine } from "@field/domain/business/batch-lines/mod.ts";
 import { fieldToday, shiftDate } from "@field/domain/business/schedule/mod.ts";
 import { type Batch, FieldError, type FieldTask } from "@field/dto/field.ts";
@@ -199,6 +200,19 @@ export class FieldBatches {
     else if (!item.overhead) console.warn(`[field/batches] REQ-810: invoice ${inv.id} line ${index} ("${item.description}") matches no single task — removed, nothing freed`);
     await this.invoices.update(inv.id, userId, r.patch as UpdateInvoiceDto);
     return this.get(userId, batchId);
+  }
+
+  /** REQ-1237: delete the batch — its drafts are deleted and their tasks un-invoiced; an invoice already issued stays in Invoices, its tasks billed */
+  async remove(userId: string, batchId: string): Promise<{ ok: true; deleted: number; kept: number }> {
+    const b = await this.ownedBatch(userId, batchId);
+    const invoices = (await Promise.all(b.invoiceIds.map((i) => this.invoices.get(i).catch((): Invoice | null => null)))).filter((i): i is Invoice => !!i && i.userId === userId);
+    const { drafts, kept } = splitBatchForDelete(invoices);
+    const gone = new Set(drafts.map((d) => d.id));
+    const tasks = (await this.tasks.listByRange(userId, b.from, b.to)).filter((t) => t.invoiceId !== undefined && gone.has(t.invoiceId));
+    for (const d of drafts) await this.invoices.delete(d.id, userId);
+    await this.tasks.putMany(tasks.map(unstamped));
+    await this.batches.delete(b);
+    return { ok: true, deleted: drafts.length, kept: kept.length };
   }
 
   /** REQ-810: the caller's batch — another account's is "not found", never a hint it exists */

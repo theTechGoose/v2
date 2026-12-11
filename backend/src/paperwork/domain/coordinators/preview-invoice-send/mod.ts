@@ -27,7 +27,7 @@ import {
   type SendPreviewDates,
   sendPreviewSections,
 } from "#quote-flow/send-preview.ts";
-import { applyRevision, isInvoiceLocked } from "#documents/versions.ts";
+import { applyRevision } from "#documents/versions.ts";
 import type { Invoice } from "@paperwork/dto/invoice.ts";
 import type { Quote } from "@paperwork/dto/quote.ts";
 import type { Customer } from "@crm/dto/customer.ts";
@@ -172,7 +172,7 @@ function asSent(
     };
   }
   const pending = inv.pendingRevision;
-  if (pending && Object.keys(pending).length > 0 && !isInvoiceLocked(inv)) {
+  if (pending && Object.keys(pending).length > 0) { // REQ-1236: paid too
     const n = name?.trim();
     inv = applyRevision(
       inv as Invoice & Record<string, unknown>,

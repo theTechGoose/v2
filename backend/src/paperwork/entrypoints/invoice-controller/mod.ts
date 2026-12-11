@@ -861,8 +861,8 @@ export class InvoiceController {
   /**
    * REQ-201/202: a draft or scheduled invoice edits live. Once issued, a
    * content edit waits as a pending revision until POST /invoices/:id/publish
-   * (the customer's link keeps showing the published version). A paid
-   * invoice refuses content edits (409 `locked_paid`). Bookkeeping fields
+   * (the customer's link keeps showing the published version). REQ-1236: a
+   * paid invoice is corrected the same way. Bookkeeping fields
    * (status, paidAt, reminders, the claim) always apply.
    */
   @Put(":id")

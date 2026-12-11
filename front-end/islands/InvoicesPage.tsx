@@ -2540,8 +2540,8 @@ function InvoiceDetail(
               data-cy="invoice-locked"
               style="margin-top:4px;font-size:12px;color:var(--fg-muted,#6b7560)"
             >
-              🔒 {tFor(lang, "invoices.lockedPaid")} ·{" "}
-              {tFor(lang, "invoicesPage.remove.lockedExplain")}
+              {/* REQ-1236: paid is no longer "locked" — Edit still works */}
+              {tFor(lang, "invoices.paidEditNote")}
             </div>
           )}
         </div>
@@ -2626,13 +2626,17 @@ function InvoiceDetail(
       )}
 
       {/* REQ-201: a pending revision — publish it (and tell the customer) */}
-      {hasPendingRevision(inv) && !locked && (
+      {hasPendingRevision(inv) && (
         <div
           data-cy="invoice-pending-revision"
           style="margin-top:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:rgba(139,125,191,0.10);border-radius:10px;padding:10px 12px"
         >
           <span style="flex:1;min-width:0;font-size:12.5px;color:var(--fg-muted,#6b7560)">
-            {tFor(lang, "invoices.unpublished")}
+            {/* REQ-1236: on a paid invoice, what publishing does to the money */}
+            {tFor(
+              lang,
+              locked ? "invoices.unpublishedPaid" : "invoices.unpublished",
+            )}
           </span>
           <button
             type="button"
@@ -2711,14 +2715,16 @@ function InvoiceDetail(
       )}
 
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
-        {/* REQ-202: a paid invoice is locked — edit / discount / change order / delete are off */}
+        {
+          /* REQ-202: a paid invoice is locked — discount / change order / delete are off.
+            REQ-1236: Edit is not — a paid invoice is corrected like a sent one */
+        }
         <button
           type="button"
           data-cy="invoice-edit"
           onClick={() => switchMode("edit")}
-          disabled={locked || voided}
-          title={locked ? tFor(lang, "invoices.lockedPaid") : undefined}
-          style={locked || voided ? lockedBtn : secondaryBtn}
+          disabled={voided}
+          style={voided ? lockedBtn : secondaryBtn}
         >
           {tFor(lang, "invoicesPage.detail.editBtn")}
         </button>
@@ -2727,7 +2733,7 @@ function InvoiceDetail(
           data-cy="invoice-discount-btn"
           onClick={() => switchMode("discount")}
           disabled={locked || voided}
-          title={locked ? tFor(lang, "invoices.lockedPaid") : undefined}
+          title={locked ? tFor(lang, "invoices.paidNoMore") : undefined}
           style={locked || voided ? lockedBtn : secondaryBtn}
         >
           {tFor(lang, "invoicesPage.detail.discountBtn")}
@@ -2737,7 +2743,7 @@ function InvoiceDetail(
           data-cy="invoice-change-order-btn"
           onClick={() => switchMode("co")}
           disabled={locked || voided}
-          title={locked ? tFor(lang, "invoices.lockedPaid") : undefined}
+          title={locked ? tFor(lang, "invoices.paidNoMore") : undefined}
           style={locked || voided ? lockedBtn : secondaryBtn}
         >
           {tFor(lang, "invoicesPage.detail.changeOrderBtn")}
@@ -2901,6 +2907,15 @@ function InvoiceDetail(
 
       {mode === "edit" && (
         <div style={formBox} data-cy="invoice-edit-form">
+          {/* REQ-1236: correcting a paid invoice — what happens to the money */}
+          {locked && (
+            <p
+              data-cy="invoice-edit-paid-hint"
+              style="margin:0 0 10px;font-size:12.5px;line-height:1.45;color:var(--fg-muted,#6b7560)"
+            >
+              {tFor(lang, "invoices.editPaidHint")}
+            </p>
+          )}
           <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;color:var(--fg-muted,#6b7560)">
             {tFor(lang, "invoicesPage.new.jobName")}
             <input
@@ -3035,7 +3050,9 @@ function InvoiceDetail(
                   data-cy={`invoice-edit-line-details-${i}`}
                   onInput={(text) =>
                     setEditItems((items) =>
-                      items.map((it, j) => j === i ? { ...it, details: text } : it)
+                      items.map((it, j) =>
+                        j === i ? { ...it, details: text } : it
+                      )
                     )}
                 />
               </div>
@@ -4533,7 +4550,7 @@ function InvoiceCard(
                 data-cy="invoice-card-locked"
                 style="font-size:11.5px;color:var(--fg-muted,#6b7560)"
               >
-                {tFor(lang, "invoices.lockedPaid")}
+                {tFor(lang, "invoices.paidCardNote")}
               </span>
             )}
           </div>

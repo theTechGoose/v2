@@ -1,18 +1,14 @@
 /**
  * REQ-201 — sending a document publishes what is pending on it: the link
- * the customer receives must show what was sent. A locked document (a
- * signed quote, a paid invoice) has nothing pending by construction.
+ * the customer receives must show what was sent. A signed quote has nothing
+ * pending by construction; a paid invoice can (REQ-1236: its corrections).
  */
 import type { QuoteStore } from "@paperwork/domain/data/quote-store/mod.ts";
 import type { InvoiceStore } from "@paperwork/domain/data/invoice-store/mod.ts";
 import type { Quote } from "@paperwork/dto/quote.ts";
 import type { Invoice } from "@paperwork/dto/invoice.ts";
-import {
-  type DocVersionRecord,
-  invoiceBalance,
-  isInvoiceLocked,
-  isQuoteLocked,
-} from "#documents/versions.ts";
+import { settleRevised } from "@paperwork/domain/business/invoice-balance/mod.ts"; // REQ-1236
+import { type DocVersionRecord, isQuoteLocked } from "#documents/versions.ts";
 
 /** REQ-248: the sender as a publisher — their id and, when on file, their name. */
 export function senderAsPublisher(
@@ -46,24 +42,14 @@ export async function publishPendingInvoice(
 ): Promise<Invoice> {
   const invoice = await invoices.getOwned(id, userId);
   const pending = invoice.pendingRevision;
-  if (
-    !pending || Object.keys(pending).length === 0 || isInvoiceLocked(invoice)
-  ) return invoice;
+  // REQ-1236: a paid invoice's correction goes out with the send too
+  if (!pending || Object.keys(pending).length === 0) return invoice;
   return await invoices.publishRevision(
     id,
     userId,
     pending,
     by,
-    (next) => {
-      const { overpaidCents } = invoiceBalance(
-        next.amount,
-        next.paidCents ?? 0,
-      );
-      const out = { ...next };
-      if (overpaidCents > 0) out.overpaidCents = overpaidCents;
-      else delete out.overpaidCents;
-      return out;
-    },
+    (next) => settleRevised(next),
   );
 }
 

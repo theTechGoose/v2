@@ -50,6 +50,8 @@ import {
   withDay,
   withoutDay,
 } from "../lib/field-task-days.ts"; // REQ-1233
+import { cellDigits, inviteProblems, suggestPin } from "../lib/field-invite.ts"; // REQ-1238
+import { workerError } from "../lib/field-worker-errors.ts"; // REQ-1238
 import {
   addedNotice,
   addTaskProblem,
@@ -295,6 +297,62 @@ export default function FieldTasksPage(
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [add, setAdd] = useState<AddForm | null>(null);
   const [addErr, setAddErr] = useState<string | null>(null);
+  // REQ-1238 — "Invite a worker" inside Add task: the box, and what came of it
+  const [invite, setInvite] = useState<
+    {
+      name: string;
+      phone: string;
+      pin: string;
+      busy: boolean;
+      tried: boolean;
+      err: string | null;
+    } | null
+  >(null);
+  const [invited, setInvited] = useState<
+    { name: string; texted: boolean; shareText?: string } | null
+  >(null);
+  const addOpen = add !== null;
+  useEffect(() => {
+    if (!addOpen) {
+      setInvite(null);
+      setInvited(null);
+    }
+  }, [addOpen]);
+  /** REQ-1238 — add the worker (they are texted the link and the PIN) and pick them for this task */
+  async function sendInvite() {
+    if (!invite || invite.busy) return;
+    if (Object.keys(inviteProblems(invite)).length > 0) {
+      setInvite({ ...invite, tried: true, err: null });
+      return;
+    }
+    setInvite({ ...invite, busy: true, err: null });
+    try {
+      const made = await fieldClient.createWorker({
+        name: invite.name.trim(),
+        phoneNumber: cellDigits(invite.phone),
+        pin: invite.pin,
+        role: "worker",
+      });
+      setWorkers((ws) => [...ws.filter((w) => w.id !== made.id), made]);
+      setWorkersLoaded(true);
+      setAdd((f) =>
+        f && {
+          ...f,
+          workerId: made.id,
+          crewIds: f.crewIds.filter((id) => id !== made.id),
+        }
+      );
+      setInvited({
+        name: made.name,
+        texted: made.texted === true,
+        shareText: made.shareText,
+      });
+      setInvite(null);
+    } catch (err) {
+      const w = workerError(err, langSignal.value);
+      setInvite((v) => v && { ...v, busy: false, err: t(w.key, w.vars) });
+    }
+  }
   // REQ-283 — the field the last Save found missing, marked aria-invalid
   const [addBad, setAddBad] = useState<
     "customer" | "type" | "price" | "worker" | "end" | "days" | null
@@ -1359,6 +1417,28 @@ export default function FieldTasksPage(
                   </a>
                 </span>
               )}
+              {/* REQ-1238 — the worker is not on the list: invite them without leaving the task */}
+              {!invite && (
+                <button
+                  type="button"
+                  class="tk-invite__open"
+                  data-cy="tk-invite-open"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setInvited(null);
+                    setInvite({
+                      name: "",
+                      phone: "",
+                      pin: suggestPin(),
+                      busy: false,
+                      tried: false,
+                      err: null,
+                    });
+                  }}
+                >
+                  {t("field.tk.inviteOpen")}
+                </button>
+              )}
             </label>
             <label class="field">
               <span>{t("field.tk.address")}</span>
@@ -1416,6 +1496,145 @@ export default function FieldTasksPage(
               </span>
             </label>
           </div>
+          {/* REQ-1238 — invite a worker from the task: name, cell, PIN → texted, and picked above */}
+          {invite && (() => {
+            const bad = invite.tried ? inviteProblems(invite) : {};
+            const onEnter = (e: KeyboardEvent) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                sendInvite();
+              }
+            };
+            return (
+              <div class="tk-invite" data-cy="tk-invite-form">
+                <p class="hint" style="margin:0">{t("field.tk.inviteHint")}</p>
+                <div class="tk-invite__fields">
+                  <label class="field">
+                    <span>{t("field.tk.inviteName")}</span>
+                    <input
+                      type="text"
+                      data-cy="tk-invite-name"
+                      autocomplete="off"
+                      aria-invalid={bad.name ? true : undefined}
+                      value={invite.name}
+                      onKeyDown={onEnter}
+                      onInput={(e) => {
+                        const v = (e.currentTarget as HTMLInputElement).value;
+                        setInvite((f) => f && { ...f, name: v });
+                      }}
+                    />
+                    {bad.name && (
+                      <span class="field-error" role="alert">
+                        {t(bad.name)}
+                      </span>
+                    )}
+                  </label>
+                  <label class="field">
+                    <span>{t("field.tk.inviteCell")}</span>
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      data-cy="tk-invite-phone"
+                      autocomplete="off"
+                      aria-invalid={bad.phone ? true : undefined}
+                      value={invite.phone}
+                      onKeyDown={onEnter}
+                      onInput={(e) => {
+                        const v = (e.currentTarget as HTMLInputElement).value;
+                        setInvite((f) => f && { ...f, phone: v });
+                      }}
+                    />
+                    {bad.phone && (
+                      <span class="field-error" role="alert">
+                        {t(bad.phone)}
+                      </span>
+                    )}
+                  </label>
+                  <label class="field">
+                    <span>{t("field.wk.pin")}</span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={4}
+                      data-cy="tk-invite-pin"
+                      autocomplete="off"
+                      aria-invalid={bad.pin ? true : undefined}
+                      value={invite.pin}
+                      onKeyDown={onEnter}
+                      onInput={(e) => {
+                        const v = (e.currentTarget as HTMLInputElement).value
+                          .replace(/\D+/g, "").slice(0, 4);
+                        setInvite((f) => f && { ...f, pin: v });
+                      }}
+                    />
+                    {bad.pin && (
+                      <span class="field-error" role="alert">{t(bad.pin)}</span>
+                    )}
+                  </label>
+                </div>
+                {invite.err && (
+                  <p class="alert" data-cy="tk-invite-error" role="alert">
+                    {invite.err}
+                  </p>
+                )}
+                <div class="tk-invite__actions">
+                  <button
+                    type="button"
+                    class="btn btn--green btn--sm"
+                    data-cy="tk-invite-send"
+                    aria-busy={invite.busy}
+                    disabled={invite.busy}
+                    onClick={sendInvite}
+                  >
+                    {invite.busy
+                      ? t("field.common.loading")
+                      : t("field.tk.inviteSend")}
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn--ghost btn--sm"
+                    data-cy="tk-invite-cancel"
+                    disabled={invite.busy}
+                    onClick={() => setInvite(null)}
+                  >
+                    {t("field.common.cancel")}
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+          {invited && (
+            <div
+              class="tk-invite tk-invite--done"
+              data-cy="tk-invite-done"
+              data-texted={invited.texted ? "true" : "false"}
+            >
+              <p
+                class={invited.texted ? "hint" : "alert"}
+                role="status"
+                style="margin:0"
+              >
+                {t(
+                  invited.texted
+                    ? "field.tk.inviteDone"
+                    : "field.tk.inviteNotTexted",
+                  { name: invited.name },
+                )}
+              </p>
+              {!invited.texted && invited.shareText && (
+                <textarea
+                  readOnly
+                  rows={3}
+                  class="share-text"
+                  data-cy="tk-invite-share"
+                  style="width:100%;resize:vertical;margin-top:8px"
+                  value={invited.shareText}
+                  onFocus={(e) =>
+                    (e.currentTarget as HTMLTextAreaElement).select()}
+                />
+              )}
+            </div>
+          )}
           {/* REQ-1233 — the same service on other, separate days: each day its own task */}
           <div class="row">
             <MoreDays

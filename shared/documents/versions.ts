@@ -151,7 +151,9 @@ export function isInvoiceIssued(i: { status?: string }): boolean {
     i.status !== "scheduled";
 }
 
-/** A paid invoice is locked (REQ-202): more work gets a new invoice. */
+/** A paid invoice is locked (REQ-202): more work gets a new invoice.
+ *  REQ-1236: locked for a discount, a change order and delete — its content
+ *  can still be corrected (invoiceEditDecision). */
 export function isInvoiceLocked(i: { status?: string }): boolean {
   return i.status === "paid";
 }
@@ -187,9 +189,9 @@ export function invoiceEditDecision(
 ): EditDecision {
   const fields = contentKeys(patch, INVOICE_CONTENT_FIELDS);
   if (fields.length === 0) return { mode: "apply" };
-  if (isInvoiceLocked(i)) {
-    return { mode: "locked", reason: "locked_paid", fields };
-  }
+  // REQ-1236: a paid invoice is corrected like any issued one — the edit
+  // waits as a pending revision (its discount, change orders and delete stay
+  // off: isInvoiceLocked)
   if (isInvoiceIssued(i)) return { mode: "pending", fields };
   return { mode: "apply" };
 }

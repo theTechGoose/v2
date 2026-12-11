@@ -324,10 +324,10 @@ Deno.test("REQ-202/203: an invoice has one balance — a stale claim is refused,
     assertEquals(paid.status, "paid");
     assertEquals(paid.paidCents, 100000);
     assertEquals(paid.overpaidCents, undefined);
-    // paid is locked
+    // paid is locked for a discount, a change order and delete (REQ-1236: a
+    // content edit is no longer refused — paid-edit.int.test.ts)
     for (
       const attempt of [
-        put(`/invoices/${inv.id}`, auth(sid), { amount: 5 }),
         post(`/invoices/${inv.id}/discount`, auth(sid), { discountCents: 100 }),
         post(`/invoices/${inv.id}/change-orders`, auth(sid), {
           description: "x",

@@ -109,7 +109,7 @@ describe("REQ-201/202 versions, locks and revisions", () => {
     );
   });
 
-  test("REQ-202 an invoice is revisable until fully paid; a paid one is locked", () => {
+  test("REQ-202 / REQ-1236 an invoice is revisable at every issued stage, paid included; a paid one is locked for discount, change order and delete", () => {
     const { invoiceEditDecision, isInvoiceLocked } = versions();
     expect(invoiceEditDecision({ status: "sent" }, { amount: 5 }).mode).toBe(
       "pending",
@@ -119,9 +119,10 @@ describe("REQ-201/202 versions, locks and revisions", () => {
         amount: 120,
       }).mode,
     ).toBe("pending");
-    const locked = invoiceEditDecision({ status: "paid" }, { amount: 5 });
-    expect(locked.mode).toBe("locked");
-    expect(locked.reason).toBe("locked_paid");
+    // REQ-1236: a paid invoice's correction waits like any issued one's
+    const paid = invoiceEditDecision({ status: "paid" }, { amount: 5 });
+    expect(paid.mode).toBe("pending");
+    expect(paid.fields).toEqual(["amount"]);
     expect(isInvoiceLocked({ status: "paid" })).toBe(true);
     expect(isInvoiceLocked({ status: "sent" })).toBe(false);
   });
