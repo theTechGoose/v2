@@ -201,7 +201,15 @@ Deno.test("REQ-782: Settings takes the card payment link; /i/:id shows 'Pay by c
     );
     await portal.close();
 
-    // 4. in Spanish
+    // 4. in Spanish — REQ-925: a customer page is only ever painted in a language the business
+    //    sends in, so the business sends in both first
+    const langs = await http("/api/profile/identity", {
+      method: "PUT",
+      headers: auth,
+      body: JSON.stringify({ commsLanguages: ["en", "es"] }),
+    });
+    await langs.body?.cancel();
+    expect.eq(langs.status, 200, "the business sends in English and Spanish");
     await page.goto(`/i/${inv.id}?lang=es`);
     await page.locator("[data-cy='pay-by-card']").waitFor({ timeout: 15_000 });
     await expect.see("Pagar $65.00 con tarjeta");

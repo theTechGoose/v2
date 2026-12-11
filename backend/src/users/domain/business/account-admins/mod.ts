@@ -74,6 +74,8 @@ export interface PersonPatch {
   idleLogoutMinutes?: number;
   /** REQ-1225 */
   searchMode?: "full" | "simple";
+  /** REQ-1239 */
+  textSize?: "normal" | "large" | "larger";
   /** REQ-1226 — the OWNER's rule for the account: never an invited person's to set (dropped while acting) */
   accountIdleLogoutMinutes?: number;
 }
@@ -91,6 +93,7 @@ export function splitActingPatch(
   if (patch.language !== undefined) actor.language = patch.language;
   if (patch.idleLogoutMinutes !== undefined) actor.idleLogoutMinutes = patch.idleLogoutMinutes; // REQ-929 — hers
   if (patch.searchMode !== undefined) actor.searchMode = patch.searchMode; // REQ-1225 — hers
+  if (patch.textSize !== undefined) actor.textSize = patch.textSize; // REQ-1239 — hers
   return { actor, account: {} };
 }
 

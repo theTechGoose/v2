@@ -10,6 +10,11 @@ import {
   SEARCH_MODE_META,
   searchModeOf,
 } from "../../shared/search-mode/mod.ts"; // REQ-1225
+import {
+  TEXT_SIZE_META,
+  textSizeAppliesTo,
+  textSizeOf,
+} from "../../shared/text-size/mod.ts"; // REQ-1239
 import { adminEndedNotice } from "../lib/demo-mode/pill-carry.ts";
 import HtmlLang from "../islands/HtmlLang.tsx";
 import MetaPixel from "../components/MetaPixel.tsx";
@@ -153,6 +158,11 @@ export default define.page(function App(ctx) {
       ? `window.__PUBLIC_BACKEND_URL=${JSON.stringify(PUBLIC_BACKEND_URL)};`
       : "") +
     SW_PURGE_SCRIPT + MODULE_RECOVERY_SCRIPT;
+  // REQ-1239 — the person's own text size on the app's pages (a customer's page keeps its own)
+  const textSize = hasSession && ctx.state.user &&
+      textSizeAppliesTo(url.pathname)
+    ? textSizeOf(ctx.state.user)
+    : "normal";
   return (
     <html lang={lang}>
       <head>
@@ -239,6 +249,14 @@ export default define.page(function App(ctx) {
             />
           )
           : null}
+        {
+          /* REQ-1239 — the person's text size, and — only for a bigger size — the script that
+            multiplies the letters. Last in the head, after every stylesheet above it. */
+        }
+        {hasSession && ctx.state.user
+          ? <meta name={TEXT_SIZE_META} content={textSize} />
+          : null}
+        {textSize !== "normal" ? <script src={asset("/text-size.js")} /> : null}
       </head>
       <body>
         {

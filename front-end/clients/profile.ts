@@ -140,6 +140,8 @@ export interface ActorView {
   idleLogoutMinutes?: number;
   /** REQ-1225 — HER top-bar search mode */
   searchMode?: "full" | "simple";
+  /** REQ-1239 — HER text size */
+  textSize?: "normal" | "large" | "larger";
 }
 
 export interface ProfileUser {
@@ -152,6 +154,8 @@ export interface ProfileUser {
   idleLogoutMinutes?: number;
   /** REQ-1225 — the top-bar search: "simple" (client names only) or "full" (unset = full) */
   searchMode?: "full" | "simple";
+  /** REQ-1239 — the text size: "normal", "large" or "larger" (unset = normal) */
+  textSize?: "normal" | "large" | "larger";
   /** REQ-1226 — the owner's rule for everyone on the account: sign out after this many idle
    *  minutes (0/unset = each person decides) */
   accountIdleLogoutMinutes?: number;

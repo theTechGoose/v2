@@ -157,6 +157,13 @@ import {
 } from "../../shared/search-mode/mod.ts"; // REQ-1225
 import { writeSearchModeOnPage } from "../lib/search-mode-page.ts"; // REQ-1225
 import {
+  isTextSize,
+  TEXT_SIZES,
+  type TextSize,
+  textSizeOf,
+} from "../../shared/text-size/mod.ts"; // REQ-1239
+import { applyTextSizeOnPage } from "../lib/text-size-page.ts"; // REQ-1239
+import {
   CardGridSkeleton,
   PageHeaderSkeleton,
   ShimmerStyle,
@@ -4070,6 +4077,86 @@ function SearchModeCard(
 }
 
 /**
+ * REQ-1239 — "Make the screen bigger so they can see the letters": the person's own text size
+ * (Normal / Large / Larger). Saved on HER record (PUT /me); this page follows at once and every
+ * app page after it is served that way.
+ */
+function TextSizeCard(
+  { snapshot, onSaved }: {
+    snapshot: ProfileSnapshot;
+    onSaved: (partial: Partial<ProfileSnapshot>) => void;
+  },
+) {
+  const lang: Lang = langSignal.value === "es" ? "es" : "en";
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const value = textSizeOf({
+    textSize: snapshot.user.textSize,
+    actor: snapshot.actor,
+  });
+
+  async function save(size: TextSize) {
+    setBusy(true);
+    setErr(null);
+    setSaved(false);
+    try {
+      const { actor, ...u } = await profileClient.updateUser({
+        textSize: size,
+      });
+      onSaved({
+        user: { ...snapshot.user, ...u } as typeof snapshot.user,
+        ...(actor ? { actor } : {}),
+      });
+      applyTextSizeOnPage(document, size);
+      setSaved(true);
+    } catch (e) {
+      setErr(
+        e instanceof Error ? e.message : tFor(lang, "settings.saveFailed"),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <EditPanel
+      title={tFor(lang, "settings.textSize.title")}
+      busy={busy}
+      err={err}
+      saved={saved}
+      saving={tFor(lang, "settings.saving")}
+      savedLabel={tFor(lang, "settings.saved")}
+      dataCy="settings-text"
+      id="text-size"
+    >
+      <label style="display:block">
+        <span style={labelStyle}>{tFor(lang, "settings.textSize.label")}</span>
+        <select
+          data-cy="settings-text-size"
+          style={inputStyle}
+          value={value}
+          disabled={busy}
+          onChange={(e) => {
+            const next = (e.target as HTMLSelectElement).value;
+            if (isTextSize(next)) save(next);
+          }}
+        >
+          {TEXT_SIZES.map((s) => (
+            <option key={s} value={s}>
+              {tFor(lang, `settings.textSize.${s}`)}
+            </option>
+          ))}
+        </select>
+        <span style="display:block;margin-top:4px;font-size:12px;color:var(--fg-muted)">
+          {tFor(lang, "settings.textSize.hint")}
+        </span>
+      </label>
+    </EditPanel>
+  );
+}
+
+/**
  * REQ-623 (demo cycle 4, M26) — the business's automatic payment reminders:
  * an on/off switch for every invoice and the cadence days (3 / 7 / 14 / 30)
  * as chips. Saves `identity.reminders` at once; the overdue sweep
@@ -4472,6 +4559,9 @@ export default function SettingsPage() {
 
           {/* REQ-1225 — simple or full top-bar search (the person's own) */}
           <SearchModeCard snapshot={p} onSaved={onSaved} />
+
+          {/* REQ-1239 — bigger letters on every page (the person's own) */}
+          <TextSizeCard snapshot={p} onSaved={onSaved} />
 
           <div class="grid">
             <AddressEditCard snapshot={p} onSaved={onSaved} />
