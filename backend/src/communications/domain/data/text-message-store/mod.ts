@@ -18,12 +18,23 @@ export type CreateTextInput = Omit<
   "id" | "createdAt" | "updatedAt"
 >;
 
+/**
+ * REQ-1270 — a creation time later than the last one this process gave out.
+ * The thread index sorts by it (then by a random id), so two texts stored in
+ * the same millisecond used to swap half the time.
+ */
+let lastCreatedMs = 0;
+function nextCreatedAt(): string {
+  lastCreatedMs = Math.max(Date.now(), lastCreatedMs + 1);
+  return new Date(lastCreatedMs).toISOString();
+}
+
 @Injectable()
 export class TextMessageStore {
   async create(input: CreateTextInput): Promise<TextMessage> {
     const kv = await getKv();
     const id = crypto.randomUUID();
-    const createdAt = new Date().toISOString();
+    const createdAt = nextCreatedAt();
     const msg: TextMessage = { ...input, id, createdAt, updatedAt: createdAt };
     const tx = kv.atomic().set([PREFIX, id], msg).set([
       BY_THREAD,
