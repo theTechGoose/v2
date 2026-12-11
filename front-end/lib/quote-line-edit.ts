@@ -27,7 +27,9 @@ export interface EditableQuoteLine {
   translatedFrom?: string;
 }
 
-/** An issued, unsigned, undecided, real quote can be revised; nothing else. */
+/** An issued, unsigned, real quote can be revised — a declined one too
+ *  (REQ-1276: its next version, once published, is on offer again); a signed
+ *  or void one cannot. */
 export function canReviseQuote(
   q:
     | {
@@ -41,9 +43,7 @@ export function canReviseQuote(
 ): boolean {
   if (!q || q.isSample === true) return false;
   const status = (q.status ?? "").toLowerCase();
-  if (status === "lost" || status === "declined" || status === "void") {
-    return false;
-  }
+  if (status === "void") return false;
   return isQuoteIssued({ status: q.status, sentAt: q.sentAt }) &&
     !isQuoteLocked({ status: q.status, acceptedAt: q.acceptedAt });
 }

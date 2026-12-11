@@ -320,14 +320,9 @@ export default function QuoteCard(
             {tFor(lang, "quoteCard.edit")}
           </button>
         )}
-        {(editKind === "signed" || editKind === "declined") && (
+        {editKind === "signed" && (
           <p class="qcard__edit-note" data-cy="qcard-edit-locked">
-            {tFor(
-              lang,
-              editKind === "signed"
-                ? "quoteCard.editSigned"
-                : "quoteCard.editDeclined",
-            )}
+            {tFor(lang, "quoteCard.editSigned")}
           </p>
         )}
       </div>

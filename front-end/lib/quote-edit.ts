@@ -7,8 +7,9 @@
  *    /quotes);
  *  - which quotes the panel edits: a draft live, a sent and unsigned one as
  *    its next version (REQ-201/315 — PUT /quotes/:id files it as the pending
- *    revision). A signed quote is the agreement (REQ-202: change orders) and a
- *    declined one is the customer's answer — neither is rewritten;
+ *    revision). A signed quote is the agreement (REQ-202: change orders) —
+ *    it is not rewritten. A declined one is revised like a sent one
+ *    (REQ-1276): publishing its next version puts it on offer again;
  *  - the form's fields from the quote (its working copy) and the PUT body a
  *    save sends — only what changed, each translation in its map.
  */
@@ -27,7 +28,7 @@ import { clearTopbar } from "./invoice-card.ts";
 type Lang = "en" | "es";
 
 /** What a quote card's front shows: Edit, or a few words on why not. */
-export type CardEdit = "edit" | "signed" | "declined" | "none";
+export type CardEdit = "edit" | "signed" | "none";
 
 export function quoteCardEdit(
   q: { stage: string; isSample?: boolean },
@@ -35,8 +36,7 @@ export function quoteCardEdit(
   // the onboarding sample is looked at, never edited or sent (REQ-614)
   if (q.isSample === true) return "none";
   if (q.stage === "won") return "signed";
-  if (q.stage === "lost") return "declined";
-  return "edit";
+  return "edit"; // REQ-1276: a declined quote too
 }
 
 /** How the panel edits a quote: live (a draft), as the next version (sent,

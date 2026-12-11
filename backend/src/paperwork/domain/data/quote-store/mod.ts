@@ -21,6 +21,7 @@ import {
   effectivePendingRevision,
   firstIssueStamp,
   isQuoteLocked,
+  reopenDeclined,
 } from "#documents/versions.ts";
 import {
   descriptionTranslationsStale,
@@ -224,6 +225,9 @@ export class QuoteStore {
       patch,
       by,
       read: () => this.getOwned(id, userId),
+      // REQ-1276: a new version of a declined quote puts it on offer again;
+      // the decline stays on file (`declines`, and the filed version)
+      finish: (next) => reopenDeclined(next),
     });
   }
 

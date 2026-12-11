@@ -358,11 +358,13 @@ export function QuotesKpis(
 }
 
 export function DecidedRow(
-  { q, lang = "en", onOpen }: {
+  { q, lang = "en", onOpen, onEdit }: {
     q: Quote;
     lang?: Lang;
     /** UX-08: tapping the row opens the quote's detail panel. */
     onOpen?: (id: string) => void;
+    /** REQ-1276: a declined quote's Edit — open its form as the next version */
+    onEdit?: (id: string) => void;
   },
 ) {
   const decidedDays = q.decidedDays ?? 0;
@@ -393,18 +395,32 @@ export function DecidedRow(
         <div class="qdone__title">{q.title}</div>
         <div class="qdone__client">{q.client}</div>
         {
-          /* REQ-1265: a decided quote is not rewritten — the row says why
-            there is no Edit (signed: scope changes go in a change order). */
+          /* REQ-1265: a signed quote is not rewritten — the row says why
+            there is no Edit (scope changes go in a change order).
+            REQ-1276: a declined one is revised and sent again — Edit. */
         }
-        {q.isSample !== true && (
+        {q.isSample !== true && q.stage === "won" && (
           <p class="qcard__edit-note" data-cy="qcard-edit-locked">
-            {tFor(
-              lang,
-              q.stage === "won"
-                ? "quoteCard.editSigned"
-                : "quoteCard.editDeclined",
-            )}
+            {tFor(lang, "quoteCard.editSigned")}
           </p>
+        )}
+        {q.isSample !== true && q.stage === "lost" && (
+          <button
+            type="button"
+            class="qcard__edit-link qcard__edit-link--row"
+            data-cy="qcard-edit"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (onEdit) onEdit(q.id);
+              else {
+                globalThis.location.assign(
+                  `/quotes?open=${encodeURIComponent(q.id)}&edit=1`,
+                );
+              }
+            }}
+          >
+            {tFor(lang, "quoteCard.edit")}
+          </button>
         )}
       </div>
       <div class={`qdone__amt ${q.stage === "lost" ? "qdone__amt--lost" : ""}`}>

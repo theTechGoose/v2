@@ -77,7 +77,8 @@ describe("REQ-1265 which quote cards carry Edit, and where it goes", () => {
       expect(quoteCardEdit({ stage })).toBe("edit");
     }
     expect(quoteCardEdit({ stage: "won" })).toBe("signed");
-    expect(quoteCardEdit({ stage: "lost" })).toBe("declined");
+    // REQ-1276: a declined quote is revised and sent again — Edit
+    expect(quoteCardEdit({ stage: "lost" })).toBe("edit");
     expect(quoteCardEdit({ stage: "draft", isSample: true })).toBe("none");
   });
 
@@ -92,7 +93,10 @@ describe("REQ-1265 which quote cards carry Edit, and where it goes", () => {
     expect(
       quoteEditMode({ status: "accepted", acceptedAt: "2026-12-02" }),
     ).toBeNull();
-    expect(quoteEditMode({ status: "lost", sentAt: "2026-12-01" })).toBeNull();
+    // REQ-1276: a declined quote is edited as its next version
+    expect(quoteEditMode({ status: "lost", sentAt: "2026-12-01" })).toBe(
+      "revision",
+    );
     expect(quoteEditMode({ status: "draft", isSample: true })).toBeNull();
     expect(quoteEditMode(null)).toBeNull();
   });
@@ -291,7 +295,6 @@ describe("REQ-1265 wiring", () => {
     for (
       const k of [
         "quoteCard.editSigned",
-        "quoteCard.editDeclined",
         "quotesPage.edit.headingDraft",
         "quotesPage.edit.savedDraft",
         "quotesPage.edit.customer",
