@@ -146,6 +146,30 @@ export function allDone(packet: PacketDoc[]): boolean {
   return packet.length > 0 && packet.every((d) => d.done);
 }
 
+/** REQ-1253 — the packet is complete or closed: a department change no longer touches it */
+const PACKET_SETTLED: HireStatus[] = ["signed", "provisioning", "active", "offboarded"];
+
+/**
+ * REQ-1253 — a hire moved to another department: what the packet and the systems become.
+ * Not complete yet (sent or not): the documents follow the new department — every signed one
+ * stays as its signed record (first, in its order), the unsigned ones of the old department leave,
+ * the new department's not yet signed join unsigned (in the department's order) — and the
+ * systems to build are the new department's. Complete or offboarded: unchanged — the packet is
+ * what was signed, the systems what was built.
+ */
+export function moveToDepartment(
+  hire: Pick<Hire, "status" | "packet" | "systemIds">,
+  dept: Department,
+  docs: HrDocument[],
+): { packet: PacketDoc[]; systemIds: string[] } {
+  if (PACKET_SETTLED.includes(hire.status)) {
+    return { packet: hire.packet, systemIds: hire.systemIds };
+  }
+  const signed = hire.packet.filter((p) => p.done);
+  const fresh = mintPacket(dept, docs).filter((p) => !signed.some((s) => s.docId === p.docId));
+  return { packet: [...signed, ...fresh], systemIds: [...dept.systemIds] };
+}
+
 /** REQ-886a — what a hire signed must be the version it was: content, kind, fields and the PDF bump it */
 export function bumpsVersion(
   doc: HrDocument,

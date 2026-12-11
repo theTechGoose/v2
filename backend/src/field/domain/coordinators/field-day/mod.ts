@@ -85,11 +85,12 @@ export class FieldDay {
   /**
    * REQ-141: open future work follows a change — drop not-yet-done tasks from `fromDate` (to `toDate`) that
    * match, so the next read re-derives them. REQ-842: what an absence decided (`byAbsence`) is dropped too,
-   * whatever its status — a one-off, a done or an invoiced task never is.
+   * whatever its status — a one-off, a done or an invoiced task never is. REQ-1248: nor an occurrence the
+   * office edited (nor the tombstone it left on its old slot) — the owner's edit of that one visit stands.
    */
   async dropOpen(userId: string, fromDate: string, match: (t: FieldTask) => boolean, toDate = "9999-12-31"): Promise<number> {
     const rows = await this.tasks.listByRange(userId, fromDate, toDate);
-    const gone = rows.filter((t) => match(t) && !t.oneOff && !t.invoiceId && (t.status === "assigned" || (!!t.byAbsence && t.status !== "complete")));
+    const gone = rows.filter((t) => match(t) && !t.oneOff && !t.edited && !t.invoiceId && (t.status === "assigned" || (!!t.byAbsence && t.status !== "complete")));
     await this.tasks.deleteMany(gone);
     return gone.length;
   }

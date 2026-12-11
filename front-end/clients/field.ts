@@ -246,8 +246,9 @@ export interface SubscriptionInput {
   overhead?: boolean;
 }
 
+/** REQ-1250: the customer can change too (the account's own) */
 export type SubscriptionPatch =
-  & Partial<Omit<SubscriptionInput, "customerId">>
+  & Partial<SubscriptionInput>
   & { active?: boolean };
 
 /** GET /field/regions — a zone with its worker, its crews (REQ-841) and its active subscriptions */
@@ -480,6 +481,20 @@ export const fieldClient = {
   /** REQ-840 — the worker's crew, from the row (null = none) */
   setWorkerCrew: (id: string, crewId: string | null, opts?: ApiOptions) =>
     api.put<FieldWorker>(`/field/workers/${id}`, { crewId }, opts),
+  /** REQ-1245 — every field of the worker from the card's Edit form (no `pin` keeps the PIN) */
+  updateWorker: (
+    id: string,
+    b: {
+      name: string;
+      phoneNumber: string;
+      pin?: string;
+      role: "worker" | "foreman";
+      language: "en" | "es";
+      email: string;
+      crewId: string | null;
+    },
+    opts?: ApiOptions,
+  ) => api.put<FieldWorker>(`/field/workers/${id}`, b, opts),
   deleteWorker: (id: string, opts?: ApiOptions) =>
     api.delete<{ ok: true }>(`/field/workers/${id}`, opts),
 
@@ -538,6 +553,9 @@ export const fieldClient = {
     api.get<AbsenceView[]>("/field/absences", opts),
   createAbsence: (b: AbsenceInput, opts?: ApiOptions) =>
     api.post<AbsenceView>("/field/absences", b, opts),
+  /** REQ-1246 — the absence edited: the same body as Mark out; it keeps its id */
+  updateAbsence: (id: string, b: AbsenceInput, opts?: ApiOptions) =>
+    api.put<AbsenceView>(`/field/absences/${id}`, b, opts),
   deleteAbsence: (id: string, opts?: ApiOptions) =>
     api.delete<{ ok: true }>(`/field/absences/${id}`, opts),
 
@@ -583,6 +601,12 @@ export const fieldClient = {
   /** REQ-841 — the crews staffing the zone, in order ([] clears) */
   staffRegionCrews: (id: string, crewIds: string[], opts?: ApiOptions) =>
     api.put<Region>(`/field/regions/${id}/worker`, { crewIds }, opts),
+  /** REQ-1251 — the zone's name and colour (#rrggbb); a name another zone has is 409 `zone_name_taken` */
+  updateRegion: (
+    id: string,
+    b: { name?: string; color?: string },
+    opts?: ApiOptions,
+  ) => api.put<Region>(`/field/regions/${id}`, b, opts),
 
   // ---- tasks (REQ-141) ----
   tasks: (date?: string, opts?: ApiOptions) =>
@@ -675,6 +699,19 @@ export const fieldClient = {
       `/field/batches/${id}/invoices/${invoiceId}/lines/${index}?key=${
         encodeURIComponent(key)
       }`,
+      opts,
+    ),
+  /** REQ-1249: edit one line of a draft — its words and price; `key` is the row as the page shows it (a stale page is 409) */
+  editLine: (
+    id: string,
+    invoiceId: string,
+    index: number,
+    b: { key: string; description: string; priceCents: number },
+    opts?: ApiOptions,
+  ) =>
+    api.put<BatchView>(
+      `/field/batches/${id}/invoices/${invoiceId}/lines/${index}`,
+      b,
       opts,
     ),
   send: (

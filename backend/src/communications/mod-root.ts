@@ -76,6 +76,7 @@ const LlmClientClass = await selectLLMClass();
  *   POST /communications/numbers                    buy one → the user's line
  *   GET  /communications/line                       the user's line (redacted)
  *   POST /communications/line/release               give it back
+ *   PUT  /communications/lines/:id                  REQ-1258: name the line (our record only)
  *   GET|POST /communications/a2p[/refresh]          texting registration (A2P 10DLC, REQ-920)
  */
 @Module({

@@ -103,7 +103,8 @@ export function generateTasks(input: {
   newId: () => string;
 } & RoundStaff): FieldTask[] {
   const crews = input.crews ?? [], workers = input.workers ?? [], absences = input.absences ?? [];
-  const have = new Set(input.existing.map((t) => `${t.subscriptionId}|${t.taskTypeId}|${t.date}`));
+  // REQ-1248: an occurrence the office moved to another day or service holds no slot (its tombstone holds the old one)
+  const have = new Set(input.existing.filter((t) => !t.detached).map((t) => `${t.subscriptionId}|${t.taskTypeId}|${t.date}`));
   const out: FieldTask[] = [];
   for (const s of input.subscriptions) {
     if (!s.active || !s.regionId || !isDue(s, input.date)) continue;

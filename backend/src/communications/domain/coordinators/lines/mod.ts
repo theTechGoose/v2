@@ -24,6 +24,7 @@ import {
   TwilioClient,
 } from "@communications/domain/data/twilio-client/mod.ts";
 import { LineStore } from "@communications/domain/data/line-store/mod.ts";
+import { NotFoundError } from "@core/data/repository/mod.ts";
 
 export class LineConflictError extends Error {
   readonly status: number = 409;
@@ -128,6 +129,18 @@ export class Lines {
       apiKeySecret: key.secret,
     });
     return redactLine(line);
+  }
+
+  /** REQ-1258 — name the line: our record only (nothing goes to Twilio); another account's line is not found */
+  async rename(userId: string, id: string, label: string): Promise<PublicLine> {
+    let line;
+    try {
+      line = await this.lines.get(id);
+    } catch {
+      throw new NotFoundError("comms_line", id);
+    }
+    if (line.userId !== userId) throw new NotFoundError("comms_line", id);
+    return redactLine(await this.lines.setLabel(id, label));
   }
 
   /** give the number back and close the subaccount; a released (or absent) line is left as it is */

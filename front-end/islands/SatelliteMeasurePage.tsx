@@ -34,6 +34,13 @@ import {
   pixelToLatLng,
   summarize,
 } from "../../shared/roof-geometry/mod.ts";
+import {
+  afterLocate,
+  roofBody,
+  roofCardSub,
+  roofCardTitle,
+  roofNameField,
+} from "../lib/roof-edit.ts"; // REQ-1257
 
 interface Props {
   initialLang?: Lang;
@@ -69,6 +76,7 @@ function errMsg(lang: Lang, err: unknown): string {
         return tFor(lang, "roof.imageFailed");
       }
       if (b.code === "no_facets") return tFor(lang, "roof.noFacets");
+      if (b.code === "name_too_long") return tFor(lang, "roof.nameTooLong"); // REQ-1257
       if (typeof b.message === "string" && b.message) return b.message;
     }
     if (err.status === 404) return tFor(lang, "roof.notFound");
@@ -104,6 +112,8 @@ export default function SatelliteMeasurePage({ initialLang }: Props) {
   const [draft, setDraft] = useState<LatLng[]>([]);
   const [wastePct, setWastePct] = useState<number>(DEFAULT_WASTE);
   const [note, setNote] = useState("");
+  // REQ-1257 — the measurement's name ("" → the address stands in)
+  const [name, setName] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState(false);
@@ -261,10 +271,20 @@ export default function SatelliteMeasurePage({ initialLang }: Props) {
     try {
       const p = await roofClient.locate(q);
       setLocated(p);
+      // REQ-1257 — while a saved measurement is open, a new address moves THAT one (saving
+      // updates it); its sections stay only if the new point is close. "New measurement"
+      // is the way to start another.
+      const next = afterLocate({
+        editingId,
+        center,
+        next: { lat: p.lat, lng: p.lng },
+        windowM,
+        facets,
+      });
       setCenter({ lat: p.lat, lng: p.lng });
-      setFacets([]);
+      setFacets(next.facets);
       setDraft([]);
-      setEditingId(null);
+      setEditingId(next.editingId);
       setSavedMsg(false);
     } catch (e) {
       setErr(errMsg(lang, e));
@@ -364,14 +384,15 @@ export default function SatelliteMeasurePage({ initialLang }: Props) {
     setErr(null);
     setSaving(true);
     try {
-      const body = {
+      const body = roofBody({
+        name,
         address: located?.label || address.trim(),
         lat: center.lat,
         lng: center.lng,
         facets,
         wastePct,
-        note: note.trim() || undefined,
-      };
+        note,
+      });
       const m = editingId
         ? await roofClient.update(editingId, body)
         : await roofClient.create(body);
@@ -399,11 +420,35 @@ export default function SatelliteMeasurePage({ initialLang }: Props) {
     setDraft([]);
     setWastePct(m.wastePct);
     setNote(m.note ?? "");
+    setName(roofNameField(m)); // REQ-1257
     setEditingId(m.id);
     setSavedMsg(false);
     setErr(null);
     globalThis.scrollTo?.({ top: 0, behavior: "smooth" });
   }
+
+  /** REQ-1257 — start another measurement: the explicit choice, never a side effect of Locate */
+  function startNew() {
+    setAddress("");
+    setLocated(null);
+    setCenter(null);
+    setSite(null);
+    setImgState("idle");
+    setFacets([]);
+    setDraft([]);
+    setWastePct(DEFAULT_WASTE);
+    setNote("");
+    setName("");
+    setEditingId(null);
+    setSavedMsg(false);
+    setErr(null);
+  }
+  const editingTitle = editingId
+    ? roofCardTitle(
+      (saved ?? []).find((m) => m.id === editingId) ??
+        { name, address: located?.label || address },
+    )
+    : null;
 
   async function remove(id: string) {
     try {
@@ -437,6 +482,22 @@ export default function SatelliteMeasurePage({ initialLang }: Props) {
 
       <div class="roof">
         <div class="roof__card">
+          {editingId && (
+            // REQ-1257 — which saved measurement is open; another is its own choice
+            <div class="roof__editing" data-cy="roof-editing">
+              <span class="roof__editing-name">
+                {t("roof.editing", { name: editingTitle ?? "" })}
+              </span>
+              <button
+                type="button"
+                class="btn btn--ghost roof__btn-sm"
+                data-cy="roof-new"
+                onClick={startNew}
+              >
+                {t("roof.newMeasurement")}
+              </button>
+            </div>
+          )}
           <form class="roof__row" onSubmit={locate}>
             <div class="roof__addr">
               <AddressAutocomplete
@@ -463,6 +524,11 @@ export default function SatelliteMeasurePage({ initialLang }: Props) {
               {located.accuracy === "street"
                 ? t("roof.locatedStreet", { label: located.label })
                 : t("roof.located", { label: located.label })}
+            </p>
+          )}
+          {editingId && (
+            <p class="roof__hint" data-cy="roof-relocate-hint">
+              {t("roof.relocateHint")}
             </p>
           )}
           {err && <p class="roof__err" data-cy="roof-error">{err}</p>}
@@ -754,6 +820,26 @@ export default function SatelliteMeasurePage({ initialLang }: Props) {
           </div>
 
           <div class="roof__row" style="margin-top:12px">
+            {/* REQ-1257 — the measurement's name; blank reads as the address */}
+            <label
+              class="roof__label"
+              style="display:grid;gap:4px;flex:1 1 100%"
+            >
+              {t("roof.name")}
+              <input
+                class="roof__input"
+                data-cy="roof-name"
+                maxLength={120}
+                placeholder={t("roof.namePh")}
+                value={name}
+                onInput={(e) => {
+                  setName((e.target as HTMLInputElement).value);
+                  setSavedMsg(false);
+                }}
+              />
+            </label>
+          </div>
+          <div class="roof__row" style="margin-top:12px">
             <input
               class="roof__input"
               data-cy="roof-note"
@@ -794,8 +880,15 @@ export default function SatelliteMeasurePage({ initialLang }: Props) {
             )}
             {(saved ?? []).map((m) => (
               <div class="roof__scard" data-cy="roof-saved-card">
-                <div>
-                  <div class="roof__scard-addr">{m.address}</div>
+                <div class="roof__scard-main">
+                  <div class="roof__scard-addr" data-cy="roof-saved-title">
+                    {roofCardTitle(m)}
+                  </div>
+                  {roofCardSub(m) && (
+                    <div class="roof__scard-meta" data-cy="roof-saved-address">
+                      {roofCardSub(m)}
+                    </div>
+                  )}
                   <div class="roof__scard-meta">
                     {m.createdAt.slice(0, 10)} ·{" "}
                     {t("roof.sections", { n: m.facets.length })} ·{" "}
@@ -811,11 +904,11 @@ export default function SatelliteMeasurePage({ initialLang }: Props) {
                   <button
                     type="button"
                     class="btn btn--ghost roof__btn-sm"
-                    data-cy="roof-saved-open"
+                    data-cy="roof-saved-edit"
                     onClick={() =>
                       open(m)}
                   >
-                    {t("roof.open")}
+                    {t("roof.edit")}
                   </button>
                   {confirmId === m.id
                     ? (

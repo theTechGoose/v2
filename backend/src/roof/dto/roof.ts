@@ -26,6 +26,8 @@ export interface RoofMeasurement {
   facets: RoofFacet[];
   wastePct: number;
   note?: string;
+  /** REQ-1257 — the owner's name for it ("Johnson house — garage"); unset reads as the address */
+  name?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -37,10 +39,13 @@ export interface RoofMeasurementInput {
   facets: RoofFacet[];
   wastePct: number;
   note?: string;
+  /** REQ-1257 — absent: keep the name it has; "": back to the address; else the new name */
+  name?: string;
 }
 
-/** what the page reads: the record without its owner, plus the summary */
+/** what the page reads: the record without its owner, plus the summary; `name` is always set (the address when none was given) */
 export interface RoofMeasurementView extends Omit<RoofMeasurement, "userId"> {
+  name: string;
   summary: RoofSummary;
 }
 
@@ -59,6 +64,7 @@ export class RoofError extends Error {
 
 export const CAP = {
   address: 300,
+  name: 120,
   note: 2000,
   facets: 40,
   points: 200,
@@ -175,7 +181,23 @@ export function parseMeasurementInput(raw: unknown): RoofMeasurementInput {
   if (note && note.length > CAP.note) {
     throw new RoofError(`note too long (max ${CAP.note})`);
   }
+  // REQ-1257 — the measurement's name: trimmed; "" puts it back to the address
+  let name: string | undefined;
+  if (b.name !== undefined && b.name !== null) {
+    if (typeof b.name !== "string") {
+      throw new RoofError("name must be text", 400, "bad_name");
+    }
+    name = b.name.trim();
+    if (name.length > CAP.name) {
+      throw new RoofError(
+        `name too long (max ${CAP.name})`,
+        400,
+        "name_too_long",
+      );
+    }
+  }
   return {
+    ...(name !== undefined ? { name } : {}),
     address,
     lat: parseLat(b.lat),
     lng: parseLng(b.lng),

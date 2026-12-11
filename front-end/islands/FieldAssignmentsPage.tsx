@@ -11,6 +11,9 @@
  * on hand-moved rows that un-pins on click — plus a workload strip, a worker filter
  * and "Re-group". Every write reloads the regions from the server.
  *
+ * REQ-1251 — "Edit" on every zone: its name and colour. The name shows wherever the
+ * zone does and survives "Re-group" while the zone does.
+ *
  * Ported from a2z/web/asignaciones.html (demo driver dropped).
  */
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -28,6 +31,13 @@ import { ApiError } from "../lib/api.ts";
 import { I, ICN } from "../lib/dash-icons.tsx";
 import { langSignal, t } from "../lib/i18n.ts";
 import type { FieldAssignmentsSeed } from "../lib/field-ssr.ts";
+import {
+  ZONE_COLORS,
+  type ZoneEditForm,
+  zoneEditForm,
+  zoneEditPayload,
+  zoneEditProblem,
+} from "../lib/field-zone-edit.ts"; // REQ-1251
 
 // ---- Leaflet, typed just as far as this page uses it ----
 type LatLng = [number, number];
@@ -145,6 +155,10 @@ export default function FieldAssignmentsPage(
   const [dragging, setDragging] = useState<Drag | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [mapFailed, setMapFailed] = useState(false);
+  // REQ-1251 — the zone whose Edit form is open
+  const [zoneEdit, setZoneEdit] = useState<
+    { id: string; form: ZoneEditForm; err: string | null } | null
+  >(null);
   /** REQ-288 — the business's own place, for a map with no subscriptions on it */
   const [center, setCenter] = useState<MapCenter | null>(null);
 
@@ -280,6 +294,43 @@ export default function FieldAssignmentsPage(
       await load();
     } catch (e) {
       setError(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** REQ-1251 — save the open zone's name and colour */
+  async function saveZone(r: RegionView) {
+    if (!zoneEdit || zoneEdit.id !== r.id || busy) return;
+    const problem = zoneEditProblem(zoneEdit.form, r.id, regions);
+    if (problem) {
+      setZoneEdit({ ...zoneEdit, err: t(problem) });
+      return;
+    }
+    const patch = zoneEditPayload(zoneEdit.form, r);
+    if (!Object.keys(patch).length) {
+      setZoneEdit(null);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await fieldClient.updateRegion(r.id, patch);
+      setZoneEdit(null);
+      setFlash(t("field.asg.zoneSaved"));
+      await load();
+    } catch (e) {
+      const code = e instanceof ApiError
+        ? (e.body as { code?: string } | null)?.code
+        : undefined;
+      setZoneEdit((f) =>
+        f && {
+          ...f,
+          err: code === "zone_name_taken"
+            ? t("field.asg.zoneNameTaken")
+            : errMsg(e),
+        }
+      );
     } finally {
       setBusy(false);
     }
@@ -519,6 +570,22 @@ export default function FieldAssignmentsPage(
               <div class="region__head">
                 <span class="dot" style={`background:${r.color}`} />
                 <span class="region__name">{r.name}</span>
+                {zoneEdit?.id !== r.id && (
+                  <button
+                    type="button"
+                    class="btn btn--ghost btn--sm"
+                    data-cy="asg-region-edit"
+                    disabled={busy}
+                    onClick={() =>
+                      setZoneEdit({
+                        id: r.id,
+                        form: zoneEditForm(r),
+                        err: null,
+                      })}
+                  >
+                    <I d={ICN.pencil} size={12} /> {t("field.asg.editZone")}
+                  </button>
+                )}
                 <select
                   data-cy="asg-region-worker"
                   aria-label={r.name}
@@ -533,6 +600,99 @@ export default function FieldAssignmentsPage(
                   ))}
                 </select>
               </div>
+              {/* REQ-1251 — the zone's name and colour */}
+              {zoneEdit?.id === r.id && (
+                <form
+                  class="zone-edit"
+                  data-cy="asg-zone-form"
+                  noValidate
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    saveZone(r);
+                  }}
+                >
+                  <span class="tk-edit__title">
+                    {t("field.asg.editZoneTitle")}
+                  </span>
+                  <label class="field">
+                    <span>{t("field.asg.zoneName")}</span>
+                    <input
+                      type="text"
+                      data-cy="asg-zone-name"
+                      maxLength={120}
+                      aria-invalid={!!zoneEdit.err || undefined}
+                      value={zoneEdit.form.name}
+                      onInput={(e) => {
+                        const v = (e.currentTarget as HTMLInputElement).value;
+                        setZoneEdit((f) =>
+                          f && { ...f, form: { ...f.form, name: v }, err: null }
+                        );
+                      }}
+                    />
+                  </label>
+                  <div class="field">
+                    <span id={`zone-color-${r.id}`}>
+                      {t("field.asg.zoneColor")}
+                    </span>
+                    <span
+                      class="zone-edit__colors"
+                      role="radiogroup"
+                      aria-labelledby={`zone-color-${r.id}`}
+                    >
+                      {(ZONE_COLORS.includes(r.color.toLowerCase())
+                        ? ZONE_COLORS
+                        : [r.color.toLowerCase(), ...ZONE_COLORS]).map((c) => (
+                          <button
+                            type="button"
+                            key={c}
+                            role="radio"
+                            class="zone-edit__swatch"
+                            data-cy="asg-zone-color"
+                            data-color={c}
+                            aria-checked={zoneEdit.form.color.toLowerCase() ===
+                              c}
+                            aria-label={c}
+                            title={c}
+                            style={`background:${c}`}
+                            onClick={() =>
+                              setZoneEdit((f) =>
+                                f && { ...f, form: { ...f.form, color: c } }
+                              )}
+                          />
+                        ))}
+                    </span>
+                  </div>
+                  <span class="hint">{t("field.asg.zoneKeepsName")}</span>
+                  {zoneEdit.err && (
+                    <p
+                      class="alert"
+                      role="alert"
+                      data-cy="asg-zone-error"
+                      style="margin:0"
+                    >
+                      {zoneEdit.err}
+                    </p>
+                  )}
+                  <span class="tk-edit__actions">
+                    <button
+                      type="submit"
+                      class="btn btn--green btn--sm"
+                      data-cy="asg-zone-save"
+                      disabled={busy}
+                    >
+                      {t("field.common.save")}
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn--sm edit-cancel"
+                      data-cy="asg-zone-cancel"
+                      onClick={() => setZoneEdit(null)}
+                    >
+                      {t("field.common.cancel")}
+                    </button>
+                  </span>
+                </form>
+              )}
               {/* REQ-841 — the crews on this zone, as toggles */}
               {crews.length > 0 && (
                 <div

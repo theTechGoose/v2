@@ -5,6 +5,7 @@
  * (click to place, drag to move, double-click to remove). Save bumps the version when the content
  * changed; Delete discards it (departments drop it; signed packets keep their copy).
  * Data: /hr/documents (clients/hr.ts). Strings: hr.docs.*.
+ * REQ-1256: each card shows Edit — the whole card still opens the builder; the label says so.
  */
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
@@ -144,6 +145,12 @@ export default function HrDocumentsPage(
               )}
             </span>
             {d.category && <span class="hint">{d.category}</span>}
+            <span
+              class="btn btn--ghost btn--sm hr-doc-card__edit"
+              data-cy="hr-doc-edit"
+            >
+              <I d={ICN.pencil} size={12} /> {t("hr.docs.card.edit")}
+            </span>
           </button>
         ))}
         <button

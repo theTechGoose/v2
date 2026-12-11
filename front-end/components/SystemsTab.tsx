@@ -6,6 +6,8 @@
  * Remove, the catalog, a custom system. Data: GET /me/systems; writes go through hrClient.
  * REQ-920d: a customer line's card also says where its texting registration stands.
  * Strings: settings.systems.* and the hr.systems.* it inherited.
+ * REQ-1256: a custom system's card has Edit — its name, description and kind in the card, saved
+ * in place (PUT /hr/systems/:id); a built-in one keeps its fixed name, so it has none.
  */
 import { useEffect, useState } from "preact/hooks";
 import {
@@ -23,6 +25,13 @@ import { friendlyHr, Toast, useToast } from "./hr/bits.tsx";
 import { I, ICN } from "../lib/dash-icons.tsx";
 import { t } from "../lib/i18n.ts";
 import { type SystemsA2p, systemsA2p } from "../lib/a2p.ts";
+import {
+  canEditSystem,
+  type SystemForm,
+  systemForm,
+  systemPayload,
+  systemProblems,
+} from "../lib/hr-lists-edit.ts"; // REQ-1256
 
 const KINDS: SystemKind[] = [
   "crm",
@@ -93,7 +102,10 @@ export default function SystemsTab() {
             name={t("settings.systems.line")}
             kind={t("hr.systems.kind.comms")}
             desc={line && line.status !== "none"
-              ? line.number
+              // REQ-1258 — the line's own name first, when it has one
+              ? ("label" in line && line.label
+                ? `${line.label} · ${line.number}`
+                : line.number)
               : t("settings.systems.lineNone")}
             on={line?.status === "active"}
             onLabel={line?.status === "active"
@@ -149,7 +161,14 @@ export default function SystemsTab() {
         )}
         <div class="hr-sys-grid" data-cy="hr-sys-grid">
           {systems.map((s) => (
-            <SystemCard key={s.id} s={s} busy={busy} run={run} />
+            <SystemCard
+              key={s.id}
+              s={s}
+              busy={busy}
+              run={run}
+              others={systems}
+              reload={load}
+            />
           ))}
         </div>
         <h3 class="panel__title" style="margin-top:18px">
@@ -303,15 +322,115 @@ function SummaryCard({ cy, name, kind, desc, on, onLabel, action, a2p }: {
 }
 
 function SystemCard(
-  { s, busy, run }: {
+  { s, busy, run, others, reload }: {
     s: HrSystem;
     busy: boolean;
     run: (fn: () => Promise<unknown>, done?: string) => Promise<void>;
+    /** REQ-1256 — the attached systems, for the name check */
+    others: HrSystem[];
+    reload: () => Promise<void>;
   },
 ) {
   const [url, setUrl] = useState(s.webhookUrl ?? "");
   const connected = s.status === "connected";
   const builtin = isBuiltin(s.key);
+  // REQ-1256 — the card's edit form
+  const [edit, setEdit] = useState<SystemForm | null>(null);
+  const [editErr, setEditErr] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  async function save(e: Event) {
+    e.preventDefault();
+    if (!edit) return;
+    const bad = systemProblems(edit, s.id, others).name;
+    if (bad) return setEditErr(t(bad));
+    setSaving(true);
+    setEditErr(null);
+    try {
+      await hrClient.saveSystem(s.id, systemPayload(edit));
+      await reload();
+      setEdit(null);
+    } catch (e2) {
+      setEditErr(friendlyHr(e2, "hr.systems"));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (edit) {
+    return (
+      <form
+        class="hr-sys hr-sys--edit"
+        data-cy="hr-sys-card"
+        data-key={s.key}
+        data-status={s.status}
+        onSubmit={save}
+      >
+        <div data-cy="hr-sys-edit-form" class="hr-sys__edit">
+          <div class="hr-sys__name">{t("hr.systems.editTitle")}</div>
+          <label class="hr-sys__label">{t("hr.systems.custom.name")}</label>
+          <input
+            value={edit.name}
+            data-cy="hr-sys-edit-name"
+            maxlength={80}
+            onInput={(e) =>
+              setEdit({ ...edit, name: (e.target as HTMLInputElement).value })}
+          />
+          <label class="hr-sys__label">{t("hr.systems.custom.desc")}</label>
+          <input
+            value={edit.desc}
+            data-cy="hr-sys-edit-desc"
+            maxlength={120}
+            onInput={(e) =>
+              setEdit({ ...edit, desc: (e.target as HTMLInputElement).value })}
+          />
+          <label class="hr-sys__label">{t("hr.systems.custom.kind")}</label>
+          <select
+            value={edit.kind}
+            data-cy="hr-sys-edit-kind"
+            class="hr-sys__select"
+            onChange={(e) =>
+              setEdit({
+                ...edit,
+                kind: (e.target as HTMLSelectElement).value as SystemKind,
+              })}
+          >
+            {KINDS.map((k) => (
+              <option value={k} key={k}>{t(`hr.systems.kind.${k}`)}</option>
+            ))}
+          </select>
+          {editErr && (
+            <p class="hr-sys__err" role="alert" data-cy="hr-sys-edit-err">
+              {editErr}
+            </p>
+          )}
+          <div class="hr-sys__foot hr-sys__foot--end">
+            <button
+              type="button"
+              class="btn btn--ghost btn--sm"
+              data-cy="hr-sys-edit-cancel"
+              disabled={saving}
+              onClick={() => {
+                setEdit(null);
+                setEditErr(null);
+              }}
+            >
+              {t("hr.common.cancel")}
+            </button>
+            <button
+              type="submit"
+              class="btn btn--accent btn--sm"
+              data-cy="hr-sys-edit-save"
+              disabled={saving}
+            >
+              {t("hr.common.save")}
+            </button>
+          </div>
+        </div>
+      </form>
+    );
+  }
+
   return (
     <div
       class="hr-sys"
@@ -362,6 +481,17 @@ function SystemCard(
         >
           {t(`hr.systems.status.${s.status}`)}
         </span>
+        {canEditSystem(s) && (
+          <button
+            type="button"
+            class="btn btn--ghost btn--sm"
+            data-cy="hr-sys-edit"
+            disabled={busy}
+            onClick={() => setEdit(systemForm(s))}
+          >
+            <I d={ICN.pencil} size={14} /> {t("hr.systems.edit")}
+          </button>
+        )}
         <button
           type="button"
           class={`btn btn--sm ${connected ? "btn--ghost" : "btn--green"}`}

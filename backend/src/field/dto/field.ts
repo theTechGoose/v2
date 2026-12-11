@@ -21,6 +21,8 @@ export interface FieldWorker {
   crewId?: string;
   /** REQ-1224: where the assignment digest's email goes — optional; no email, no email */
   email?: string;
+  /** REQ-1245: when the owner last changed the cell or the PIN — a worker session from before it is signed out */
+  signInChangedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -65,6 +67,8 @@ export interface Absence {
   coverWorkerId?: string;
   note?: string;
   createdAt: string;
+  /** REQ-1246: the last edit */
+  updatedAt?: string;
 }
 
 /** REQ-139: a task type, created on the fly from the combobox. REQ-839: the service catalogue's row — a description, archivable. */
@@ -234,6 +238,10 @@ export interface FieldTask {
   oneOff?: true;
   /** REQ-163: the office deleted it — kept only so the day's generation does not bring it back; never listed */
   deleted?: true;
+  /** REQ-1248: the office edited this ONE occurrence of a repeat visit — a change to the visit (dropOpen) leaves it as it is */
+  edited?: true;
+  /** REQ-1248: the edited occurrence left its slot (another day or service) — it holds no slot of the round; a tombstone holds the old one */
+  detached?: true;
   addedByName?: string;
   completedAt?: string;
   /** REQ-142: set once the task is on an invoice (the invoice's id, in InvoiceStore) */

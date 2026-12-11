@@ -51,7 +51,7 @@ async function me(ctx: ExecutionContext, sessions: WorkerSessionStore, workers: 
   const s = await sessions.get(token);
   if (!s) return null;
   const w = await workers.find(s.workerId);
-  return w && w.userId === s.userId ? w : null;
+  return w && w.userId === s.userId && WorkerSessionStore.current(s, w) ? w : null; // REQ-1245
 }
 async function need(ctx: ExecutionContext, sessions: WorkerSessionStore, workers: FieldWorkerStore): Promise<FieldWorker> {
   const w = await me(ctx, sessions, workers);

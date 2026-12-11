@@ -21,13 +21,14 @@ import { a2pSummary } from "@communications/domain/business/a2p/mod.ts";
 import type { A2pSummary } from "@communications/dto/mod.ts";
 import { HrSystemStore, SYSTEM_CATALOG } from "@hr/domain/data/hr-stores/mod.ts";
 
+/** REQ-1258: `label` — the owner's name for a bought line, when they gave one */
 export type LineSummary =
   | { status: "none" }
   | { status: "active"; number: string; kind: "env" }
-  | { status: "active"; number: string; kind: "subaccount"; a2p: A2pSummary }
+  | { status: "active"; number: string; kind: "subaccount"; a2p: A2pSummary; label?: string }
   /** REQ-920d: a house line (REQ-920b) texts through the platform's VERIFIED campaign */
-  | { status: "active"; number: string; kind: "main"; a2p: "house" }
-  | { status: "released"; number: string; kind: "subaccount" };
+  | { status: "active"; number: string; kind: "main"; a2p: "house"; label?: string }
+  | { status: "released"; number: string; kind: "subaccount"; label?: string };
 
 @Controller("me/systems")
 export class SystemsController {
@@ -68,7 +69,8 @@ async function lineSummary(userId: string, comms: CommsConfigSource, lines: Line
   if (ownsEnvLine(userId, cfg)) return { status: "active", number: cfg.from, kind: "env" };
   const line = await lines.findByUser(userId);
   if (!line) return { status: "none" };
-  if (line.status === "released") return { status: "released", number: line.number, kind: "subaccount" };
-  if (line.kind === "main") return { status: "active", number: line.number, kind: "main", a2p: "house" };
-  return { status: "active", number: line.number, kind: "subaccount", a2p: a2pSummary(await a2p.get(line.id)) };
+  const label = line.label ? { label: line.label } : {}; // REQ-1258
+  if (line.status === "released") return { status: "released", number: line.number, kind: "subaccount", ...label };
+  if (line.kind === "main") return { status: "active", number: line.number, kind: "main", a2p: "house", ...label };
+  return { status: "active", number: line.number, kind: "subaccount", a2p: a2pSummary(await a2p.get(line.id)), ...label };
 }

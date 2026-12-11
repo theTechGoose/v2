@@ -2,6 +2,8 @@
  * REQ-146 — /admins. The numbers the owner lets into the account: an invite
  * form (phone and, REQ-632, the editor's name — required) and the list with Remove. An admin acting for
  * the account sees the list only — inviting and removing are the owner's.
+ * REQ-1252: each team member's row has Edit (owner only, beside Remove): the name and phone,
+ * pre-filled, saved in place (PUT /me/admins/:id) — no remove-and-invite-again.
  */
 import { useEffect, useState } from "preact/hooks";
 import {
@@ -20,6 +22,14 @@ import {
   inviteShare,
 } from "../lib/invite-share.ts";
 import { inviteName } from "../../shared/person-name/mod.ts"; // REQ-632 — the rule the API applies
+import {
+  type MemberForm,
+  memberForm,
+  memberPayload,
+  memberProblems,
+  phoneChanged,
+  tenDigits,
+} from "../lib/team-member-edit.ts"; // REQ-1252
 
 interface InviteForm {
   /** digits only, at most 10 */
@@ -77,6 +87,11 @@ export default function AdminsPage() {
   const [rowErr, setRowErr] = useState<{ id: string; msg: string } | null>(
     null,
   );
+  // REQ-1252 — the row being edited and its form
+  const [editId, setEditId] = useState<string | null>(null);
+  const [edit, setEdit] = useState<MemberForm>(BLANK);
+  const [editTried, setEditTried] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -143,6 +158,40 @@ export default function AdminsPage() {
       setRowErr({ id: a.id, msg: errMsg(err) });
     } finally {
       setBusyId(null);
+    }
+  }
+
+  function startEdit(a: AccountAdmin) {
+    setConfirmId(null);
+    setRowErr(null);
+    setEditTried(false);
+    setEdit(memberForm(a));
+    setEditId(a.id);
+  }
+
+  async function saveEdit(e: Event, a: AccountAdmin) {
+    e.preventDefault();
+    setEditTried(true);
+    if (Object.keys(memberProblems(edit)).length) return;
+    setSaving(true);
+    setRowErr(null);
+    try {
+      const { texted, signInUrl, shareText, ...saved } = await adminsClient
+        .update(a.id, memberPayload(edit));
+      setAdmins((list) => (list ?? []).map((x) => (x.id === a.id ? saved : x)));
+      // a new number is texted the invite, as an invite is (REQ-523 / REQ-601's notice)
+      if (phoneChanged(a, edit)) {
+        setSent({
+          phone: fmtCell(saved.phoneNumber),
+          texted: texted === true,
+          share: inviteShare({ texted, signInUrl, shareText }),
+        });
+      }
+      setEditId(null);
+    } catch (err) {
+      setRowErr({ id: a.id, msg: errMsg(err) });
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -389,8 +438,96 @@ export default function AdminsPage() {
                       {rowErr.msg}
                     </p>
                   )}
-                  {owner && (
-                    <div class="sub__foot">
+                  {owner && editId === a.id && (
+                    <form
+                      class="adm-edit"
+                      data-cy="adm-edit-form"
+                      onSubmit={(e) => saveEdit(e, a)}
+                    >
+                      <strong class="adm-edit__title">
+                        {t("admins.editTitle")}
+                      </strong>
+                      <label class="field">
+                        {t("admins.nameLabel")}
+                        <input
+                          name="edit-name"
+                          data-cy="adm-edit-name"
+                          autocomplete="off"
+                          maxlength={120}
+                          value={edit.name}
+                          aria-invalid={editTried && memberProblems(edit).name
+                            ? "true"
+                            : undefined}
+                          onInput={(e) =>
+                            setEdit({
+                              ...edit,
+                              name: (e.currentTarget as HTMLInputElement).value,
+                            })}
+                        />
+                      </label>
+                      <label class="field">
+                        {t("settings.phone")}
+                        <input
+                          name="edit-phone"
+                          type="tel"
+                          data-cy="adm-edit-phone"
+                          inputMode="numeric"
+                          autocomplete="off"
+                          placeholder={PHONE_PLACEHOLDER}
+                          maxlength={10}
+                          value={edit.phone}
+                          aria-invalid={editTried && memberProblems(edit).phone
+                            ? "true"
+                            : undefined}
+                          onInput={(e) =>
+                            setEdit({
+                              ...edit,
+                              phone: tenDigits(
+                                (e.currentTarget as HTMLInputElement).value,
+                              ),
+                            })}
+                        />
+                      </label>
+                      <span class="hint" data-cy="adm-edit-hint">
+                        {t("admins.editPhoneHint")}
+                      </span>
+                      {editTried &&
+                        Object.values(memberProblems(edit)).map((k) => (
+                          <span
+                            class="alert"
+                            role="alert"
+                            data-cy="adm-edit-error"
+                            key={k}
+                          >
+                            {t(k)}
+                          </span>
+                        ))}
+                      <div class="adm-edit__actions">
+                        <button
+                          type="button"
+                          class="btn btn--ghost btn--sm"
+                          data-cy="adm-edit-cancel"
+                          disabled={saving}
+                          onClick={() =>
+                            setEditId(null)}
+                        >
+                          {t("field.common.cancel")}
+                        </button>
+                        <button
+                          type="submit"
+                          class="btn btn--pink btn--sm"
+                          data-cy="adm-edit-save"
+                          disabled={saving}
+                        >
+                          {saving
+                            ? t("admins.editSaving")
+                            : t("field.common.save")}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                  {owner && editId !== a.id && (
+                    <div class="sub__foot sub__foot--wrap">
                       {confirming
                         ? (
                           <>
@@ -421,14 +558,27 @@ export default function AdminsPage() {
                         : (
                           <>
                             <span />
-                            <button
-                              type="button"
-                              class="btn btn--ghost btn--sm"
-                              data-cy="adm-remove"
-                              onClick={() => setConfirmId(a.id)}
-                            >
-                              <I d={ICN.trash} size={12} /> {t("admins.remove")}
-                            </button>
+                            <span class="adm-row__actions">
+                              {/* REQ-1252 — Edit, on the row, beside Remove */}
+                              <button
+                                type="button"
+                                class="btn btn--ghost btn--sm"
+                                data-cy="adm-edit"
+                                onClick={() => startEdit(a)}
+                              >
+                                <I d={ICN.pencil} size={12} />{" "}
+                                {t("admins.edit")}
+                              </button>
+                              <button
+                                type="button"
+                                class="btn btn--ghost btn--sm"
+                                data-cy="adm-remove"
+                                onClick={() => setConfirmId(a.id)}
+                              >
+                                <I d={ICN.trash} size={12} />{" "}
+                                {t("admins.remove")}
+                              </button>
+                            </span>
                           </>
                         )}
                     </div>

@@ -2,10 +2,13 @@
  * REQ-884c — /hr/hires: the roster, unfinished first; sortable by name, department, start,
  * packet progress and status; a search box across name/email/phone/department; a row opens the
  * hire. Data: GET /hr/hires?sort&dir. Strings: hr.hires.*.
+ * REQ-1253: each row shows Edit (under the name, so it stays on screen on a phone): the hire's
+ * six fields in a form, saved in place (PUT /hr/hires/:id).
  */
 import { useEffect, useState } from "preact/hooks";
 import { type Hire, hrClient } from "../clients/hr.ts";
 import FieldHead from "../components/FieldHead.tsx";
+import HireEditModal from "../components/hr/HireEditModal.tsx";
 import { Progress, StatusChip } from "../components/hr/bits.tsx";
 import { I, ICN } from "../lib/dash-icons.tsx";
 import {
@@ -26,6 +29,7 @@ export default function HrHiresPage() {
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<SortKey>("status");
   const [dir, setDir] = useState<SortDir>("asc");
+  const [editing, setEditing] = useState<Hire | null>(null);
 
   useEffect(() => {
     hrClient.hires().then(setHires).catch(() => setErr(t("hr.common.error")));
@@ -106,6 +110,17 @@ export default function HrHiresPage() {
                           {h.name}
                         </div>
                         <div class="hr-who__sub">{h.email || h.phone}</div>
+                        <button
+                          type="button"
+                          class="btn btn--ghost btn--sm hr-row-edit"
+                          data-cy="hr-hire-edit"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditing(h);
+                          }}
+                        >
+                          <I d={ICN.pencil} size={12} /> {t("hr.hires.edit")}
+                        </button>
                       </span>
                     </span>
                   </td>
@@ -123,6 +138,18 @@ export default function HrHiresPage() {
           </table>
         )}
       </section>
+      {editing && (
+        <HireEditModal
+          hire={editing}
+          onClose={() => setEditing(null)}
+          onSaved={(saved) => {
+            setEditing(null);
+            setHires((list) =>
+              (list ?? []).map((x) => (x.id === saved.id ? saved : x))
+            );
+          }}
+        />
+      )}
     </>
   );
 }

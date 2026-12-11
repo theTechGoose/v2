@@ -37,6 +37,13 @@ import {
   inviteShare,
 } from "../lib/invite-share.ts";
 import type { FieldWorkersSeed } from "../lib/field-ssr.ts";
+import {
+  type WorkerEditForm,
+  workerEditForm,
+  workerEditPayload,
+  workerEditProblems,
+} from "../lib/worker-edit.ts"; // REQ-1245
+import { awayFormFrom, awayPayload, awayProblem } from "../lib/absence-edit.ts"; // REQ-1246
 
 interface AddForm {
   name: string;
@@ -92,8 +99,9 @@ const CREW_COLORS = [
   "#5d6d7e",
 ];
 
-/** REQ-842 — the absence form, for a worker or a crew */
+/** REQ-842 — the absence form, for a worker or a crew; REQ-1246 — `editId`: an absence being edited */
 interface AwayForm {
+  editId?: string;
   workerId?: string;
   crewId?: string;
   name: string;
@@ -168,6 +176,17 @@ export default function FieldWorkersPage(
   const [rowErr, setRowErr] = useState<{ id: string; err: WorkerErr } | null>(
     null,
   );
+  /** REQ-1245 — the worker card's Edit form: which worker, what is typed */
+  const [wkEdit, setWkEdit] = useState<
+    {
+      id: string;
+      name: string;
+      form: WorkerEditForm;
+      tried: boolean;
+      err: WorkerErr | null;
+      saving: boolean;
+    } | null
+  >(null);
   /** REQ-1224 — the row whose email is being edited, and what is typed */
   const [emailEdit, setEmailEdit] = useState<
     { id: string; value: string } | null
@@ -356,6 +375,45 @@ export default function FieldWorkersPage(
     }
   }
 
+  /** REQ-1245 — the card's Edit: a form filled with everything the worker was added with */
+  function openWorkerEdit(w: FieldWorker) {
+    setRowErr(null);
+    setConfirmId(null);
+    setWkEdit({
+      id: w.id,
+      name: w.name,
+      form: workerEditForm(w),
+      tried: false,
+      err: null,
+      saving: false,
+    });
+  }
+
+  function patchWkForm(p: Partial<WorkerEditForm>) {
+    setWkEdit((e) => (e ? { ...e, form: { ...e.form, ...p }, err: null } : e));
+  }
+
+  async function submitWorkerEdit(e: Event) {
+    e.preventDefault();
+    if (!wkEdit || wkEdit.saving) return;
+    if (Object.keys(workerEditProblems(wkEdit.form)).length > 0) {
+      setWkEdit({ ...wkEdit, tried: true });
+      return;
+    }
+    setWkEdit({ ...wkEdit, saving: true, err: null });
+    try {
+      await fieldClient.updateWorker(wkEdit.id, workerEditPayload(wkEdit.form));
+      setWkEdit(null);
+      await reload();
+    } catch (err) {
+      setWkEdit((cur) =>
+        cur
+          ? { ...cur, saving: false, err: workerError(err, langSignal.value) }
+          : cur
+      );
+    }
+  }
+
   /** REQ-840 — the crew form, blank or from a crew */
   function openCrew(c?: CrewView) {
     setCrewConfirmId(null);
@@ -435,6 +493,12 @@ export default function FieldWorkersPage(
     });
   }
 
+  /** REQ-1246 — the row's Edit: the same form, filled from the absence */
+  function openAwayEdit(a: AbsenceView) {
+    setAwayErr(null);
+    setAway({ ...awayFormFrom(a), editId: a.id, err: null, saving: false });
+  }
+
   function patchAway(p: Partial<AwayForm>) {
     setAway((f) => (f ? { ...f, ...p } : f));
   }
@@ -442,30 +506,17 @@ export default function FieldWorkersPage(
   async function submitAway(e: Event) {
     e.preventDefault();
     if (!away || away.saving) return;
-    if (!away.from || !away.to || away.to < away.from) {
-      patchAway({ err: { key: "field.away.badDates", field: null } });
-      return;
-    }
-    if (away.disposition === "cover" && !away.cover) {
-      patchAway({ err: { key: "field.away.coverRequired", field: null } });
+    const problem = awayProblem(away);
+    if (problem) {
+      patchAway({ err: { key: problem, field: null } });
       return;
     }
     patchAway({ saving: true, err: null });
-    const body: AbsenceInput = {
-      workerId: away.workerId,
-      crewId: away.crewId,
-      from: away.from,
-      to: away.to,
-      disposition: away.disposition,
-      note: away.note.trim() || undefined,
-    };
-    if (away.disposition === "cover") {
-      const [kind, id] = away.cover.split(":");
-      if (kind === "crew") body.coverCrewId = id;
-      else body.coverWorkerId = id;
-    }
+    const body: AbsenceInput = awayPayload(away);
     try {
-      await fieldClient.createAbsence(body);
+      // REQ-1246 — an edit keeps the absence (and its id); the schedule follows the new values
+      if (away.editId) await fieldClient.updateAbsence(away.editId, body);
+      else await fieldClient.createAbsence(body);
       setAway(null);
       await reload();
     } catch (err) {
@@ -1009,16 +1060,27 @@ export default function FieldWorkersPage(
                       : t("field.away.dispSkip")}
                   </span>
                   {a.note && <span class="hint">{a.note}</span>}
-                  <button
-                    type="button"
-                    class="btn btn--ghost btn--sm"
-                    data-cy="away-remove"
-                    disabled={busyId === a.id}
-                    style="margin-left:auto"
-                    onClick={() => removeAway(a)}
-                  >
-                    {t("field.away.remove")}
-                  </button>
+                  <span style="margin-left:auto;display:inline-flex;gap:6px;flex-wrap:wrap">
+                    {/* REQ-1246 — the day off is edited, not removed and marked again */}
+                    <button
+                      type="button"
+                      class="btn btn--ghost btn--sm"
+                      data-cy="away-edit"
+                      disabled={busyId === a.id}
+                      onClick={() => openAwayEdit(a)}
+                    >
+                      <I d={ICN.pencil} size={12} /> {t("field.away.edit")}
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn--ghost btn--sm"
+                      data-cy="away-remove"
+                      disabled={busyId === a.id}
+                      onClick={() => removeAway(a)}
+                    >
+                      {t("field.away.remove")}
+                    </button>
+                  </span>
                 </div>
               ))}
             </div>
@@ -1308,6 +1370,16 @@ export default function FieldWorkersPage(
                       )
                       : (
                         <>
+                          {/* REQ-1245 — everything the worker was added with, edited in one form */}
+                          <button
+                            type="button"
+                            class="btn btn--ghost btn--sm"
+                            data-cy="wk-edit"
+                            disabled={busy}
+                            onClick={() => openWorkerEdit(w)}
+                          >
+                            <I d={ICN.pencil} size={12} /> {t("field.wk.edit")}
+                          </button>
                           {/* REQ-786 (demo dv1) — this worker's hours, on the timesheet */}
                           <a
                             class="btn btn--ghost btn--sm"
@@ -1322,7 +1394,8 @@ export default function FieldWorkersPage(
                             class="btn btn--ghost btn--sm"
                             data-cy="wk-reinvite"
                             disabled={busy}
-                            onClick={() => sendInviteAgain(w)}
+                            onClick={() =>
+                              sendInviteAgain(w)}
                           >
                             <I d={ICN.send} size={12} />{" "}
                             {t("field.wk.reinvite")}
@@ -1544,12 +1617,202 @@ export default function FieldWorkersPage(
         </Backdrop>
       )}
 
+      {/* REQ-1245 — the worker card's Edit: every field the add form set, saved at once */}
+      {wkEdit && (() => {
+        const f = wkEdit.form;
+        const problems = workerEditProblems(f);
+        const boxErr = (k: "name" | "phone" | "pin" | "email") =>
+          wkEdit.err?.field === k
+            ? errMsg(wkEdit.err)
+            : wkEdit.tried && problems[k]
+            ? t(problems[k]!)
+            : null;
+        const fieldErr = (k: "name" | "phone" | "pin" | "email") => {
+          const m = boxErr(k);
+          return m
+            ? (
+              <span
+                class="field-error"
+                role="alert"
+                data-cy={`wk-edit-${k}-error`}
+              >
+                {m}
+              </span>
+            )
+            : null;
+        };
+        return (
+          <Backdrop class="modal-bg" onClose={() => setWkEdit(null)}>
+            <form
+              class="modal"
+              noValidate
+              onSubmit={submitWorkerEdit}
+              data-cy="wk-edit-form"
+            >
+              <div class="modal__head">
+                <h2>{t("field.wk.editTitle", { name: wkEdit.name })}</h2>
+              </div>
+              <label class="field">
+                {t("settings.name")}
+                <input
+                  data-cy="wk-edit-name"
+                  autocomplete="off"
+                  value={f.name}
+                  aria-invalid={boxErr("name") ? "true" : undefined}
+                  onInput={(e) =>
+                    patchWkForm({
+                      name: (e.currentTarget as HTMLInputElement).value,
+                    })}
+                />
+                {fieldErr("name")}
+              </label>
+              <div class="row">
+                <label class="field">
+                  {t("settings.phone")}
+                  <input
+                    type="tel"
+                    data-cy="wk-edit-phone"
+                    inputMode="numeric"
+                    autocomplete="off"
+                    placeholder={PHONE_PLACEHOLDER}
+                    maxlength={10}
+                    value={f.phone}
+                    aria-invalid={boxErr("phone") ? "true" : undefined}
+                    onInput={(e) =>
+                      patchWkForm({
+                        phone: (e.currentTarget as HTMLInputElement).value
+                          .replace(/\D/g, "").slice(0, 10),
+                      })}
+                  />
+                  {fieldErr("phone")}
+                </label>
+                <label class="field">
+                  {t("field.wk.pinKeep")}
+                  <input
+                    type="password"
+                    data-cy="wk-edit-pin"
+                    inputMode="numeric"
+                    autocomplete="new-password"
+                    maxlength={4}
+                    value={f.pin}
+                    aria-invalid={boxErr("pin") ? "true" : undefined}
+                    onInput={(e) =>
+                      patchWkForm({
+                        pin: (e.currentTarget as HTMLInputElement).value
+                          .replace(/\D/g, "").slice(0, 4),
+                      })}
+                  />
+                  {fieldErr("pin")}
+                </label>
+              </div>
+              <p class="hint" style="margin:0" data-cy="wk-edit-signin-note">
+                {t("field.wk.editSignIn")}
+              </p>
+              <div class="row">
+                <label class="field">
+                  {t("field.wk.language")}
+                  <select
+                    data-cy="wk-edit-language"
+                    value={f.language}
+                    onChange={(e) =>
+                      patchWkForm({
+                        language:
+                          (e.currentTarget as HTMLSelectElement).value === "en"
+                            ? "en"
+                            : "es",
+                      })}
+                  >
+                    <option value="es">{t("field.wk.langEs")}</option>
+                    <option value="en">{t("field.wk.langEn")}</option>
+                  </select>
+                </label>
+                <label class="field">
+                  {t("field.crew.select")}
+                  <select
+                    data-cy="wk-edit-crew"
+                    value={f.crewId}
+                    onChange={(e) =>
+                      patchWkForm({
+                        crewId: (e.currentTarget as HTMLSelectElement).value,
+                      })}
+                  >
+                    <option value="">{t("field.crew.none")}</option>
+                    {crews.map((c) => (
+                      <option value={c.id} key={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <label class="field">
+                {t("field.wk.email")}
+                <input
+                  type="email"
+                  data-cy="wk-edit-email"
+                  autocomplete="off"
+                  placeholder="name@example.com"
+                  value={f.email}
+                  aria-invalid={boxErr("email") ? "true" : undefined}
+                  onInput={(e) => patchWkForm({
+                    email: (e.currentTarget as HTMLInputElement).value,
+                  })}
+                />
+                {fieldErr("email")}
+              </label>
+              <label
+                class="field"
+                style="flex-direction:row;align-items:center;gap:8px;cursor:pointer"
+              >
+                <input
+                  type="checkbox"
+                  data-cy="wk-edit-foreman"
+                  checked={f.foreman}
+                  style="width:18px;height:18px;flex-shrink:0;accent-color:var(--brand-green)"
+                  onChange={(e) => patchWkForm({
+                    foreman: (e.currentTarget as HTMLInputElement).checked,
+                  })}
+                />
+                <span>{t("field.wk.foreman")}</span>
+              </label>
+              {wkEdit.err && wkEdit.err.field === null && (
+                <p class="alert" data-cy="wk-edit-error">
+                  {errMsg(wkEdit.err)}
+                </p>
+              )}
+              <div class="modal__foot">
+                <button
+                  type="button"
+                  class="btn--cancel"
+                  data-cy="wk-edit-cancel"
+                  onClick={() => setWkEdit(null)}
+                >
+                  {t("common.cancel")}
+                </button>
+                <button
+                  type="submit"
+                  class="btn--submit"
+                  data-cy="wk-edit-save"
+                  disabled={wkEdit.saving}
+                >
+                  {wkEdit.saving
+                    ? t("field.common.loading")
+                    : t("field.common.save")}
+                </button>
+              </div>
+            </form>
+          </Backdrop>
+        );
+      })()}
+
       {/* REQ-842 — mark out */}
       {away && (
         <Backdrop class="modal-bg" onClose={() => setAway(null)}>
           <form class="modal" onSubmit={submitAway} data-cy="away-form">
             <div class="modal__head">
-              <h2>{t("field.away.outTitle", { name: away.name })}</h2>
+              <h2>
+                {away.editId
+                  ? t("field.away.editTitle", { name: away.name })
+                  : t("field.away.outTitle", { name: away.name })}
+              </h2>
             </div>
             <div class="row">
               <label class="field">
@@ -1663,7 +1926,11 @@ export default function FieldWorkersPage(
                 data-cy="away-submit"
                 disabled={away.saving}
               >
-                {away.saving ? t("field.common.loading") : t("common.add")}
+                {away.saving
+                  ? t("field.common.loading")
+                  : away.editId
+                  ? t("field.common.save")
+                  : t("common.add")}
               </button>
             </div>
           </form>
