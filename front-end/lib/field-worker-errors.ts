@@ -8,6 +8,7 @@
  */
 import { ApiError } from "./api.ts";
 import { isEmailLike } from "../../shared/customer-form/mod.ts"; // REQ-1224
+import { zoneName } from "./field-zone-edit.ts"; // REQ-1251
 
 /** the add-form box an error belongs under; null → the form's (or row's) own alert */
 export type WorkerErrField = "name" | "phone" | "pin" | "email" | null;
@@ -45,10 +46,8 @@ const CODES: Record<string, { key: string; field: WorkerErrField }> = {
   cover_self: { key: "field.away.coverRequired", field: null },
 };
 
-/** "Zona 3" reads "Zone 3" in English (the server names zones in Spanish) */
-export function zoneName(name: string, lang: "en" | "es"): string {
-  return lang === "en" ? name.replace(/^Zona /, "Zone ") : name;
-}
+/** "Zona 3" reads "Zone 3" in English (the server names zones in Spanish); REQ-1251: an owner's own name stays as typed */
+export { zoneName };
 
 /** the worded error for a failed /field/workers, /field/crews or /field/absences call (REQ-840/842) */
 export function workerError(err: unknown, lang: "en" | "es"): WorkerErr {

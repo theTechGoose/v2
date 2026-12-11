@@ -6,6 +6,8 @@
  * customers resource (REQ-137 — nothing about customers changes here).
  * REQ-152 — the customer field is the SearchSelect (REQ-136): type to narrow,
  * pick; the pick fills the address (REQ-144); retyping un-picks.
+ * REQ-1250 — the customer can be changed in Edit too: the visit's open work
+ * from today follows the new customer, done or invoiced visits keep the old one.
  */
 import Backdrop from "../components/Backdrop.tsx";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -22,6 +24,11 @@ import { profileClient } from "../clients/profile.ts";
 import FieldHead from "../components/FieldHead.tsx";
 import { ApiError } from "../lib/api.ts";
 import { I, ICN } from "../lib/dash-icons.tsx";
+import {
+  subsCustomerPatch,
+  subsCustomerProblem,
+} from "../lib/field-subs-edit.ts"; // REQ-1250
+import { zoneName } from "../lib/field-zone-edit.ts"; // REQ-1251: an owner's zone name shows as typed
 import {
   customerOptions,
   fmtMoneyExact,
@@ -214,11 +221,6 @@ function errMsg(err: unknown): string {
   }
   if (err instanceof Error && err.message) return err.message;
   return t("field.common.error");
-}
-
-/** "Zona 3" reads "Zone 3" in English (the server names zones in Spanish) */
-function zoneName(name: string, lang: "en" | "es"): string {
-  return lang === "en" ? name.replace(/^Zona /, "Zone ") : name;
 }
 
 /** every customer, page after page (REQ-137 — the existing resource) */
@@ -467,8 +469,10 @@ export default function FieldSubscriptionsPage(
         return;
       }
     }
-    if (!f.editId && !f.customerId) {
-      setForm({ ...f, err: t("field.subs.pickCustomer") });
+    // REQ-1250: an edited visit needs its customer too (it can be changed now)
+    const noCustomer = subsCustomerProblem(f.customerId);
+    if (noCustomer) {
+      setForm({ ...f, err: t(noCustomer) });
       return;
     }
     if (!f.address.trim()) {
@@ -531,6 +535,11 @@ export default function FieldSubscriptionsPage(
     try {
       if (f.editId) {
         await fieldClient.updateSubscription(f.editId, {
+          // REQ-1250: sent only when another customer was picked
+          ...subsCustomerPatch(
+            f.customerId,
+            list.find((s) => s.id === f.editId)?.customerId,
+          ),
           address: f.address.trim(),
           ...schedule,
           items,
@@ -872,7 +881,6 @@ export default function FieldSubscriptionsPage(
                   options={customerChoices}
                   value={form.customerId}
                   placeholder={t("field.subs.pickCustomer")}
-                  disabled={form.editId !== null}
                   onSelect={(o) => {
                     // REQ-144: the pick fills the service address, never over a typed one —
                     // "over the previous pick's" counts as untouched, even after a retype un-picked it
@@ -906,6 +914,12 @@ export default function FieldSubscriptionsPage(
                   }}
                 />
               </div>
+              {/* REQ-1250: which visits move with a new customer */}
+              {form.editId && (
+                <span class="hint" data-cy="subs-customer-hint">
+                  {t("field.subs.customerChangeHint")}
+                </span>
+              )}
               <span class="hint">
                 {t("field.subs.manageCustomers")}{" "}
                 <a class="link" href="/customers">{t("nav.customers")}</a>

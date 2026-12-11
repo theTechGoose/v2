@@ -15,7 +15,7 @@ import { SendPaperworkSms } from "@paperwork/domain/coordinators/send-paperwork-
 import type { Invoice } from "@paperwork/dto/invoice.ts";
 import { BatchStore, FieldTaskStore, SubscriptionStore, TaskTypeStore } from "@field/domain/data/field-stores/mod.ts";
 import { splitBatchForDelete } from "@field/domain/business/batch-delete/mod.ts"; // REQ-1237
-import { batchTitle, lineItem, lineText, linesFor, summarize, taskLines, withoutLine } from "@field/domain/business/batch-lines/mod.ts";
+import { batchTitle, lineItem, lineText, linesFor, summarize, taskLines, withEditedLine, withoutLine } from "@field/domain/business/batch-lines/mod.ts";
 import { fieldToday, shiftDate } from "@field/domain/business/schedule/mod.ts";
 import { type Batch, FieldError, type FieldTask } from "@field/dto/field.ts";
 import type { UpdateInvoiceDto } from "@paperwork/dto/invoice.ts";
@@ -199,6 +199,33 @@ export class FieldBatches {
     if (freed) await this.tasks.put(unstamped(freed));
     else if (!item.overhead) console.warn(`[field/batches] REQ-810: invoice ${inv.id} line ${index} ("${item.description}") matches no single task — removed, nothing freed`);
     await this.invoices.update(inv.id, userId, r.patch as UpdateInvoiceDto);
+    return this.get(userId, batchId);
+  }
+
+  /**
+   * REQ-1249: edit line `index` of a DRAFT of the batch — its words and its price. `key` guards a stale page as
+   * `removeLine` does (409 `stale_line` with the invoice as it is now). The amount, description and title follow;
+   * the line's task (when it names one) is billed at the new price and stays on the draft. A sent invoice: 409.
+   */
+  async editLine(userId: string, batchId: string, invoiceId: string, index: number, key: string, edit: { text: string; priceCents: number }, lang: "en" | "es"): Promise<BatchView> {
+    const b = await this.ownedBatch(userId, batchId);
+    const inv = await this.draftOf(userId, b, invoiceId);
+    const items = inv.lineItems ?? [];
+    const item = Number.isInteger(index) ? items[index] : undefined;
+    if (!item || !key || (key !== item.taskId && key !== item.description)) {
+      const [current] = (await this.view(b, [inv])).invoices;
+      throw new FieldError("that line is not on the invoice as the page showed it — here is the invoice as it is now", 409, { invoice: current }, "stale_line");
+    }
+    const [tasks, subscriptions, taskTypes] = await Promise.all([
+      this.tasks.listByRange(userId, b.from, b.to),
+      this.subs.listByUser(userId),
+      this.types.listByUser(userId),
+    ]);
+    const mine = tasks.filter((t) => t.invoiceId === inv.id);
+    const r = withEditedLine(items, index, edit, taskLines({ tasks: mine, subscriptions, taskTypes }), draftLang(inv, lang));
+    await this.invoices.update(inv.id, userId, r.patch as UpdateInvoiceDto);
+    const task = r.taskId ? mine.find((t) => t.id === r.taskId) : undefined;
+    if (task && task.priceCents !== edit.priceCents) await this.tasks.put({ ...task, priceCents: edit.priceCents });
     return this.get(userId, batchId);
   }
 

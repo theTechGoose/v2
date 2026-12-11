@@ -697,6 +697,46 @@
   color: var(--fg-subtle);
   padding: 6px 2px;
 }
+/* REQ-1251: a zone's Edit sits in its head (which wraps on a phone); the form opens under it */
+.region__head {
+  flex-wrap: wrap;
+}
+.region__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.zone-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 10px 0;
+  border-top: 1px dashed var(--border);
+  border-bottom: 1px dashed var(--border);
+  min-width: 0;
+}
+.zone-edit .field input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.zone-edit__colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.zone-edit__swatch {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px var(--border);
+  cursor: pointer;
+  padding: 0;
+}
+.zone-edit__swatch[aria-checked="true"] {
+  box-shadow: 0 0 0 3px var(--brand-teal);
+}
 
 /* tasks */
 .tasks {
@@ -780,6 +820,67 @@
   font-family: var(--font-heading);
   font-size: 15px;
   color: var(--brand-teal);
+}
+/* REQ-1248: the task card's Edit form — boxes wrap to one column on a phone; nothing leaves the card */
+.tk-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+  min-width: 0;
+}
+.tk-edit__title {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--brand-teal);
+}
+.tk-edit__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr));
+  gap: 8px;
+  min-width: 0;
+}
+.tk-edit__wide {
+  grid-column: 1 / -1;
+}
+.tk-edit__grid .field {
+  min-width: 0;
+}
+.tk-edit__grid .field input,
+.tk-edit__grid .field select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.tk-edit__actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+/* REQ-1248: a locked task says why, and links to its invoice */
+.tk-locked {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--fg-muted);
+  min-width: 0;
+}
+.tk-locked .btn {
+  text-decoration: none;
+}
+/* REQ-1248..1251: an Edit form's Cancel — a ghost, quieter than the outlined secondaries */
+.edit-cancel {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--brand-teal);
+}
+.edit-cancel:hover {
+  border-color: var(--border);
 }
 
 /* batches */
@@ -877,6 +978,45 @@
   align-items: center;
   flex-wrap: wrap;
   font-size: 13px;
+}
+/* REQ-1249: a draft line's Edit sits beside its ×; the open form takes the whole row */
+.inv__row > span:first-child {
+  min-width: 0;
+}
+.inv__row-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.inv__row--edit {
+  display: block;
+}
+.lt-line-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 0;
+  min-width: 0;
+}
+.lt-line-form__boxes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 140px);
+  gap: 8px;
+}
+.lt-line-form .field input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.lt-readonly {
+  display: block;
+  margin-top: 6px;
+}
+@media (max-width: 480px) {
+  .lt-line-form__boxes {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 1000px) {

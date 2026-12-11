@@ -1547,6 +1547,13 @@ export class FieldSubscriptionsController {
     const user = await requireUser(ctx, this.sessions, this.users);
     const s = await this.subs.getOwned(id, user.id);
     const b = body(raw);
+    // REQ-1250: another of the account's customers (404 / 403 from the customer store itself), checked
+    // before anything changes; the open work from today follows below (dropOpen), done or invoiced work keeps its customer
+    if ("customerId" in b) {
+      const cid = str(b.customerId);
+      if (!cid) throw new FieldError("customerId required");
+      s.customerId = (await this.customers.getOwned(cid, user.id)).id;
+    }
     const sched = parseSchedule(b, s);
     if (b.startDate !== undefined && !isValidDate(b.startDate)) {
       throw new FieldError("startDate must be YYYY-MM-DD");
@@ -2030,6 +2037,44 @@ export class FieldRegionsController {
     await told();
     return r;
   }
+
+  /**
+   * REQ-1251: the owner names a zone and picks its colour — `{ name?, color? }`. The name is trimmed, 1–80
+   * characters, and no other zone of the account has it (any case: 409 `zone_name_taken`); the colour is
+   * #rrggbb. Re-group keeps a zone's id, name and colour (groupRegions copies them) for as long as the zone
+   * survives; a zone it drops (no visits, no worker) takes its name with it, and a new zone is named "Zona X".
+   */
+  @Put(":id")
+  async rename(
+    @Context() ctx: ExecutionContext,
+    @Param("id") id: string,
+    @Body() raw: unknown,
+  ) {
+    const user = await requireUser(ctx, this.sessions, this.users);
+    const r = await this.regions.getOwned(id, user.id);
+    const b = body(raw);
+    if ("name" in b) {
+      const name = typeof b.name === "string" ? b.name.trim().replace(/\s+/g, " ") : "";
+      if (!name) throw new FieldError("name required", 400, undefined, "zone_name_required");
+      if (name.length > CAP.crew) throw new FieldError(`name too long (max ${CAP.crew})`, 400, undefined, "zone_name_long");
+      const taken = (await this.regions.listByUser(user.id)).some((x) =>
+        x.id !== r.id && fold(x.name) === fold(name)
+      );
+      if (taken) {
+        throw new FieldError("another zone has that name", 409, { name }, "zone_name_taken");
+      }
+      r.name = name;
+    }
+    if ("color" in b) {
+      const color = typeof b.color === "string" ? b.color.trim().toLowerCase() : "";
+      if (!/^#[0-9a-f]{6}$/.test(color)) {
+        throw new FieldError("color must be #rrggbb", 400, undefined, "bad_color");
+      }
+      r.color = color;
+    }
+    await this.regions.put(r);
+    return r;
+  }
 }
 
 /**
@@ -2118,30 +2163,35 @@ async function crewOf(
 
 /**
  * REQ-785: a one-off's days from a PUT body — its first (`date`, else the current one) and its last
- * (`endDate` / `days`, else the current last; null = one day). A subscription's visit keeps its
- * schedule's day (400); an invoiced task keeps its days (409).
+ * (`endDate` / `days`, else the current last; null = one day). An invoiced task keeps its days (409).
+ * REQ-1248: a repeat visit's occurrence moves to another day too — one day, never a job of several (400).
  */
 function newDays(
   t: FieldTask,
   b: Body_,
 ): { date: string; endDate?: string } {
-  if (!t.oneOff) {
-    throw new FieldError(
-      "a subscription's visit is on its schedule — only a one-off task's days change",
-      400,
-      undefined,
-      "not_one_off",
-    );
-  }
   if (t.invoiceId) {
     throw new FieldError(
       "task is on an invoice — edit the invoice instead",
       409,
+      { invoiceId: t.invoiceId },
+      "invoiced",
     );
   }
   const date = "date" in b ? str(b.date) : t.date;
   if (!date || !isValidDate(date)) {
     throw new FieldError("date must be YYYY-MM-DD");
+  }
+  if (!t.oneOff) {
+    if (given(b.endDate) || given(b.days)) {
+      throw new FieldError(
+        "a repeat visit's occurrence is one day — only a one-off task spans several",
+        400,
+        undefined,
+        "not_one_off",
+      );
+    }
+    return { date };
   }
   const span = spanOf(
     date,
@@ -2490,7 +2540,15 @@ export class FieldTasksController {
     };
   }
 
-  /** REQ-141: the office's note and price · REQ-785: a one-off's days and crew */
+  /**
+   * REQ-141: the office's note and price · REQ-785: a one-off's days and crew · REQ-1248: everything
+   * the task was made with — customer, service, address, day, price, worker, crew, office note —
+   * checked as the create route checks them, ALL before anything is written. A repeat visit's task
+   * is edited for that ONE occurrence: a new customer, service, address or day marks it `edited`
+   * (a change to the visit no longer re-derives it); moved off its slot (another day or service) it
+   * leaves a tombstone there, so the round does not make the old occurrence again. A task on an
+   * invoice keeps what was billed (409 naming the invoice) — only its office note changes.
+   */
   @Put(":id")
   async update(
     @Context() ctx: ExecutionContext,
@@ -2504,74 +2562,82 @@ export class FieldTasksController {
     if (tooLong(b.adminNote, CAP.note)) {
       throw new FieldError(`note too long (max ${CAP.note})`);
     }
-    // REQ-785 — a one-off's new days and crew are checked before anything changes
-    const days = "date" in b || "endDate" in b || "days" in b
-      ? newDays(t, b)
-      : null;
-    const crew = "crewIds" in b
-      ? await crewOf(
-        this.workers,
-        user.id,
-        b.crewIds,
-        str(b.workerId) ?? t.workerId,
-      )
-      : null;
-    if (crew && t.invoiceId) {
+    const BILLED = [
+      "customerId", "taskTypeId", "taskTypeName", "address", "date", "endDate",
+      "days", "priceCents", "workerId", "crewIds", "status",
+    ];
+    if (t.invoiceId && BILLED.some((k) => k in b)) {
       throw new FieldError(
         "task is on an invoice — edit the invoice instead",
         409,
+        { invoiceId: t.invoiceId },
+        "invoiced",
       );
     }
-    if ("adminNote" in b) {
-      t.adminNote = String(b.adminNote ?? "").trim() || undefined;
+    // REQ-1248 — the customer: the account's own (404 / 403 as the customers resource answers)
+    let customerId: string | undefined;
+    if ("customerId" in b) {
+      customerId = str(b.customerId);
+      if (!customerId) throw new FieldError("customerId required");
+      customerId = (await this.customers.getOwned(customerId, user.id)).id;
+    }
+    // REQ-1248 — the job's address (blank clears it)
+    let address: string | null | undefined;
+    if ("address" in b) {
+      address = str(b.address) ?? null;
+      if (address && address.length > CAP.text) {
+        throw new FieldError("address too long");
+      }
+    }
+    // REQ-785 — a one-off's new days; REQ-1248 — a repeat visit's occurrence's new day
+    const days = "date" in b || "endDate" in b || "days" in b
+      ? newDays(t, b)
+      : null;
+    // REQ-166 — another of the account's workers takes the task, this day only
+    let workerId: string | undefined;
+    if ("workerId" in b) {
+      workerId = str(b.workerId);
+      if (!workerId) throw new FieldError("workerId required");
+      await ownWorker(this.workers, user.id, workerId);
+    }
+    const crew = "crewIds" in b
+      ? await crewOf(this.workers, user.id, b.crewIds, workerId ?? t.workerId)
+      : null;
+    let price: number | undefined;
+    if ("priceCents" in b) {
+      price = Math.round(Number(b.priceCents));
+      if (!Number.isFinite(price) || price < 0 || price > 10_000_000) {
+        throw new FieldError("bad price");
+      }
     }
     // REQ-159 — the office marks the task done, or re-opens it
-    let completedNow = false;
+    let status: "complete" | "assigned" | undefined;
     if ("status" in b) {
       const st = str(b.status);
       if (st !== "complete" && st !== "assigned") {
         throw new FieldError("status must be complete or assigned");
       }
-      if (t.invoiceId) {
-        throw new FieldError(
-          "task is on an invoice — edit the invoice instead",
-          409,
-        );
-      }
-      completedNow = st === "complete" && t.status !== "complete"; // REQ-566
-      t.status = st;
-      if (st === "complete") t.completedAt = new Date().toISOString();
+      status = st;
+    }
+    // REQ-1248 — the service, last: a new name adds it to the catalogue
+    const taskTypeId = "taskTypeId" in b || "taskTypeName" in b
+      ? await taskTypeFrom(this.types, user.id, b)
+      : undefined;
+
+    if ("adminNote" in b) {
+      t.adminNote = String(b.adminNote ?? "").trim() || undefined;
+    }
+    let completedNow = false;
+    if (status) {
+      completedNow = status === "complete" && t.status !== "complete"; // REQ-566
+      t.status = status;
+      if (status === "complete") t.completedAt = new Date().toISOString();
       else delete t.completedAt;
     }
-    // REQ-166 — another of the account's workers takes the task, this day only
-    if ("workerId" in b) {
-      const wid = str(b.workerId);
-      if (!wid) throw new FieldError("workerId required");
-      if (t.invoiceId) {
-        throw new FieldError(
-          "task is on an invoice — edit the invoice instead",
-          409,
-        );
-      }
-      await ownWorker(this.workers, user.id, wid);
-      if (wid !== t.workerId) {
-        t = ledBy(t, wid); // REQ-785: the new lead is no longer also on the crew
-        await this.tasks.put(t);
-      }
+    if (workerId && workerId !== t.workerId) {
+      t = ledBy(t, workerId); // REQ-785: the new lead is no longer also on the crew
     }
-    if ("priceCents" in b) {
-      if (t.invoiceId) {
-        throw new FieldError(
-          "task is on an invoice — edit the invoice instead",
-          409,
-        );
-      }
-      const p = Math.round(Number(b.priceCents));
-      if (!Number.isFinite(p) || p < 0 || p > 10_000_000) {
-        throw new FieldError("bad price");
-      }
-      t.priceCents = p;
-    }
+    if (price !== undefined) t.priceCents = price;
     // REQ-785 — a one-off's days (first and last) and the job's other workers
     if (days) {
       t.date = days.date;
@@ -2581,6 +2647,25 @@ export class FieldTasksController {
     if (crew) {
       if (crew.length) t.crewIds = crew;
       else delete t.crewIds;
+    }
+    if (customerId) t.customerId = customerId;
+    if (taskTypeId) t.taskTypeId = taskTypeId;
+    if (address !== undefined) {
+      if (address) t.address = address;
+      else delete t.address;
+    }
+    // REQ-1248 — a repeat visit's occurrence the office changed is its own from now on
+    if (!t.oneOff && t.subscriptionId) {
+      const changed = t.customerId !== was.customerId ||
+        t.taskTypeId !== was.taskTypeId || t.date !== was.date ||
+        (t.address ?? "") !== (was.address ?? "");
+      if (changed) t.edited = true;
+      const moved = t.date !== was.date || t.taskTypeId !== was.taskTypeId;
+      if (moved && !was.detached) {
+        // the old slot keeps a tombstone: the round does not make that occurrence again
+        await this.tasks.put({ ...was, id: newId(), deleted: true, edited: true });
+        t.detached = true;
+      }
     }
     await this.tasks.put(t);
     if (completedNow) await this.activity.taskCompleted(t); // REQ-566
@@ -2669,6 +2754,37 @@ export class FieldBatchesController {
       invoiceId,
       /^\d+$/.test(index) ? Number(index) : -1,
       key ?? "",
+      user.language === "es" ? "es" : "en",
+    );
+  }
+
+  /**
+   * REQ-1249: edit one line of a draft of the batch — `{ key, description, priceCents }`; `key` (the line's
+   * taskId, else its description) guards a stale page. Answers the batch; a sent invoice is 409 `not_draft`.
+   */
+  @Put(":id/invoices/:invoiceId/lines/:index")
+  async editLine(
+    @Context() ctx: ExecutionContext,
+    @Param("id") id: string,
+    @Param("invoiceId") invoiceId: string,
+    @Param("index") index: string,
+    @Body() raw: unknown,
+  ) {
+    const user = await requireUser(ctx, this.sessions, this.users);
+    const b = body(raw);
+    const text = str(b.description);
+    if (!text) {
+      throw new FieldError("description required", 400, undefined, "description_required");
+    }
+    if (text.length > CAP.text) throw new FieldError("description too long");
+    const priceCents = priceOf(b.priceCents);
+    return await this.batches.editLine(
+      user.id,
+      id,
+      invoiceId,
+      /^\d+$/.test(index) ? Number(index) : -1,
+      typeof b.key === "string" ? b.key : "",
+      { text, priceCents },
       user.language === "es" ? "es" : "en",
     );
   }

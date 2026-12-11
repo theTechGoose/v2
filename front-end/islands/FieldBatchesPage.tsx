@@ -10,6 +10,10 @@
  * draft's line leave its invoice (the line's ×) — each frees its tasks, and the
  * page updates in place from the batch the server answers.
  *
+ * REQ-1249 — a DRAFT's line shows "Edit": its description and price, saved in
+ * place (the totals follow). A sent invoice stays read-only here, and its "Open
+ * invoice" goes to the owner's own invoice in its edit form, not /i/<id>.
+ *
  * Ported from a2z/web/lotes.html (minus the demo driver and the inline line
  * editor, which belongs to the invoices page).
  */
@@ -37,6 +41,13 @@ import {
   type SendFailureLine,
 } from "../lib/field-batches.ts";
 import { langSignal, t, tn, type Vars } from "../lib/i18n.ts";
+import {
+  batchInvoiceHref,
+  type LineEditForm,
+  lineEditForm,
+  lineEditPayload,
+  lineEditProblem,
+} from "../lib/field-batch-line-edit.ts"; // REQ-1249
 import type { FieldBatchesSeed } from "../lib/field-ssr.ts";
 
 /** "{n} invoice(s)" → "1 invoice" / "3 invoices" (the lang files carry the "(s)") */
@@ -96,6 +107,16 @@ const pastBatches = (all: BatchView[]) =>
   all.filter((b) => b.invoices.length > 0)
     .sort((a, b) => b.from.localeCompare(a.from));
 
+/** REQ-1249 — the open Edit form of one draft line */
+interface LineEdit {
+  invoiceId: string;
+  index: number;
+  form: LineEditForm;
+  bad: "text" | "price" | null;
+  err: string | null;
+  busy: boolean;
+}
+
 /** REQ-730 (demo c2-p13-p) — `seed`: the batches read by the route on the SSR side; the first HTML carries them, not "Loading…" */
 export default function FieldBatchesPage(
   { seed }: { seed?: FieldBatchesSeed | null } = {},
@@ -131,6 +152,8 @@ export default function FieldBatchesPage(
     null,
   );
   const [loading, setLoading] = useState(!seed);
+  // REQ-1249 — the draft line whose Edit form is open
+  const [lineEdit, setLineEdit] = useState<LineEdit | null>(null);
 
   // Default range: the last two weeks. Resolved in an effect — the browser's
   // day, not the server's.
@@ -329,7 +352,44 @@ export default function FieldBatchesPage(
     }
   }
 
+  /** REQ-1249 — save the open line's description and price; the batch answered replaces the page's */
+  async function saveLine(inv: BatchInvoice) {
+    const ed = lineEdit;
+    const line = ed ? inv.lineItems?.[ed.index] : undefined;
+    if (!current || !ed || ed.invoiceId !== inv.id || !line || ed.busy) return;
+    const problem = lineEditProblem(ed.form);
+    if (problem) {
+      setLineEdit({ ...ed, bad: problem.field, err: t(problem.key) });
+      return;
+    }
+    setLineEdit({ ...ed, busy: true, err: null, bad: null });
+    setCardError(null);
+    setError(null);
+    try {
+      const b = await fieldClient.editLine(
+        current.id,
+        inv.id,
+        ed.index,
+        lineEditPayload(ed.form, line),
+      );
+      setLineEdit(null);
+      applyBatch(b);
+      setFlash(t("field.lt.lineSaved"));
+    } catch (e) {
+      const code = e instanceof ApiError
+        ? (e.body as { code?: string } | null)?.code
+        : undefined;
+      if (code === "stale_line" || code === "not_draft") {
+        setLineEdit(null);
+        removalFailed(inv.id, e);
+      } else {
+        setLineEdit((f) => f && { ...f, busy: false, err: errorMessage(e) });
+      }
+    }
+  }
+
   function openBatch(b: BatchView) {
+    setLineEdit(null);
     setCurrent(b);
     setSummary(null);
     setFlash("");
@@ -567,6 +627,26 @@ export default function FieldBatchesPage(
               }}
               onRemove={() => removeInvoice(inv)}
               onRemoveLine={(i) => removeLine(inv, i)}
+              lineEdit={lineEdit?.invoiceId === inv.id ? lineEdit : null}
+              onEditLine={(i) => {
+                const l = inv.lineItems?.[i];
+                if (!l) return;
+                setCardError(null);
+                setLineEdit({
+                  invoiceId: inv.id,
+                  index: i,
+                  form: lineEditForm(l),
+                  bad: null,
+                  err: null,
+                  busy: false,
+                });
+              }}
+              onLineChange={(p) =>
+                setLineEdit((f) =>
+                  f && { ...f, form: { ...f.form, ...p }, bad: null, err: null }
+                )}
+              onLineSave={() => saveLine(inv)}
+              onLineCancel={() => setLineEdit(null)}
             />
           ))}
         </div>
@@ -616,6 +696,11 @@ function InvoiceCard(
     onAsk,
     onRemove,
     onRemoveLine,
+    lineEdit,
+    onEditLine,
+    onLineChange,
+    onLineSave,
+    onLineCancel,
   }: {
     inv: BatchInvoice;
     checked: boolean;
@@ -627,6 +712,12 @@ function InvoiceCard(
     onAsk: (on: boolean) => void;
     onRemove: () => void;
     onRemoveLine: (index: number) => void;
+    /** REQ-1249: this card's open line form, if any, and its handlers */
+    lineEdit: LineEdit | null;
+    onEditLine: (index: number) => void;
+    onLineChange: (p: Partial<LineEditForm>) => void;
+    onLineSave: () => void;
+    onLineCancel: () => void;
   },
 ) {
   const draft = inv.status === "draft";
@@ -659,35 +750,145 @@ function InvoiceCard(
         </span>
       </div>
       <div class="inv__line">
-        {lines.map((l, i) => (
-          <div
-            key={`${i}:${l.taskId ?? l.description}`}
-            class="inv__row"
-            data-cy="lt-line"
-          >
-            <span>{l.description} — {fmtMoneyExact(l.price)}</span>
-            {draft && (
-              <button
-                type="button"
-                class="inv__x"
-                data-cy="lt-line-remove"
-                aria-label={t("field.lt.removeLine")}
-                title={t("field.lt.removeLine")}
-                aria-busy={removing === `${inv.id}:${i}`}
-                disabled={removing !== null}
-                onClick={() => onRemoveLine(i)}
-              >
-                {removing === `${inv.id}:${i}`
-                  ? <span class="inv__spin" aria-hidden="true">…</span>
-                  : <I d={ICN.x} size={12} />}
-              </button>
-            )}
-          </div>
-        ))}
+        {lines.map((l, i) => {
+          const open = draft && lineEdit?.index === i ? lineEdit : null;
+          return (
+            <div
+              key={`${i}:${l.taskId ?? l.description}`}
+              class={`inv__row${open ? " inv__row--edit" : ""}`}
+              data-cy="lt-line"
+            >
+              {open
+                ? (
+                  /* REQ-1249 — the line's words and price, saved in place */
+                  <form
+                    class="lt-line-form"
+                    data-cy="lt-line-form"
+                    noValidate
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      onLineSave();
+                    }}
+                  >
+                    <span class="hint">{l.description}</span>
+                    <span class="lt-line-form__boxes">
+                      <label class="field lt-line-form__text">
+                        <span>{t("field.lt.lineText")}</span>
+                        <input
+                          type="text"
+                          data-cy="lt-line-text"
+                          aria-invalid={open.bad === "text" || undefined}
+                          value={open.form.text}
+                          onInput={(e) =>
+                            onLineChange({
+                              text: (e.currentTarget as HTMLInputElement).value,
+                            })}
+                        />
+                      </label>
+                      <label class="field lt-line-form__price">
+                        <span>{t("field.lt.linePrice")}</span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          inputMode="decimal"
+                          data-cy="lt-line-price"
+                          aria-invalid={open.bad === "price" || undefined}
+                          value={open.form.price}
+                          onInput={(e) =>
+                            onLineChange({
+                              price:
+                                (e.currentTarget as HTMLInputElement).value,
+                            })}
+                        />
+                      </label>
+                    </span>
+                    {open.err && (
+                      <p
+                        class="alert"
+                        role="alert"
+                        data-cy="lt-line-error"
+                        style="margin:0"
+                      >
+                        {open.err}
+                      </p>
+                    )}
+                    <span class="tk-edit__actions">
+                      <button
+                        type="submit"
+                        class="btn btn--green btn--sm"
+                        data-cy="lt-line-save"
+                        aria-busy={open.busy}
+                        disabled={open.busy}
+                      >
+                        {open.busy
+                          ? t("field.common.loading")
+                          : t("field.common.save")}
+                      </button>
+                      <button
+                        type="button"
+                        class="btn btn--sm edit-cancel"
+                        data-cy="lt-line-cancel"
+                        disabled={open.busy}
+                        onClick={onLineCancel}
+                      >
+                        {t("field.common.cancel")}
+                      </button>
+                    </span>
+                  </form>
+                )
+                : (
+                  <>
+                    <span>{l.description} — {fmtMoneyExact(l.price)}</span>
+                    {draft && (
+                      <span class="inv__row-actions">
+                        <button
+                          type="button"
+                          class="btn btn--ghost btn--sm"
+                          data-cy="lt-line-edit"
+                          aria-label={t("field.lt.editLineLabel")}
+                          title={t("field.lt.editLineLabel")}
+                          disabled={removing !== null || !!lineEdit?.busy}
+                          onClick={() => onEditLine(i)}
+                        >
+                          <I d={ICN.pencil} size={12} />{" "}
+                          {t("field.lt.editLine")}
+                        </button>
+                        <button
+                          type="button"
+                          class="inv__x"
+                          data-cy="lt-line-remove"
+                          aria-label={t("field.lt.removeLine")}
+                          title={t("field.lt.removeLine")}
+                          aria-busy={removing === `${inv.id}:${i}`}
+                          disabled={removing !== null}
+                          onClick={() => onRemoveLine(i)}
+                        >
+                          {removing === `${inv.id}:${i}`
+                            ? (
+                              <span class="inv__spin" aria-hidden="true">
+                                …
+                              </span>
+                            )
+                            : <I d={ICN.x} size={12} />}
+                        </button>
+                      </span>
+                    )}
+                  </>
+                )}
+            </div>
+          );
+        })}
+        {/* REQ-1249 — a sent invoice is changed in Invoices, never here */}
+        {!draft && (
+          <span class="hint lt-readonly" data-cy="lt-sent-readonly">
+            {t("field.lt.sentReadOnly")}
+          </span>
+        )}
+        {/* REQ-790: a draft opens the customer's preview in a new tab; REQ-1249: a sent one, the owner's editable invoice */}
         <a
-          href={`/i/${inv.id}`}
-          target="_blank"
-          rel="noopener noreferrer"
+          href={batchInvoiceHref(inv)}
+          {...(draft ? { target: "_blank", rel: "noopener noreferrer" } : {})}
           data-cy="lt-open"
           style="display:inline-flex;align-items:center;gap:6px;margin-top:8px;font-weight:700;color:var(--brand-teal)"
         >
