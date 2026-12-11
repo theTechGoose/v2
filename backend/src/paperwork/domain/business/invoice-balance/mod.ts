@@ -1,4 +1,5 @@
 import type { Invoice } from "@paperwork/dto/invoice.ts";
+import { invoiceBalance } from "#documents/versions.ts";
 
 export function balanceDue(
   invoice: Pick<Invoice, "amount">,
@@ -25,4 +26,35 @@ export function openInvoiceStatus(
   if (paidCents > 0) return "pending";
   if (!current || current === "paid" || current === "pending") return "sent";
   return current;
+}
+
+/**
+ * REQ-1236: what a published revision does to the bill's state. The money
+ * received is never touched. An overpayment is flagged (REQ-202), never
+ * hidden. A PAID invoice corrected to a total its payments no longer cover is
+ * open again for the difference: part-paid ("pending"), with no paid day and
+ * no paid-how. One marked paid with no payment on record was closed by hand:
+ * it stays paid. Any other status is the revision's own business.
+ */
+export function settleRevised<
+  T extends {
+    status?: string;
+    amount?: number;
+    paidCents?: number | null;
+    overpaidCents?: number | null;
+    paidAt?: string | null;
+    paidMethods?: string[] | null;
+  },
+>(next: T): T {
+  const paid = next.paidCents ?? 0;
+  const { balanceCents, overpaidCents } = invoiceBalance(next.amount, paid);
+  const out = { ...next };
+  if (overpaidCents > 0) out.overpaidCents = overpaidCents;
+  else delete out.overpaidCents;
+  if (out.status === "paid" && paid > 0 && balanceCents > 0) {
+    out.status = openInvoiceStatus(out.status, paid);
+    delete out.paidAt;
+    delete out.paidMethods;
+  }
+  return out;
 }

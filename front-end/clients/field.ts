@@ -55,8 +55,17 @@ export interface ServiceMigrationView {
   fromDeleted: boolean;
   toName: string;
   state: "applied" | "undone";
-  counts: { subscriptions: number; checklists: number; tasks: number; crews: number };
-  history: { action: "migrate" | "undo" | "redo" | "move"; toTypeId: string; at: string }[];
+  counts: {
+    subscriptions: number;
+    checklists: number;
+    tasks: number;
+    crews: number;
+  };
+  history: {
+    action: "migrate" | "undo" | "redo" | "move";
+    toTypeId: string;
+    at: string;
+  }[];
   createdAt: string;
   updatedAt: string;
 }
@@ -441,6 +450,11 @@ export const fieldClient = {
   // ---- workers (REQ-138) ----
   workers: (opts?: ApiOptions) =>
     api.get<FieldWorker[]>("/field/workers", opts),
+  /** REQ-1238: text a worker their sign-in link and PIN again; answers what was sent */
+  inviteWorker: (id: string, opts?: ApiOptions) =>
+    api.post<
+      FieldWorker & { texted?: boolean; signInUrl?: string; shareText?: string }
+    >(`/field/workers/${id}/invite`, {}, opts),
   createWorker: (
     b: {
       name: string;
@@ -494,11 +508,21 @@ export const fieldClient = {
   serviceMigrations: (opts?: ApiOptions) =>
     api.get<ServiceMigrationView[]>("/field/service-migrations", opts),
   undoServiceMigration: (id: string, opts?: ApiOptions) =>
-    api.post<ServiceMigrationView>(`/field/service-migrations/${id}/undo`, {}, opts),
+    api.post<ServiceMigrationView>(
+      `/field/service-migrations/${id}/undo`,
+      {},
+      opts,
+    ),
   redoServiceMigration: (id: string, opts?: ApiOptions) =>
-    api.post<ServiceMigrationView>(`/field/service-migrations/${id}/redo`, {}, opts),
+    api.post<ServiceMigrationView>(
+      `/field/service-migrations/${id}/redo`,
+      {},
+      opts,
+    ),
   moveServiceMigration: (id: string, toId: string, opts?: ApiOptions) =>
-    api.post<ServiceMigrationView>(`/field/service-migrations/${id}/move`, { toId }, opts),
+    api.post<ServiceMigrationView>(`/field/service-migrations/${id}/move`, {
+      toId,
+    }, opts),
 
   // ---- crews (REQ-840) ----
   crews: (opts?: ApiOptions) => api.get<CrewView[]>("/field/crews", opts),
@@ -628,6 +652,12 @@ export const fieldClient = {
     api.post<PullResult>(
       "/field/batches/pull",
       customerId ? { from, to, customerId } : { from, to },
+      opts,
+    ),
+  /** REQ-1237: delete the batch — drafts deleted (their tasks un-invoiced), issued invoices stay */
+  deleteBatch: (id: string, opts?: ApiOptions) =>
+    api.delete<{ ok: true; deleted: number; kept: number }>(
+      `/field/batches/${id}`,
       opts,
     ),
   /** REQ-810: take a draft out of the batch (deleted; its tasks un-invoiced) — answers the batch */

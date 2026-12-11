@@ -15,10 +15,10 @@ import {
 } from "@users/domain/coordinators/require-user/mod.ts";
 import type { User } from "@users/dto/user.ts";
 import type { Invoice } from "@paperwork/dto/invoice.ts";
+import { settleRevised } from "@paperwork/domain/business/invoice-balance/mod.ts"; // REQ-1236
 import {
   type DocVersionRecord,
   invoiceBalance,
-  isInvoiceLocked,
   isQuoteLocked,
   publisherOrOwner,
   versionOf,
@@ -143,9 +143,7 @@ export class RevisionsController {
     const user = await requireUser(ctx, this.sessions, this.users);
     const opts = publishOpts(body);
     const invoice = await this.invoices.getOwned(id, user.id);
-    if (isInvoiceLocked(invoice)) {
-      return ctx.json({ ok: false, reason: "locked_paid" }, 409);
-    }
+    // REQ-1236: a paid invoice's correction is published like any other
     if (
       !invoice.pendingRevision ||
       Object.keys(invoice.pendingRevision).length === 0
@@ -160,7 +158,8 @@ export class RevisionsController {
       pending,
       by,
       // REQ-1177: a description removed by this revision leaves nothing behind
-      (next) => withoutEmptyNote(flagOverpayment(next)),
+      // REQ-1236: a corrected total above what was paid reopens the bill
+      (next) => withoutEmptyNote(settleRevised(next)),
     );
     // REQ-1177: a description this revision brought is translated before the
     // customer is told (the other-language invoice reads it too).

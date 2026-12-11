@@ -379,6 +379,24 @@ export class FieldWorkersController {
   }
 
   /**
+   * REQ-1238 — the invitation again: a worker of the account is texted the sign-in link and the
+   * PIN (the REQ-151 text, in their language). Answers what was sent — `texted`, `signInUrl`,
+   * `shareText` — so the owner can hand it over when the text does not go out.
+   */
+  @Post(":id/invite")
+  async invite(@Context() ctx: ExecutionContext, @Param("id") id: string) {
+    const user = await requireUser(ctx, this.sessions, this.users);
+    const w = await this.workers.getOwned(id, user.id);
+    const welcome = await welcomeWorker(deps(this), user, w);
+    return ctx.json({
+      ...safeWorker(w),
+      texted: welcome.ok,
+      signInUrl: welcome.url,
+      shareText: welcome.body,
+    });
+  }
+
+  /**
    * REQ-154 — OWNER TOOL: text every existing worker of an account their sign-in link and PIN (the
    * REQ-151 text) — for the accounts that had workers before the text existed. Gated exactly as
    * `/me/reset-by-phone` (`x-reset-secret` against `RESET_SECRET`, never a session). The owner by
@@ -2518,6 +2536,13 @@ export class FieldBatchesController {
       (b.customerId as string | undefined) || undefined,
     );
     return ctx.json(r, r.invoices.length ? 201 : 200);
+  }
+
+  /** REQ-1237: delete the batch — its drafts are deleted (their tasks un-invoiced), issued invoices stay; `{ ok, deleted, kept }` */
+  @Delete(":id")
+  async removeBatch(@Context() ctx: ExecutionContext, @Param("id") id: string) {
+    const user = await requireUser(ctx, this.sessions, this.users);
+    return await this.batches.remove(user.id, id);
   }
 
   /** REQ-810: take a draft invoice out of the batch — deleted, its tasks un-invoiced; answers the batch */

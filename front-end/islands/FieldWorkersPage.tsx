@@ -161,6 +161,10 @@ export default function FieldWorkersPage(
   /** the row whose Remove is waiting for its Confirm */
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  // REQ-1238 — "Send invite again": what came of it, shown in the worker's own card
+  const [reinvite, setReinvite] = useState<
+    { id: string; texted: boolean; shareText?: string } | null
+  >(null);
   const [rowErr, setRowErr] = useState<{ id: string; err: WorkerErr } | null>(
     null,
   );
@@ -265,6 +269,25 @@ export default function FieldWorkersPage(
       setAddErr(workerError(err, langSignal.value));
     } finally {
       setAdding(false);
+    }
+  }
+
+  /** REQ-1238 — the worker is texted their sign-in link and PIN again */
+  async function sendInviteAgain(w: FieldWorker) {
+    setBusyId(w.id);
+    setRowErr(null);
+    setReinvite(null);
+    try {
+      const r = await fieldClient.inviteWorker(w.id);
+      setReinvite({
+        id: w.id,
+        texted: r.texted === true,
+        shareText: r.shareText,
+      });
+    } catch (err) {
+      setRowErr({ id: w.id, err: workerError(err, langSignal.value) });
+    } finally {
+      setBusyId(null);
     }
   }
 
@@ -1222,7 +1245,39 @@ export default function FieldWorkersPage(
                       {errMsg(rowErr.err)}
                     </p>
                   )}
-                  {/* REQ-1232 — three buttons are wider than a narrow card: the row breaks, nothing sticks out */}
+                  {/* REQ-1238 — the invitation went out again (or the words to hand over) */}
+                  {reinvite?.id === w.id && (
+                    <div
+                      data-cy="wk-reinvited"
+                      data-texted={reinvite.texted ? "true" : "false"}
+                    >
+                      <p
+                        class={reinvite.texted ? "hint" : "alert"}
+                        role="status"
+                        style="margin:6px 0 0"
+                      >
+                        {t(
+                          reinvite.texted
+                            ? "field.wk.reinvited"
+                            : "field.wk.reinviteFailed",
+                          { name: w.name },
+                        )}
+                      </p>
+                      {!reinvite.texted && reinvite.shareText && (
+                        <textarea
+                          readOnly
+                          rows={3}
+                          class="share-text"
+                          data-cy="wk-reinvite-share"
+                          style="width:100%;resize:vertical;margin-top:6px"
+                          value={reinvite.shareText}
+                          onFocus={(e) =>
+                            (e.currentTarget as HTMLTextAreaElement).select()}
+                        />
+                      )}
+                    </div>
+                  )}
+                  {/* REQ-1232 — the buttons are wider than a narrow card: the row breaks, nothing sticks out */}
                   <div class="sub__foot sub__foot--wrap">
                     {confirming
                       ? (
@@ -1261,6 +1316,17 @@ export default function FieldWorkersPage(
                           >
                             <I d={ICN.clock} size={12} /> {t("field.wk.hours")}
                           </a>
+                          {/* REQ-1238 — their sign-in link and PIN, texted again */}
+                          <button
+                            type="button"
+                            class="btn btn--ghost btn--sm"
+                            data-cy="wk-reinvite"
+                            disabled={busy}
+                            onClick={() => sendInviteAgain(w)}
+                          >
+                            <I d={ICN.send} size={12} />{" "}
+                            {t("field.wk.reinvite")}
+                          </button>
                           {/* REQ-842 — this worker is out */}
                           <button
                             type="button"

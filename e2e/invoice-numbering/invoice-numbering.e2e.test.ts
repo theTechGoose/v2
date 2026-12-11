@@ -259,10 +259,12 @@ Deno.test("REQ-206: the standalone invoice form — customer prefills bill-to, t
     await page.locator("[data-cy='invoice-locked']").waitFor({
       timeout: 15_000,
     });
-    await expect.see("Paid invoices are locked");
+    // REQ-1236 (amends REQ-202's "edit is disabled"): a paid invoice says
+    // Edit still works, and the button is on
+    await expect.see("Edit invoice still works");
     expect(
-      await page.locator("[data-cy='invoice-edit']").isDisabled(),
-      "edit is disabled on a paid invoice",
+      await page.locator("[data-cy='invoice-edit']").isEnabled(),
+      "REQ-1236: edit is on for a paid invoice",
     );
     // REQ-485 (m22): Delete is not offered at all on a paid invoice.
     expect.eq(

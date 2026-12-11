@@ -105,3 +105,32 @@ export function lineKey(l: { taskId?: string; description: string }): string {
 export function replaceBatch<B extends { id: string }>(all: B[], next: B): B[] {
   return all.map((b) => (b.id === next.id ? next : b));
 }
+
+/** REQ-1237: what deleting a batch does, counted — drafts go, issued invoices stay */
+export function batchDeleteCounts(
+  invoices: { status: string }[],
+): { drafts: number; kept: number } {
+  const drafts = invoices.filter((i) => i.status === "draft").length;
+  return { drafts, kept: invoices.length - drafts };
+}
+
+/** REQ-1237: the question Delete batch asks — exactly what goes and what stays */
+export function batchDeleteAsk(invoices: { status: string }[], t: Tr): string {
+  const { drafts, kept } = batchDeleteCounts(invoices);
+  if (drafts === 0 && kept === 0) return t("field.lt.deleteAskEmpty");
+  return [
+    t("field.lt.deleteAsk"),
+    ...(drafts ? [t("field.lt.deleteDrafts", { n: drafts })] : []),
+    ...(kept ? [t("field.lt.deleteKept", { n: kept })] : []),
+  ].join(" ");
+}
+
+/** REQ-1237: the note once it is deleted */
+export function batchDeletedFlash(
+  r: { deleted: number; kept: number },
+  t: Tr,
+): string {
+  return r.kept > 0
+    ? `${t("field.lt.deleted")} ${t("field.lt.deletedKept", { n: r.kept })}`
+    : t("field.lt.deleted");
+}

@@ -7,8 +7,8 @@
  * invoice takes one at creation and by edit (a standalone bill, one drawn
  * from a quote, a repeat-visit batch), the customer's projection carries it,
  * both PDFs and the e-mail draw it, and the usual edit rules hold (a draft
- * changes at once, a sent invoice's change waits for publish, a paid one is
- * locked).
+ * changes at once, a sent invoice's change waits for publish, and so does a
+ * paid one's — REQ-1236).
  */
 import "#reflect-metadata";
 import { assert, assertEquals } from "#std/assert";
@@ -301,12 +301,17 @@ Deno.test("REQ-1177 edit: a sent invoice's description waits as a pending change
       receivedAt: "2026-11-30T15:00:00.000Z",
     }, sid);
     assert(pay.status < 300, JSON.stringify(pay.body));
-    const locked = await call("PUT", `/invoices/${inv.id}`, {
-      note: "Too late",
+    // REQ-1236 (amends REQ-1177's "a paid one is locked"): a paid invoice's
+    // description is corrected like a sent one's — it waits, then publishes
+    const late = await call("PUT", `/invoices/${inv.id}`, {
+      note: "Paid in full, thank you",
     }, sid);
-    assertEquals(locked.status, 409, JSON.stringify(locked.body));
-    assertEquals(locked.body.reason, "locked_paid");
-    assertEquals(locked.body.fields, ["note"]);
+    assertEquals(late.status, 200, JSON.stringify(late.body));
+    assertEquals((await pub(inv.id)).note, undefined);
+    const latePub = await call("POST", `/invoices/${inv.id}/publish`, {}, sid);
+    assertEquals(latePub.status, 200, JSON.stringify(latePub.body));
+    assertEquals(latePub.body.status, "paid");
+    assertEquals((await pub(inv.id)).note, "Paid in full, thank you");
   });
 });
 
