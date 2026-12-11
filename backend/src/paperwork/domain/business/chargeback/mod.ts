@@ -85,6 +85,38 @@ export function withoutChargebackFee(
   };
 }
 
+/**
+ * REQ-1268: correct a chargeback's fee — the old fee out, the new fee in, so
+ * the invoice ends up exactly as if it had been charged back with the new
+ * fee. The fee line keeps its place (beside another payment's fee); to 0 it
+ * comes off; from none it goes on as a chargeback would add it. Null when
+ * nothing changes.
+ */
+export function withChargebackFeeChanged(
+  inv: FeeInvoice,
+  paymentId: string,
+  feeCents: number,
+): FeePatch | null {
+  const lines = inv.lineItems ?? [];
+  const fee = lines.find((l) => l.chargebackFor === paymentId);
+  if (!fee) {
+    return feeCents > 0 ? withChargebackFee(inv, paymentId, feeCents) : null;
+  }
+  if (feeCents === 0) return withoutChargebackFee(inv, paymentId);
+  const old = Math.round((fee.price ?? 0) * (fee.quantity ?? 1));
+  if (old === feeCents && (fee.quantity ?? 1) === 1) return null;
+  const delta = feeCents - old;
+  return {
+    lineItems: lines.map((l) =>
+      l === fee ? { ...l, quantity: 1, price: feeCents } : l
+    ),
+    amount: (inv.amount ?? 0) + delta,
+    ...(typeof inv.subtotalCents === "number"
+      ? { subtotalCents: inv.subtotalCents + delta }
+      : {}),
+  };
+}
+
 /** a whole number of cents, 0 or more; undefined → 0 */
 export function parseFeeCents(v: unknown): number | null {
   if (v === undefined || v === null || v === "") return 0;

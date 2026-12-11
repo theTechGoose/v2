@@ -74,6 +74,7 @@ import PaymentEditDialog, {
   editedText,
   type PaymentEditInvoice,
 } from "../components/PaymentEditDialog.tsx"; // REQ-1215
+import ChargebackEditDialog from "../components/ChargebackEditDialog.tsx"; // REQ-1268
 
 /** Plural helper bound to an explicit language (the reactive `tn` reads the
  *  global lang signal; the logged-in app threads `lang` explicitly). */
@@ -328,6 +329,8 @@ export default function PaymentsPage({ lang: _lang }: { lang?: Lang } = {}) {
   const [chargeback, setChargeback] = useState<EnrichedPayment | null>(null);
   // REQ-1215: the payment whose Edit dialog is open
   const [editing, setEditing] = useState<EnrichedPayment | null>(null);
+  // REQ-1268: the charged-back payment whose chargeback Edit dialog is open
+  const [editingCb, setEditingCb] = useState<EnrichedPayment | null>(null);
   async function undoChargeback(p: EnrichedPayment) {
     try {
       await paymentsClient.undoChargeback(p.id);
@@ -556,6 +559,7 @@ export default function PaymentsPage({ lang: _lang }: { lang?: Lang } = {}) {
                     onChargeback={setChargeback}
                     onUndo={undoChargeback}
                     onEdit={setEditing}
+                    onEditChargeback={setEditingCb}
                   />
                 ))}
               </div>
@@ -587,6 +591,19 @@ export default function PaymentsPage({ lang: _lang }: { lang?: Lang } = {}) {
           onClose={() => setEditing(null)}
           onDone={async () => {
             setEditing(null);
+            await load();
+            refreshDash().catch(() => {/* the badge keeps its last count */});
+          }}
+        />
+      )}
+      {editingCb && (
+        <ChargebackEditDialog
+          lang={lang}
+          payment={editingCb}
+          invoiceRef={editingCb.invoiceRef}
+          onClose={() => setEditingCb(null)}
+          onDone={async () => {
+            setEditingCb(null);
             await load();
             refreshDash().catch(() => {/* the badge keeps its last count */});
           }}
@@ -934,10 +951,12 @@ const STATUS_MOOD: Record<
 };
 
 function PaymentCard(
-  { lang, p, idx, onChargeback, onUndo, onEdit }: {
+  { lang, p, idx, onChargeback, onUndo, onEdit, onEditChargeback }: {
     lang: Lang;
     p: EnrichedPayment;
     idx: number;
+    /** REQ-1268: opens the chargeback's Edit dialog (a charged-back card) */
+    onEditChargeback?: (p: EnrichedPayment) => void;
     /** REQ-926: opens the Chargeback modal on this payment */
     onChargeback: (p: EnrichedPayment) => void;
     /** REQ-926: Undo on a charged-back payment */
@@ -1018,6 +1037,23 @@ function PaymentCard(
                   </span>
                 )
                 : null}
+              {/* REQ-1268: correct the chargeback's fee and reason */}
+              {onEditChargeback && (
+                <button
+                  type="button"
+                  class="pcard__cb-btn"
+                  data-cy="pay-card-chargeback-edit"
+                  aria-label={tFor(lang, "paymentEdit.chargeback.aria", {
+                    amount: fmtMoney(p.amount),
+                  })}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onEditChargeback(p);
+                  }}
+                >
+                  {tFor(lang, "paymentEdit.edit")}
+                </button>
+              )}
               <button
                 type="button"
                 class="pcard__cb-btn"
