@@ -38,7 +38,9 @@ describe("REQ-315 B2 canReviseQuote — only an issued, unsigned quote gets Edit
     expect(canReviseQuote({ status: "accepted", sentAt: SENT })).toBe(false);
     expect(canReviseQuote({ status: "sent", sentAt: SENT, acceptedAt: SENT }))
       .toBe(false);
-    expect(canReviseQuote({ status: "lost", sentAt: SENT })).toBe(false);
+    // REQ-1276: a declined quote is revised and sent again; a void one is not
+    expect(canReviseQuote({ status: "lost", sentAt: SENT })).toBe(true);
+    expect(canReviseQuote({ status: "void", sentAt: SENT })).toBe(false);
     expect(canReviseQuote({ status: "sent", sentAt: SENT, isSample: true }))
       .toBe(false);
   });

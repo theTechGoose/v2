@@ -256,6 +256,51 @@ export function applyRevision<T extends VersionedDoc & Record<string, unknown>>(
   return { next, filed };
 }
 
+/** REQ-1276: one "no" from the customer, kept on file once the quote is on
+ *  offer again. */
+export interface QuoteDecline {
+  at?: string;
+  reason?: string;
+  note?: string;
+  name?: string;
+  /** the version they declined */
+  version?: number;
+}
+
+/**
+ * REQ-1276: a declined quote whose next version is published is on offer
+ * again — status back to "sent", and the decline moved off the live quote
+ * into `declines`, against the version it answered (the filed version keeps
+ * it too). Called on the record a publish is about to write, so its `version`
+ * is already the new one. Any other quote is returned as it is.
+ */
+export function reopenDeclined<
+  T extends {
+    status?: string;
+    version?: number;
+    lostAt?: string;
+    declineReason?: string;
+    declineNote?: string;
+    declinedName?: string;
+    declines?: QuoteDecline[];
+  },
+>(q: T): T {
+  if (q.status !== "lost") return q;
+  const { lostAt, declineReason, declineNote, declinedName, ...rest } = q;
+  const decline: QuoteDecline = {
+    ...(lostAt ? { at: lostAt } : {}),
+    ...(declineReason ? { reason: declineReason } : {}),
+    ...(declineNote ? { note: declineNote } : {}),
+    ...(declinedName ? { name: declinedName } : {}),
+    version: Math.max(1, (q.version ?? 2) - 1),
+  };
+  return {
+    ...rest,
+    status: "sent",
+    declines: [...(q.declines ?? []), decline],
+  } as unknown as T;
+}
+
 /** REQ-248: the stamped publisher, else the document's owner, else nobody. */
 export function publisherOrOwner(
   doc: { userId?: unknown; publishedBy?: DocVersionRecord["publishedBy"] },

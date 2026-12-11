@@ -1521,6 +1521,18 @@ function QuoteLineEditor(
           ? tFor(lang, "quotesPage.edit.headingDraft")
           : tFor(lang, "quotesPage.edit.heading", { n })}
       </p>
+      {
+        /* REQ-1276: a declined quote is revised and sent again — say what
+          publishing the new version does */
+      }
+      {q.status === "lost" && (
+        <p
+          data-cy="quote-declined-note"
+          style="margin:0 0 10px;font-size:12.5px;font-weight:700;color:var(--brand-teal,#1a535c)"
+        >
+          {tFor(lang, "quotesPage.edit.declinedNote")}
+        </p>
+      )}
       <label style={blockStyle}>
         <span style={capStyle}>{tFor(lang, "quotesPage.edit.customer")}</span>
         <select
@@ -2782,7 +2794,13 @@ export default function QuotesPage(
           >
             <div class="qdone">
               {decidedCards.map((q) => (
-                <DecidedRow key={q.id} q={q} lang={lang} onOpen={openQuote} />
+                <DecidedRow
+                  key={q.id}
+                  q={q}
+                  lang={lang}
+                  onOpen={openQuote}
+                  onEdit={editQuote}
+                />
               ))}
             </div>
           </QuoteTrack>
