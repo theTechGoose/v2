@@ -98,8 +98,67 @@ export function paymentReceivedTarget(
   }
   here.searchParams.set("open", invoiceId);
   here.searchParams.set("pay", "1");
+  here.searchParams.delete("edit"); // REQ-1244: one mode per link
   here.hash = "";
   return { inPlace: true, url: here.pathname + here.search };
+}
+
+/**
+ * REQ-1244 (REQ-1243: "need to be able to edit any object in this
+ * application"): where a card's Edit takes the owner — the same shape as
+ * `paymentReceivedTarget`. On /invoices the detail opens IN PLACE in edit
+ * mode; from any other page it is the /invoices deep link.
+ */
+export function invoiceEditTarget(
+  currentHref: string,
+  invoiceId: string,
+): { inPlace: boolean; url: string } {
+  const here = new URL(currentHref);
+  const onInvoices = here.pathname.replace(/\/+$/, "") === "/invoices";
+  if (!onInvoices) {
+    const q = new URLSearchParams({ open: invoiceId, edit: "1" });
+    return { inPlace: false, url: `/invoices?${q}` };
+  }
+  here.searchParams.delete("pay");
+  here.searchParams.set("open", invoiceId);
+  here.searchParams.set("edit", "1");
+  here.hash = "";
+  return { inPlace: true, url: here.pathname + here.search };
+}
+
+/**
+ * REQ-1244: the mode the detail panel starts in, read from its link —
+ * `pay=1` (REQ-018) wins over `edit=1`; a cancelled invoice is never edited.
+ */
+export function detailStartMode(
+  search: string,
+  voided: boolean,
+): "pay" | "edit" | "none" {
+  const q = new URLSearchParams(search);
+  if (q.get("pay") === "1") return "pay";
+  if (q.get("edit") === "1" && !voided) return "edit";
+  return "none";
+}
+
+/** REQ-1244: every card carries Edit on its front, except a cancelled one. */
+export function cardHasEdit(stage: CardStage): boolean {
+  return stage !== "void";
+}
+
+/**
+ * REQ-1244: bring the edit form on screen after a card's Edit opened the
+ * detail (the panel renders above the hero; `.content` is the scroller on
+ * desktop — the `revealPayForm` pattern). Returns false when not mounted.
+ */
+export function revealEditForm(root: ParentNode): boolean {
+  const form = root.querySelector<HTMLElement>("[data-cy=invoice-edit-form]");
+  if (!form) return false;
+  form.scrollIntoView({ block: "start", behavior: "auto" });
+  clearTopbar(form);
+  form.querySelector<HTMLElement>("input, select, textarea")?.focus({
+    preventScroll: true,
+  });
+  return true;
 }
 
 /**
@@ -172,6 +231,27 @@ export function partialSendParts(
 }
 
 /**
+ * REQ-1244: on a phone the app's top bar is sticky inside the window (91 px
+ * tall at 390 px), so a form scrolled to "block: start" lands UNDER it and
+ * its first field is hidden. After the first scroll, measure the real
+ * overlap and scroll again with that much margin. Nothing to do where the
+ * bar is outside the scroller (desktop) — the overlap is then zero.
+ */
+function clearTopbar(form: HTMLElement): void {
+  const doc = (globalThis as { document?: Document }).document;
+  if (!doc || typeof form.getBoundingClientRect !== "function") return;
+  const bar = doc.querySelector<HTMLElement>("header.topbar");
+  if (!bar) return;
+  const pos = getComputedStyle(bar).position;
+  if (pos !== "sticky" && pos !== "fixed") return;
+  const over = bar.getBoundingClientRect().bottom -
+    form.getBoundingClientRect().top;
+  if (over <= 0) return;
+  form.style.scrollMarginTop = `${Math.ceil(over) + 12}px`;
+  form.scrollIntoView({ block: "start", behavior: "auto" });
+}
+
+/**
  * REQ-552 (demo-loop cycle 4, m25): bring the "Payment received" form on
  * screen after a card opens the detail in pay mode. The window is not the
  * scroller on desktop (`.app` is fixed-height overflow:hidden, `.content`
@@ -184,6 +264,7 @@ export function revealPayForm(root: ParentNode): boolean {
   const form = root.querySelector<HTMLElement>("[data-cy=pay-received-form]");
   if (!form) return false;
   form.scrollIntoView({ block: "start", behavior: "auto" });
+  clearTopbar(form); // REQ-1244: on a phone the sticky top bar covered its top
   form.querySelector<HTMLElement>("button[data-cy^=pay-method-]")?.focus({
     preventScroll: true,
   });

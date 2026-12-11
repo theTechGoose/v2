@@ -71,13 +71,17 @@ import QuoteTrack from "./QuoteTrack.tsx";
 import SearchSelect from "./SearchSelect.tsx"; // REQ-801
 import {
   cardDate,
+  cardHasEdit,
   contactFixRequest,
+  detailStartMode,
   detailTitle,
   hasNudgeButton,
   hasSecondaryPaymentReceived,
+  invoiceEditTarget,
   invoiceWhoLine,
   partialSendParts,
   paymentReceivedTarget,
+  revealEditForm,
   revealPayForm,
   scheduledSubline,
   sendNowDates,
@@ -680,6 +684,22 @@ export default function InvoicesPage(_props: { lang?: Lang }) {
   useEffect(() => {
     if (payNonce > 0) revealPayForm(document);
   }, [payNonce]);
+  // REQ-1244: a card's "Edit" opens the detail straight in edit mode, in
+  // place — the same remount-and-reveal as "Payment received".
+  const [editNonce, setEditNonce] = useState(0);
+  function openForEdit(id: string) {
+    const target = invoiceEditTarget(globalThis.location.href, id);
+    if (!target.inPlace) {
+      globalThis.location.assign(target.url);
+      return;
+    }
+    history.replaceState(null, "", target.url);
+    setOpenId(id);
+    setEditNonce((n) => n + 1);
+  }
+  useEffect(() => {
+    if (editNonce > 0) revealEditForm(document);
+  }, [editNonce]);
 
   /** REQ-626: a card's "Open" — the editable detail panel, in-app; the
    *  panel renders above the hero, so bring it into view. */
@@ -689,6 +709,7 @@ export default function InvoicesPage(_props: { lang?: Lang }) {
       const url = new URL(globalThis.location.href);
       url.searchParams.set("open", id);
       url.searchParams.delete("pay");
+      url.searchParams.delete("edit"); // REQ-1244
       history.replaceState(null, "", url.toString());
       // REQ-552 AMENDMENT (reconciled with develop on demo-fixes): the app
       // shell scrolls inside `.content`, not the window — scroll that.
@@ -984,6 +1005,7 @@ export default function InvoicesPage(_props: { lang?: Lang }) {
             now={now}
             lang={lang}
             onOpen={openInvoice}
+            onEdit={openForEdit}
             onPaymentReceived={openForPayment}
             onRefresh={refreshInvoices}
             onFlash={setCardFlash}
@@ -999,6 +1021,7 @@ export default function InvoicesPage(_props: { lang?: Lang }) {
           now={now}
           lang={lang}
           onOpen={openInvoice}
+          onEdit={openForEdit}
           onPaymentReceived={openForPayment}
           onRefresh={refreshInvoices}
           onFlash={setCardFlash}
@@ -1074,7 +1097,7 @@ export default function InvoicesPage(_props: { lang?: Lang }) {
       }
       {openInv && (
         <InvoiceDetail
-          key={`${openInv.id}:${payNonce}`}
+          key={`${openInv.id}:${payNonce}:${editNonce}`}
           inv={openInv}
           lang={lang}
           onClose={() => {
@@ -1082,6 +1105,7 @@ export default function InvoicesPage(_props: { lang?: Lang }) {
             const url = new URL(globalThis.location.href);
             url.searchParams.delete("open");
             url.searchParams.delete("pay");
+            url.searchParams.delete("edit"); // REQ-1244
             history.replaceState(null, "", url.toString());
           }}
           onChanged={refreshInvoices}
@@ -2146,10 +2170,10 @@ function InvoiceDetail(
   }
   type Mode = "none" | "edit" | "discount" | "co" | "pay";
   // REQ-018: /invoices?open=<id>&pay=1 lands straight on "Payment received".
+  // REQ-1244: …&edit=1 lands straight on the edit form (never when cancelled).
   const [mode, setMode] = useState<Mode>(() =>
-    typeof globalThis.location !== "undefined" &&
-      new URLSearchParams(globalThis.location.search).get("pay") === "1"
-      ? "pay"
+    typeof globalThis.location !== "undefined"
+      ? detailStartMode(globalThis.location.search, inv.status === "void")
       : "none"
   );
   const [busy, setBusy] = useState(false);
@@ -3859,6 +3883,7 @@ function InvoiceCard(
     now,
     lang,
     onOpen,
+    onEdit,
     onPaymentReceived,
     onRefresh,
     onFlash,
@@ -3870,6 +3895,8 @@ function InvoiceCard(
     lang: Lang;
     /** REQ-626: open this invoice's EDITABLE detail panel, in-app */
     onOpen: (id: string) => void;
+    /** REQ-1244: open this invoice's edit form, in one click */
+    onEdit: (id: string) => void;
     /** REQ-727: "Send now" / "Finish + send" open the page's send sheet */
     onSendSheet: (sheet: InvoiceSendSheet) => void;
     /** REQ-489: opens this invoice in pay mode in place (no page load). */
@@ -4395,6 +4422,20 @@ function InvoiceCard(
         >
           {tFor(lang, "invoicesPage.back.open")} ↗
         </a>
+        {/* REQ-1244: Edit on the card's front — the edit form in one click */}
+        {cardHasEdit(inv.stage) && (
+          <button
+            type="button"
+            class="qcard__edit-link"
+            data-cy="invoice-card-edit"
+            onClick={(e) => {
+              e.stopPropagation();
+              onEdit(inv.id);
+            }}
+          >
+            {tFor(lang, "invoicesPage.card.edit")}
+          </button>
+        )}
         {/* REQ-1222: the print PDF (with its pay QR) in one click */}
         <PrintLink
           invoiceId={inv.id}

@@ -6124,6 +6124,7 @@
   "invoicesPage.detail.overheadLine": "Gastos generales",
   "invoicesPage.detail.pctOfLines": "% de las partidas de arriba",
   "invoicesPage.detail.pctAdd": "Agregar como Gastos generales",
+  "invoicesPage.card.edit": "Editar",
   "invoices.savedUnpublished": "Guardado. {customer} sigue viendo la versión publicada hasta que publiques la revisión.",
   "invoices.paidEditNote": "Pagada. Editar factura sigue funcionando: un total distinto aparece como saldo pendiente o como pago de más. Una factura pagada no se puede eliminar ni anular.",
   "invoices.paidNoMore": "No disponible en una factura pagada. Use Editar factura para corregirla.",

@@ -6124,6 +6124,7 @@
   "invoicesPage.detail.overheadLine": "Overhead",
   "invoicesPage.detail.pctOfLines": "% of the lines above",
   "invoicesPage.detail.pctAdd": "Add as Overhead line",
+  "invoicesPage.card.edit": "Edit",
   "invoices.savedUnpublished": "Saved. {customer} still sees the published version until you publish the revision.",
   "invoices.paidEditNote": "Paid. Edit invoice still works: a different total shows as a balance due or an overpayment. A paid invoice can't be deleted or voided.",
   "invoices.paidNoMore": "Off on a paid invoice. Use Edit invoice to correct it.",
