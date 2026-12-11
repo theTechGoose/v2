@@ -19,6 +19,18 @@ import type {
 const PREFIX = "work_order"; // [PREFIX, id] → WorkOrder
 const INDEX_PREFIX = "work_order_by_user"; // [INDEX_PREFIX, userId, id] → id
 
+/** REQ-1266: the optional fields an edit may blank out (every one but the description and status). */
+const CLEARABLE = [
+  "customerId",
+  "quoteId",
+  "invoiceId",
+  "serviceAddress",
+  "scheduledFor",
+  "completedOn",
+  "assignee",
+  "notes",
+] as const;
+
 /** Drop undefined / empty-string optionals so a record never stores blanks. */
 function clean<T extends object>(o: T): T {
   return Object.fromEntries(
@@ -101,6 +113,10 @@ export class WorkOrderStore {
     by: DocVersionRecord["publishedBy"] = { userId },
   ): Promise<WorkOrder> {
     await this.getOwned(id, userId);
+    // REQ-1266: a blank optional field is cleared (a link unlinked), not kept
+    const cleared = CLEARABLE.filter((k) =>
+      typeof patch[k] === "string" && !(patch[k] as string).trim()
+    );
     const content = clean({
       ...patch,
       ...(patch.description !== undefined
@@ -120,6 +136,12 @@ export class WorkOrderStore {
       patch: content,
       by,
       read: () => this.getOwned(id, userId),
+      finish: (next) => {
+        const out = { ...next } as WorkOrder & Record<string, unknown>;
+        for (const k of cleared) delete out[k];
+        if (!out.customerId) delete out.customerSnapshot;
+        return out;
+      },
     });
   }
 

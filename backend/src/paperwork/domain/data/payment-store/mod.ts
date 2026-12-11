@@ -142,6 +142,27 @@ export class PaymentStore {
     return updated;
   }
 
+  /** REQ-1268: correct a chargeback's fee and/or reason; the stamp
+   *  (`reversedAt`) stays. `reason` undefined keeps it, blank clears it. */
+  async editReversal(
+    id: string,
+    userId: string,
+    r: { feeCents?: number; reason?: string },
+  ): Promise<Payment> {
+    const existing = await this.getOwned(id, userId);
+    const { reversedReason: _r, ...rest } = existing;
+    const reason = r.reason === undefined ? existing.reversedReason : r.reason;
+    const updated: Payment = {
+      ...rest,
+      ...(reason ? { reversedReason: reason } : {}),
+      reversedFeeCents: r.feeCents ?? existing.reversedFeeCents ?? 0,
+      updatedAt: new Date().toISOString(),
+    };
+    const kv = await getKv();
+    await kv.set([PREFIX, id], updated);
+    return updated;
+  }
+
   async delete(id: string, userId: string): Promise<void> {
     const existing = await this.getOwned(id, userId);
     const kv = await getKv();

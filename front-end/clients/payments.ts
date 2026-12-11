@@ -74,6 +74,13 @@ export const paymentsClient = {
     body: { feeCents: number; reason?: string },
     opts: ApiOptions = {},
   ) => api.post<Payment>(`/payments/${id}/chargeback`, body, opts),
+  /** REQ-1268: correct a chargeback's fee and reason — the payment stays
+   *  charged back, the invoice's fee line follows, nobody is messaged. */
+  editChargeback: (
+    id: string,
+    body: { feeCents: number; reason: string },
+    opts: ApiOptions = {},
+  ) => api.put<Payment>(`/payments/${id}/chargeback`, body, opts),
   /** REQ-926: undo a chargeback (the stamp and the fee line come off). */
   undoChargeback: (id: string, opts: ApiOptions = {}) =>
     api.post<Payment>(`/payments/${id}/chargeback/undo`, {}, opts),

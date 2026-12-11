@@ -76,6 +76,10 @@ export class WorkOrderController {
         detail: (err as Error).message,
       }, 400);
     }
+    const foreign = await foreignLink(this, dto, user.id); // REQ-1266
+    if (foreign) {
+      return ctx.json({ ok: false, reason: "not_found", field: foreign }, 404);
+    }
     const created = await this.store.create(user.id, dto, { requestId });
     return ctx.json(await withLinks(this, created, user.id));
   }
@@ -103,6 +107,11 @@ export class WorkOrderController {
         reason: "invalid",
         detail: (err as Error).message,
       }, 400);
+    }
+    await this.store.getOwned(id, user.id); // another account's order → 403 first
+    const foreign = await foreignLink(this, dto, user.id); // REQ-1266
+    if (foreign) {
+      return ctx.json({ ok: false, reason: "not_found", field: foreign }, 404);
     }
     const by = await publisherOf(ctx, this.sessions, this.users, user);
     const next = await this.store.update(id, user.id, dto, by);
@@ -136,6 +145,43 @@ export class WorkOrderController {
 }
 
 // ---- module-level helpers (Danet registers every controller method as a route) ----
+
+/**
+ * REQ-1266: a customer, quote or invoice named on a work order must be one of
+ * the account's own. Answers the first field that names another account's
+ * (or no) record, null when every named link is the account's. A blank is an
+ * unlink, never checked.
+ */
+async function foreignLink(
+  deps: {
+    quotes: QuoteStore;
+    invoices: InvoiceStore;
+    customers: CustomerStore;
+  },
+  dto: { customerId?: string; quoteId?: string; invoiceId?: string },
+  userId: string,
+): Promise<"customerId" | "quoteId" | "invoiceId" | null> {
+  const owns = (p: Promise<{ userId?: string }>) =>
+    p.then((r) => r.userId === userId, () => false);
+  if (
+    dto.customerId?.trim() && !(await owns(deps.customers.get(dto.customerId)))
+  ) {
+    return "customerId";
+  }
+  if (
+    dto.quoteId?.trim() &&
+    !(await owns(deps.quotes.getOwned(dto.quoteId, userId)))
+  ) {
+    return "quoteId";
+  }
+  if (
+    dto.invoiceId?.trim() &&
+    !(await owns(deps.invoices.getOwned(dto.invoiceId, userId)))
+  ) {
+    return "invoiceId";
+  }
+  return null;
+}
 
 function summary(wo: WorkOrder) {
   return {
