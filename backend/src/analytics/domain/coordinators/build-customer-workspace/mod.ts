@@ -24,6 +24,9 @@ import {
   workspaceSummary,
 } from "@analytics/domain/business/customer-workspace/mod.ts";
 import { isOpenReceivable, receivableBalanceCents } from "@paperwork/domain/business/open-receivable/mod.ts";
+import { InvoiceOpensStore } from "@paperwork/domain/data/invoice-opens-store/mod.ts"; // REQ-1242
+import { OutboxStore } from "@communication/domain/data/outbox-store/mod.ts"; // REQ-1242
+import { buildInvoiceActivity, type InvoiceOpens } from "#documents/invoice-activity.ts"; // REQ-1242
 import { docNumberOf } from "#documents/numbering.ts";
 import { invoiceState } from "#documents/versions.ts";
 import type {
@@ -52,6 +55,8 @@ export class BuildCustomerWorkspace {
     private subs: SubscriptionStore,
     private tasks: FieldTaskStore,
     private views: FieldViews,
+    private outbox: OutboxStore, // REQ-1242
+    private opens: InvoiceOpensStore, // REQ-1242
   ) {}
 
   async run(userId: string, customerId: string, today: string = fieldToday()): Promise<CustomerWorkspace> {
@@ -76,6 +81,35 @@ export class BuildCustomerWorkspace {
     const mine = allInvoices.filter((i) => i.customerId === customerId);
     const mineIds = new Set(mine.map((i) => i.id));
 
+    // REQ-1242 — "i want to be able to see the events in customer view -> invoices": each of her
+    // invoices carries the list its own screen shows (REQ-1230's builder and sources). The
+    // account's outbox is read once for the page (its newest 1000, the outbox's own cap) and the
+    // open records in batched gets — never one read of either per invoice.
+    const [messages, opensByInvoice] = await Promise.all([
+      this.outbox.listByUser(userId, { limit: 1000 }).catch(() => []),
+      this.opens.getMany(mine.map((i) => i.id)).catch(() => new Map<string, InvoiceOpens>()),
+    ]);
+    const messagesOf = new Map<string, typeof messages>();
+    for (const m of messages) {
+      if (!m.docId || !mineIds.has(m.docId)) continue;
+      messagesOf.set(m.docId, [...(messagesOf.get(m.docId) ?? []), m]);
+    }
+    const paymentsOf = new Map<string, typeof allPayments>();
+    for (const p of allPayments) {
+      if (!mineIds.has(p.invoiceId)) continue;
+      paymentsOf.set(p.invoiceId, [...(paymentsOf.get(p.invoiceId) ?? []), p]);
+    }
+    const activityOf = (i: (typeof mine)[number]) => {
+      const opened = opensByInvoice.get(i.id);
+      return buildInvoiceActivity({
+        invoice: i,
+        outbox: messagesOf.get(i.id) ?? [],
+        // a record that is somehow not this account's is not shown
+        opens: opened && opened.userId === userId ? opened : null,
+        payments: paymentsOf.get(i.id) ?? [],
+      });
+    };
+
     const invoices: WorkspaceInvoice[] = mine
       .map((i) => {
         const open = isOpenReceivable(i);
@@ -95,6 +129,7 @@ export class BuildCustomerWorkspace {
           ...(overdue > 0 ? { overdueDays: overdue } : {}),
           url: `/i/${i.id}`,
           updatedAt: i.updatedAt,
+          activity: activityOf(i),
         };
       })
       .sort((a, b) => (b.issuedDate ?? b.updatedAt).localeCompare(a.issuedDate ?? a.updatedAt));

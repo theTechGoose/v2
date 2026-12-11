@@ -9,7 +9,10 @@
 import { useEffect, useState } from "preact/hooks";
 import { type Lang, tFor } from "../lib/i18n.ts";
 import { fmtMoneyExact } from "../lib/format.ts";
-import type { ActivityEvent } from "../../shared/documents/invoice-activity.ts";
+import {
+  type ActivityEvent,
+  isDayOnly,
+} from "../../shared/documents/invoice-activity.ts";
 
 /** PaymentMethod → the "paid <phrase>" words /invoices already uses */
 const METHOD_KEY: Record<string, string> = {
@@ -32,11 +35,18 @@ const WHY_KEY: Record<string, string> = {
   other: "outbox.why.other",
 };
 
-/** "Dec 10 · 2:14 PM" */
+/**
+ * "Dec 10 · 2:14 PM" — or the day alone, "Dec 10", for a moment that has no time of day (REQ-1230
+ * REVISION 2: a payment dated by hand; read as a timestamp it would be the evening before).
+ */
 function when(iso: string, lang: Lang): string {
+  const locale = lang === "es" ? "es-MX" : "en-US";
+  if (isDayOnly(iso)) {
+    const [y, m, d] = iso.split("-").map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString(locale, { month: "short", day: "numeric" });
+  }
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  const locale = lang === "es" ? "es-MX" : "en-US";
   return `${d.toLocaleDateString(locale, { month: "short", day: "numeric" })} · ${
     d.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })
   }`;
@@ -86,6 +96,38 @@ function words(e: ActivityEvent, lang: Lang): { main: string; sub?: string } {
   }
 }
 
+/**
+ * The rows themselves, oldest first — shared by the invoice detail and, since REQ-1242, the
+ * customer's page (islands/CustomerWorkspace.tsx), which shows them under each of her invoices.
+ */
+export function ActivityRows({ events, lang }: { events: ActivityEvent[]; lang: Lang }) {
+  return (
+    <ol class="inv-activity__list">
+      {events.map((e, i) => {
+        const w = words(e, lang);
+        return (
+          <li
+            key={`${e.kind}-${e.at ?? "now"}-${i}`}
+            class={`inv-activity__row inv-activity__row--${e.kind}`}
+            data-kind={e.kind}
+          >
+            <span class="inv-activity__dot" aria-hidden="true" />
+            <span class="inv-activity__what">
+              {w.main}
+              {w.sub && <span class="inv-activity__sub">{w.sub}</span>}
+            </span>
+            {e.at && (
+              <time class="inv-activity__when" dateTime={e.at}>
+                {when(e.at, lang)}
+              </time>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 export default function InvoiceActivity(
   { invoiceId, lang, refreshKey }: {
     invoiceId: string;
@@ -113,29 +155,7 @@ export default function InvoiceActivity(
   return (
     <div class="inv-activity" data-cy="invoice-activity">
       <div class="inv-activity__title">{tFor(lang, "invoiceActivity.title")}</div>
-      <ol class="inv-activity__list">
-        {events.map((e, i) => {
-          const w = words(e, lang);
-          return (
-            <li
-              key={`${e.kind}-${e.at ?? "now"}-${i}`}
-              class={`inv-activity__row inv-activity__row--${e.kind}`}
-              data-kind={e.kind}
-            >
-              <span class="inv-activity__dot" aria-hidden="true" />
-              <span class="inv-activity__what">
-                {w.main}
-                {w.sub && <span class="inv-activity__sub">{w.sub}</span>}
-              </span>
-              {e.at && (
-                <time class="inv-activity__when" dateTime={e.at}>
-                  {when(e.at, lang)}
-                </time>
-              )}
-            </li>
-          );
-        })}
-      </ol>
+      <ActivityRows events={events} lang={lang} />
     </div>
   );
 }
