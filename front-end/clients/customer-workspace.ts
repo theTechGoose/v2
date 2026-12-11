@@ -12,6 +12,7 @@ import {
   type StatementPeriod,
   statementQuery,
 } from "../lib/statement-period.ts"; // REQ-1214
+import type { ActivityEvent } from "../../shared/documents/invoice-activity.ts"; // REQ-1242
 
 export interface WorkspaceSummary {
   owedCents: number;
@@ -42,6 +43,8 @@ export interface WorkspaceInvoice {
   overdueDays?: number;
   url: string;
   updatedAt: string;
+  /** REQ-1242: what happened on it, oldest first — the list its own screen shows (REQ-1230) */
+  activity: ActivityEvent[];
 }
 
 export interface WorkspaceQuote {

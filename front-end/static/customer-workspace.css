@@ -71,6 +71,15 @@
 .cws-table td { padding: 10px 8px; border-bottom: 1px solid var(--cws-line); vertical-align: middle; }
 .cws-table tr:last-child td { border-bottom: 0; }
 .cws-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* REQ-1242: each invoice's events under its row — the invoice screen's own rows (quotes.css .inv-activity__*) */
+.cws-table tr.cws-row--has-act td { border-bottom: 0; padding-bottom: 6px; }
+.cws-table tr.cws-inv-act td { padding: 0 8px 12px; }
+.cws-inv-act__in { display: flex; align-items: flex-start; gap: 14px; padding: 8px 12px; border-radius: 10px; background: rgba(100, 69, 54, 0.05); }
+.cws-inv-act__in .inv-activity__list { flex: 1 1 auto; min-width: 0; margin: 0; }
+.cws-inv-act__toggle { flex: none; font: inherit; font-size: 12px; font-weight: 700; line-height: 1.4; color: var(--fg); background: none; border: 0; padding: 1px 0; cursor: pointer; white-space: nowrap; text-decoration: underline; text-underline-offset: 2px; }
+.cws-inv-act__toggle::after { content: "▾"; display: inline-block; margin-left: 4px; text-decoration: none; }
+.cws-inv-act__toggle[aria-expanded="true"]::after { transform: rotate(180deg); }
+.cws-inv-act__toggle:focus-visible { outline: 2px solid var(--brand-green, #519843); outline-offset: 2px; border-radius: 4px; }
 .cws-doc a { font-weight: 700; color: var(--fg); text-decoration: none; }
 .cws-doc a:hover { text-decoration: underline; }
 .cws-doc small { display: block; font-weight: 400; color: var(--cws-coffee); font-size: 12px; }
@@ -166,6 +175,30 @@
   .cws-tabs { padding: 0 8px; }
   .cws-table th:nth-child(2), .cws-table td:nth-child(2) { display: none; }
   .cws-rowact { flex-direction: column; align-items: stretch; }
+  .cws-inv-act__in { flex-direction: column; gap: 6px; }
+  .cws-inv-act__in .inv-activity__list { width: 100%; }
+  /* REQ-1242: on a phone an invoice is a block — number and status, due, total, balance, its
+     buttons, its events. As a table it was 408 px wide in a 322 px card at 390 px and the page
+     clips: Remind and Mark paid were cut off, and so would the events be. */
+  .cws-table--inv, .cws-table--inv tbody { display: block; width: 100%; }
+  .cws-table--inv thead { display: none; }
+  .cws-table--inv tr.cws-inv-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 4px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--cws-line); }
+  .cws-table--inv tr.cws-inv-row.cws-row--has-act { border-bottom: 0; padding-bottom: 8px; }
+  .cws-table--inv tr.cws-inv-row:last-child { border-bottom: 0; }
+  .cws-table--inv tr.cws-inv-row td { display: block; padding: 0; border: 0; min-width: 0; }
+  .cws-table--inv tr.cws-inv-row td.cws-c-doc { grid-column: 1; grid-row: 1; }
+  .cws-table--inv tr.cws-inv-row td.cws-c-status { grid-column: 2; grid-row: 1; justify-self: end; }
+  .cws-table--inv tr.cws-inv-row td.cws-c-sent { display: none; }
+  .cws-table--inv tr.cws-inv-row td.cws-c-due,
+  .cws-table--inv tr.cws-inv-row td.cws-c-total,
+  .cws-table--inv tr.cws-inv-row td.cws-c-balance { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
+  .cws-table--inv tr.cws-inv-row td[data-label]::before { content: attr(data-label); color: var(--cws-coffee); font-weight: 600; }
+  .cws-table--inv tr.cws-inv-row td.cws-c-act { grid-column: 1 / -1; margin-top: 6px; }
+  .cws-table--inv .cws-rowact { flex-direction: row; flex-wrap: nowrap; justify-content: stretch; }
+  .cws-table--inv .cws-rowact > * { flex: 1 1 0; min-width: 0; text-align: center; justify-content: center; }
+  .cws-table--inv tr.cws-inv-act { display: block; border-bottom: 1px solid var(--cws-line); }
+  .cws-table--inv tr.cws-inv-act:last-child { border-bottom: 0; }
+  .cws-table--inv tr.cws-inv-act td { display: block; padding: 0 0 12px; }
 }
 
 /* REQ-1215: the payments table's Edit column and the "Edited <date>" mark */
