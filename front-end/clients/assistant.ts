@@ -87,6 +87,8 @@ export interface Conversation {
   invoiceId?: string;
   currentPhase: ConversationPhase;
   title?: string;
+  /** REQ-1269: the name the person gave the thread — it titles the row */
+  name?: string;
   customerName?: string;
   /** Denormalized quote.jobName (UX-14) — titles the thread row. */
   jobName?: string;
@@ -194,6 +196,12 @@ export const assistantClient = {
 
   conversation: (id: string, opts: ApiOptions = {}) =>
     api.get<ConversationDetail>(`/agents/conversations/${id}`, opts),
+
+  /** REQ-1269 — rename the thread (kept on the thread record); "" clears the name */
+  rename: (id: string, name: string) =>
+    api.put<Conversation>(`/agents/conversations/${encodeURIComponent(id)}`, {
+      name,
+    }),
 
   startConversation: (body: Record<string, unknown>, opts: ApiOptions = {}) =>
     api.post<Conversation>("/agents/conversations", body, opts),

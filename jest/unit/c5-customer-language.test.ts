@@ -268,7 +268,8 @@ describe("REQ-715 wiring — every place a customer is made or edited, and every
   it("REQ-715 the New customer form sends the picked language", () => {
     expect(page()).toMatch(/<CustomerLanguageSelect/);
     expect(page()).toMatch(/data-cy="cf-language"/);
-    expect(page()).toMatch(/customerCreatePayload\(values, language\)/);
+    // REQ-1267: and the business / VIP / type extras after it
+    expect(page()).toMatch(/customerCreatePayload\(\s*values,\s*language[,)]/);
   });
 
   it("REQ-715 the card shows the language and saves a change through PUT /customers/:id (REQ-1240: on the customer page)", () => {
@@ -277,8 +278,9 @@ describe("REQ-715 wiring — every place a customer is made or edited, and every
     expect(workspace()).toMatch(/data-cy="cws-edit"/);
     expect(workspace()).toMatch(/<CustomerFormDialog[\s\S]*?mode="edit"/);
     expect(page()).toMatch(/<CustomerLanguageSelect/);
+    // REQ-1267: the edit always sends the language — "Not set" goes as "" and clears it
     expect(page()).toMatch(
-      /clientsClient\.update\([\s\S]*?\.\.\.\(language \? \{ language \}/,
+      /clientsClient\.update\([\s\S]*?customerEditPayload\(values, language, extras\)/,
     );
   });
 

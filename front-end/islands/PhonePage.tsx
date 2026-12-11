@@ -52,6 +52,11 @@ import {
 } from "../lib/softphone.ts";
 import { I, ICN } from "../lib/dash-icons.tsx";
 import { lineLabelError, lineTitle } from "../lib/line-label.ts"; // REQ-1258
+import {
+  commsThreadEditHref,
+  commsThreadTitle,
+  threadNameError,
+} from "../lib/thread-name.ts"; // REQ-1269
 import { PHONE_PLACEHOLDER } from "../lib/field.ts";
 import { t } from "../lib/i18n.ts";
 
@@ -470,6 +475,32 @@ function Inbox(
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  // REQ-1269 — the thread being named in place (null = none), its typed name and its error
+  const [naming, setNaming] = useState<string | null>(null);
+  const [nameDraft, setNameDraft] = useState("");
+  const [nameErr, setNameErr] = useState<string | null>(null);
+
+  /** REQ-1269 — the name lives on OUR thread record (PUT /communications/threads/:id) */
+  async function saveName(e: Event, id: string) {
+    e.preventDefault();
+    if (busy) return;
+    const key = threadNameError(nameDraft);
+    if (key) {
+      setNameErr(t(key));
+      return;
+    }
+    setBusy(true);
+    try {
+      await commsClient.renameThread(id, nameDraft.trim());
+      await reload();
+      setNaming(null);
+      setNameErr(null);
+    } catch (x) {
+      setNameErr(friendly(x));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function open(p: string) {
     setNewTo(null);
@@ -544,39 +575,142 @@ function Inbox(
           </p>
         )}
         <ul class="comms-threads__list">
-          {threads.map((th) => (
-            <li key={th.id}>
-              <button
-                type="button"
-                class={`comms-thread ${th.peer === peer ? "is-on" : ""}`}
-                data-cy="comms-thread"
-                data-peer={th.peer}
-                data-unread={th.unreadCount}
-                onClick={() => open(th.peer)}
-              >
-                <span class="comms-thread__top">
-                  <span class="comms-thread__peer">{formatPhone(th.peer)}</span>
-                  <span class="comms-thread__time">
-                    {shortTime(th.lastMessageAt)}
-                  </span>
-                </span>
-                <span class="comms-thread__bottom">
-                  <span class="comms-thread__preview">{th.lastPreview}</span>
-                  {th.unreadCount > 0 && (
+          {threads.map((th) => {
+            const title = commsThreadTitle(th, formatPhone);
+            const customerEdit = commsThreadEditHref(th);
+            // REQ-1269 — a number that is not a customer's, named in place
+            if (naming === th.id) {
+              return (
+                <li key={th.id} class="comms-thread-row">
+                  <form
+                    class="comms-thread-name"
+                    data-cy="comms-thread-rename"
+                    data-peer={th.peer}
+                    onSubmit={(e) => saveName(e, th.id)}
+                  >
+                    <label class="comms-line__field">
+                      <span class="comms-line__label">
+                        {t("comms.inbox.threadName")}{" "}
+                        <span class="hint">{formatPhone(th.peer)}</span>
+                      </span>
+                      <input
+                        value={nameDraft}
+                        maxLength={120}
+                        autoFocus
+                        placeholder={t("comms.inbox.threadNamePh")}
+                        data-cy="comms-thread-name"
+                        aria-invalid={nameErr ? "true" : undefined}
+                        onInput={(e) => {
+                          setNameDraft((e.target as HTMLInputElement).value);
+                          setNameErr(null);
+                        }}
+                      />
+                    </label>
+                    {nameErr && (
+                      <p
+                        class="alert"
+                        role="alert"
+                        data-cy="comms-thread-name-err"
+                      >
+                        {nameErr}
+                      </p>
+                    )}
+                    <div class="comms-line__actions">
+                      <button
+                        type="submit"
+                        class="btn btn--teal btn--sm"
+                        data-cy="comms-thread-save"
+                        disabled={busy}
+                      >
+                        {t("comms.inbox.threadSave")}
+                      </button>
+                      <button
+                        type="button"
+                        class="btn btn--sm comms-line__cancel"
+                        data-cy="comms-thread-cancel"
+                        disabled={busy}
+                        onClick={() => setNaming(null)}
+                      >
+                        {t("comms.inbox.threadCancel")}
+                      </button>
+                    </div>
+                  </form>
+                </li>
+              );
+            }
+            return (
+              <li key={th.id} class="comms-thread-row">
+                <button
+                  type="button"
+                  class={`comms-thread ${th.peer === peer ? "is-on" : ""}`}
+                  data-cy="comms-thread"
+                  data-peer={th.peer}
+                  data-unread={th.unreadCount}
+                  data-customer={th.customerId ?? undefined}
+                  onClick={() => open(th.peer)}
+                >
+                  <span class="comms-thread__top">
                     <span
-                      class="comms-badge"
-                      data-cy="comms-unread"
-                      aria-label={t("comms.inbox.unread", {
-                        n: th.unreadCount,
+                      class="comms-thread__peer"
+                      data-cy="comms-thread-title"
+                    >
+                      {title}
+                    </span>
+                    <span class="comms-thread__time">
+                      {shortTime(th.lastMessageAt)}
+                    </span>
+                  </span>
+                  <span class="comms-thread__bottom">
+                    <span class="comms-thread__preview">{th.lastPreview}</span>
+                    {th.unreadCount > 0 && (
+                      <span
+                        class="comms-badge"
+                        data-cy="comms-unread"
+                        aria-label={t("comms.inbox.unread", {
+                          n: th.unreadCount,
+                        })}
+                      >
+                        {th.unreadCount}
+                      </span>
+                    )}
+                  </span>
+                </button>
+                {/* REQ-1269 — Edit on every row: a customer's opens the customer's Edit, another number is named here */}
+                {customerEdit
+                  ? (
+                    <a
+                      class="btn btn--ghost btn--sm comms-thread__edit"
+                      href={customerEdit}
+                      data-cy="comms-thread-edit"
+                      data-kind="customer"
+                      aria-label={t("comms.inbox.threadEditCustomerAria", {
+                        name: title,
                       })}
                     >
-                      {th.unreadCount}
-                    </span>
+                      {t("comms.inbox.threadEdit")}
+                    </a>
+                  )
+                  : (
+                    <button
+                      type="button"
+                      class="btn btn--ghost btn--sm comms-thread__edit"
+                      data-cy="comms-thread-edit"
+                      data-kind="name"
+                      aria-label={t("comms.inbox.threadEditAria", {
+                        number: formatPhone(th.peer),
+                      })}
+                      onClick={() => {
+                        setNaming(th.id);
+                        setNameDraft(th.name ?? "");
+                        setNameErr(null);
+                      }}
+                    >
+                      {t("comms.inbox.threadEdit")}
+                    </button>
                   )}
-                </span>
-              </button>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
       </aside>
       <section class="comms-convo" data-cy="comms-convo">
@@ -595,7 +729,13 @@ function Inbox(
         )}
         {peer && (
           <div class="comms-convo__head" data-cy="comms-convo-peer">
-            {formatPhone(peer)}
+            {/* REQ-1269: the customer's name or the name given to the number, else the number */}
+            {(() => {
+              const open = threads.find((th) => th.peer === peer);
+              return open
+                ? commsThreadTitle(open, formatPhone)
+                : formatPhone(peer);
+            })()}
           </div>
         )}
         {peer && (

@@ -9913,3 +9913,84 @@ body {
 a.quote-review__send-menu-item {
   text-decoration: none;
 }
+
+/* REQ-1269 — every conversation row shows Edit (in words) and renames in place */
+.thread-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 2px;
+}
+.thread-row > .thread {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+.thread-row__edit {
+  flex: none;
+  border: 1px solid var(--border, #d8dcd5);
+  background: #fff;
+  color: var(--brand-teal, #1a535c);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.thread-row__edit:hover {
+  background: var(--mint-200, #ecf6ec);
+}
+.thread-rename {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  margin-bottom: 2px;
+  background: #fff;
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px rgba(20, 72, 82, 0.12);
+}
+.thread-rename__input {
+  width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--border, #d8dcd5);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+}
+.thread-rename__err {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #a83b3b;
+}
+.thread-rename__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.thread-rename__save,
+.thread-rename__cancel {
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 800;
+  padding: 5px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.thread-rename__save {
+  border: 0;
+  background: var(--brand-green, #519843);
+  color: #fff;
+}
+.thread-rename__cancel {
+  border: 0;
+  background: transparent;
+  color: var(--fg-muted, #6b7560);
+}

@@ -26,6 +26,9 @@ export interface AgentConversation {
   docKind?: "quote" | "invoice";
   currentPhase: AgentPhase;
   title?: string; // first user message, truncated
+  /** REQ-1269: the name the person gave the thread (PUT /agents/conversations/:id) — it titles the
+   *  thread wherever it is listed, over the job / customer / first-message title. Never "". */
+  name?: string;
   preview?: string; // last meaningful message snippet
   /** REQ-589 (cycle 4, M15): the key `preview` was rendered from, so the
    *  thread list re-renders it in the reader's language. Dropped by the

@@ -8,6 +8,8 @@
  * GET /customers/:id/workspace and tells the sidebar (its rows show what she owes).
  * REQ-1240: there is no board of cards — More carries what only the board could do (Delete customer,
  * Export customers). REQ-1241: every invoice row has a PDF button (the print PDF, in a new tab).
+ * REQ-1267: Edit sits in the header next to the primary (outlined), never under More; it opens the
+ * customer form with every field the customer was created with.
  */
 import { useEffect, useState } from "preact/hooks";
 import { type Lang, langSignal, tFor } from "../lib/i18n.ts";
@@ -197,6 +199,15 @@ export default function CustomerWorkspace(
   useEffect(() => {
     load();
   }, [customerId]);
+  // REQ-1269: `?edit=1` (a Communications thread's Edit for a customer's number) opens the form
+  useEffect(() => {
+    const url = new URL(globalThis.location.href);
+    if (url.searchParams.get("edit") === "1") {
+      setModal({ kind: "edit" });
+      url.searchParams.delete("edit");
+      globalThis.history.replaceState(null, "", url.pathname + url.search);
+    }
+  }, []);
   // REQ-1240: what the page before this one left to say ("<name> deleted")
   useEffect(() => {
     const text = takeFlash();
@@ -443,6 +454,16 @@ export default function CustomerWorkspace(
             <I d={ICN.send} size={15} />{" "}
             {tFor(lang, "customerWs.act.sendInvoice")}
           </button>
+          {/* REQ-1267: Edit in plain sight, not under More */}
+          <button
+            type="button"
+            class="cws-btn cws-btn--outline"
+            data-cy="cws-edit"
+            onClick={() => setModal({ kind: "edit" })}
+          >
+            <I d={ICN.pencil} size={14} />{" "}
+            {tFor(lang, "customerWs.act.editShort")}
+          </button>
           <button
             type="button"
             class="cws-btn cws-btn--outline"
@@ -497,14 +518,6 @@ export default function CustomerWorkspace(
                 >
                   🔁 {tFor(lang, "customerWs.act.startService")}
                 </a>
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-cy="cws-edit"
-                  onClick={() => setModal({ kind: "edit" })}
-                >
-                  ✏️ {tFor(lang, "customerWs.act.edit")}
-                </button>
                 {/* REQ-1240: what only the board could do */}
                 <a
                   role="menuitem"

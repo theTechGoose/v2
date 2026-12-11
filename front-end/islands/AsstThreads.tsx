@@ -9,6 +9,7 @@ import {
   type ThreadChipKind,
 } from "../../shared/quote-flow/chat-header.ts";
 import { startPoll } from "../lib/poll.ts";
+import { threadNameError } from "../lib/thread-name.ts"; // REQ-1269
 import { clearDockRoom, setDockRoom } from "../lib/threads-dock-room.ts"; // REQ-724
 import {
   applyThreadTurn,
@@ -71,6 +72,49 @@ export default function AsstThreads(
   // never click the toggle before its listener is live.
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
+  // REQ-1269 — the row being renamed in place (null = none), its typed name and its error
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [nameDraft, setNameDraft] = useState("");
+  const [nameErr, setNameErr] = useState<string | null>(null);
+  const [savingName, setSavingName] = useState(false);
+
+  function startRename(c: Conversation) {
+    setRenaming(c.id);
+    setNameDraft(c.name ?? titleFor(c, lang));
+    setNameErr(null);
+  }
+
+  /** REQ-1269 — keep the name on the thread record (PUT /agents/conversations/:id); "" clears it */
+  async function saveName(e: Event, id: string) {
+    e.preventDefault();
+    if (savingName) return;
+    const key = threadNameError(nameDraft);
+    if (key) {
+      setNameErr(tFor(lang, key));
+      return;
+    }
+    setSavingName(true);
+    try {
+      const saved = await assistantClient.rename(id, nameDraft.trim());
+      const next = threadsRef.current.map((t) => {
+        if (t.id !== id) return t;
+        const { name: _old, ...rest } = t;
+        return saved.name ? { ...rest, name: saved.name } : rest;
+      });
+      threadsRef.current = next;
+      setThreads(next);
+      setRenaming(null);
+      setNameErr(null);
+    } catch (x) {
+      setNameErr(
+        x instanceof Error && x.message
+          ? x.message
+          : tFor(lang, "asstThreads.rename.tooLong"),
+      );
+    } finally {
+      setSavingName(false);
+    }
+  }
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -322,43 +366,124 @@ export default function AsstThreads(
                 <div class="threads__group-label">{group.label}</div>
                 {group.items.map((c) => {
                   const chip = chipFor(c, live, lang);
-                  return (
-                    <a
-                      key={c.id}
-                      href={`/assistant/${c.id}`}
-                      class={`thread ${
-                        c.id === activeId ? "thread--active" : ""
-                      } ${c.hasUnreadEvent ? "thread--unread" : ""}`}
-                      style="text-decoration:none;text-align:left;width:100%;display:block"
-                    >
-                      <div class="thread__head">
-                        {c.hasUnreadEvent
-                          ? (
-                            <span
-                              class="thread__unread-dot"
-                              aria-label={tFor(lang, "asstThreads.newEvent")}
-                            />
-                          )
-                          : null}
-                        <span class="thread__client">{titleFor(c, lang)}</span>
-                        <span class="thread__time">
-                          {fmtTime(c.updatedAt, lang)}
-                        </span>
-                      </div>
-                      <div class="thread__preview">
-                        {/* REQ-589 (cycle 4, M15): in the live language. */}
-                        {localizedPreview(c, lang, tFor) ?? "—"}
-                      </div>
-                      {chip && (
-                        <div class="thread__chips">
-                          <span
-                            class={`thread__chip thread__chip--${chip.kind}`}
+                  const title = titleFor(c, lang);
+                  // REQ-1269 — the row renamed in place: its name box, Save, Cancel
+                  if (renaming === c.id) {
+                    return (
+                      <form
+                        key={c.id}
+                        class="thread-rename"
+                        data-cy="asst-thread-rename"
+                        data-id={c.id}
+                        onSubmit={(e) => saveName(e, c.id)}
+                      >
+                        <input
+                          class="thread-rename__input"
+                          data-cy="asst-thread-name"
+                          value={nameDraft}
+                          maxLength={120}
+                          autoFocus
+                          aria-label={tFor(lang, "asstThreads.rename.label")}
+                          aria-invalid={nameErr ? "true" : undefined}
+                          onInput={(e) => {
+                            setNameDraft((e.target as HTMLInputElement).value);
+                            setNameErr(null);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Escape") setRenaming(null);
+                          }}
+                        />
+                        {nameErr && (
+                          <p
+                            class="thread-rename__err"
+                            role="alert"
+                            data-cy="asst-thread-name-err"
                           >
-                            {chip.label}
+                            {nameErr}
+                          </p>
+                        )}
+                        <div class="thread-rename__actions">
+                          <button
+                            type="button"
+                            class="thread-rename__cancel"
+                            data-cy="asst-thread-cancel"
+                            disabled={savingName}
+                            onClick={() => setRenaming(null)}
+                          >
+                            {tFor(lang, "asstThreads.rename.cancel")}
+                          </button>
+                          <button
+                            type="submit"
+                            class="thread-rename__save"
+                            data-cy="asst-thread-save"
+                            disabled={savingName}
+                          >
+                            {tFor(lang, "asstThreads.rename.save")}
+                          </button>
+                        </div>
+                      </form>
+                    );
+                  }
+                  return (
+                    <div
+                      key={c.id}
+                      class="thread-row"
+                      data-cy="asst-thread"
+                      data-id={c.id}
+                    >
+                      <a
+                        href={`/assistant/${c.id}`}
+                        class={`thread ${
+                          c.id === activeId ? "thread--active" : ""
+                        } ${c.hasUnreadEvent ? "thread--unread" : ""}`}
+                        style="text-decoration:none;text-align:left;width:100%;display:block"
+                      >
+                        <div class="thread__head">
+                          {c.hasUnreadEvent
+                            ? (
+                              <span
+                                class="thread__unread-dot"
+                                aria-label={tFor(lang, "asstThreads.newEvent")}
+                              />
+                            )
+                            : null}
+                          <span
+                            class="thread__client"
+                            data-cy="asst-thread-title"
+                          >
+                            {title}
+                          </span>
+                          <span class="thread__time">
+                            {fmtTime(c.updatedAt, lang)}
                           </span>
                         </div>
-                      )}
-                    </a>
+                        <div class="thread__preview">
+                          {/* REQ-589 (cycle 4, M15): in the live language. */}
+                          {localizedPreview(c, lang, tFor) ?? "—"}
+                        </div>
+                        {chip && (
+                          <div class="thread__chips">
+                            <span
+                              class={`thread__chip thread__chip--${chip.kind}`}
+                            >
+                              {chip.label}
+                            </span>
+                          </div>
+                        )}
+                      </a>
+                      {/* REQ-1269 — Edit, in words, on every row: renames it in place */}
+                      <button
+                        type="button"
+                        class="thread-row__edit"
+                        data-cy="asst-thread-edit"
+                        aria-label={tFor(lang, "asstThreads.rename.editAria", {
+                          name: title,
+                        })}
+                        onClick={() => startRename(c)}
+                      >
+                        {tFor(lang, "asstThreads.edit")}
+                      </button>
+                    </div>
                   );
                 })}
               </div>
@@ -372,8 +497,14 @@ export default function AsstThreads(
 function titleFor(c: Conversation, lang: Lang): string {
   // UX-14: name the thread by what it is about — "«job» · «customer»" —
   // through the one shared derivation, never a wall of "Nueva conversación".
+  // REQ-1269: a name the person gave the thread comes first
   return threadTitle(
-    { jobName: c.jobName, customerName: c.customerName, title: c.title },
+    {
+      name: c.name,
+      jobName: c.jobName,
+      customerName: c.customerName,
+      title: c.title,
+    },
     lang,
   );
 }

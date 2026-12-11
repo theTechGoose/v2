@@ -6,6 +6,7 @@ import {
   Get,
   Param,
   Post,
+  Put,
   Query,
 } from "#danet/core";
 import type { ExecutionContext } from "#danet/core";
@@ -35,6 +36,32 @@ import { SessionStore } from "@users/domain/data/session-store/mod.ts";
 import { requireSession, requireUser, uiLangOf } from "@users/domain/coordinators/require-user/mod.ts";
 import { CustomerStore } from "@crm/domain/data/customer-store/mod.ts";
 import { QuoteStore } from "@paperwork/domain/data/quote-store/mod.ts";
+import { NotFoundError } from "@core/data/repository/mod.ts"; // REQ-1269
+import { THREAD_NAME_MAX } from "#quote-flow/thread-title.ts"; // REQ-1269
+
+/** REQ-1269: a refused name — Danet answers `error.status` */
+class ConversationNameError extends Error {
+  readonly status = 400;
+  constructor(message: string) {
+    super(message);
+    this.name = "ConversationNameError";
+  }
+}
+
+/** REQ-1269: `{ name }` → the trimmed name ("" clears it); text of at most THREAD_NAME_MAX */
+function parseConversationName(body: unknown): string {
+  const name = (body as { name?: unknown } | null | undefined)?.name;
+  if (typeof name !== "string") {
+    throw new ConversationNameError("name must be text");
+  }
+  const trimmed = name.trim();
+  if (trimmed.length > THREAD_NAME_MAX) {
+    throw new ConversationNameError(
+      `name must be at most ${THREAD_NAME_MAX} characters`,
+    );
+  }
+  return trimmed;
+}
 
 @Controller("agents/conversations")
 export class ConversationsController {
@@ -106,6 +133,25 @@ export class ConversationsController {
     return ctx.json(
       await this.loadFlow.run({ userId: user.id, conversationId: id }),
     );
+  }
+
+  /**
+   * REQ-1269 — PUT /agents/conversations/:id { name }: rename the thread. The name is kept on the
+   * thread record (the user's own); "" clears it. Another account's thread is a 404, like a
+   * missing one.
+   */
+  @Put(":id")
+  async rename(
+    @Context() ctx: ExecutionContext,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ) {
+    const user = await requireUser(ctx, this.sessions, this.users);
+    const conv = await this.store.tryGet(id);
+    if (!conv || conv.userId !== user.id) {
+      throw new NotFoundError("agent_conversation", id);
+    }
+    return ctx.json(await this.store.rename(id, parseConversationName(body)));
   }
 
   @Get(":id/phase")

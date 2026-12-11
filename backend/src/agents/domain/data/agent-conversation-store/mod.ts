@@ -106,6 +106,20 @@ export class AgentConversationStore {
   }
 
   /**
+   * REQ-1269: the name the person gave the thread ("" clears it — the field is gone, never "").
+   * Without touching `updatedAt`: a rename is not activity, so the thread keeps its place in the list.
+   */
+  async rename(id: string, name: string): Promise<AgentConversation> {
+    const existing = await this.get(id);
+    const next: AgentConversation = { ...existing };
+    if (name) next.name = name;
+    else delete next.name;
+    const kv = await getKv();
+    await kv.set([PREFIX, id], next, { expireIn: TTL_MS });
+    return next;
+  }
+
+  /**
    * Clear hasUnreadEvent without touching `updatedAt`. Reading a thread
    * shouldn't push it back to the top of the sidebar — only real activity
    * (a customer accept, a user message) should reorder the list.

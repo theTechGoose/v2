@@ -13,8 +13,31 @@ export interface Thread {
   lastMessageAt: string;
   lastPreview: string;
   unreadCount: number;
+  /** REQ-1269: the name the person gave a number that is not a customer's — on OUR record only,
+   *  the phone company never sees it. Never "". */
+  name?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+/** REQ-1269 — a thread as the inbox lists it: a customer's number carries the customer */
+export interface ThreadListItem extends Thread {
+  customerId?: string;
+  customerName?: string;
+}
+
+/** REQ-1269: the longest name a thread can be given (the assistant's threads: the same) */
+export const THREAD_NAME_MAX = 80;
+
+/** REQ-1269: `{ name }` → the trimmed name ("" clears it) */
+export function parseThreadName(body: unknown): string {
+  const b = (body ?? {}) as Record<string, unknown>;
+  if (typeof b.name !== "string") throw new BadRequestError("name must be text");
+  const name = b.name.trim();
+  if (name.length > THREAD_NAME_MAX) {
+    throw new BadRequestError(`name must be at most ${THREAD_NAME_MAX} characters`);
+  }
+  return name;
 }
 
 export type TextStatus =
