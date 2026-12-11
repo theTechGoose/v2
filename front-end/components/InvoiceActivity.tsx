@@ -9,6 +9,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { type Lang, tFor } from "../lib/i18n.ts";
 import { fmtMoneyExact } from "../lib/format.ts";
+import { activityPaymentEditable } from "../lib/activity-payment-edit.ts"; // REQ-1263
 import {
   type ActivityEvent,
   isDayOnly,
@@ -100,7 +101,14 @@ function words(e: ActivityEvent, lang: Lang): { main: string; sub?: string } {
  * The rows themselves, oldest first — shared by the invoice detail and, since REQ-1242, the
  * customer's page (islands/CustomerWorkspace.tsx), which shows them under each of her invoices.
  */
-export function ActivityRows({ events, lang }: { events: ActivityEvent[]; lang: Lang }) {
+export function ActivityRows(
+  { events, lang, onEditPayment }: {
+    events: ActivityEvent[];
+    lang: Lang;
+    /** REQ-1263: given, each payment's row shows Edit and hands its event over */
+    onEditPayment?: (e: ActivityEvent) => void;
+  },
+) {
   return (
     <ol class="inv-activity__list">
       {events.map((e, i) => {
@@ -114,6 +122,21 @@ export function ActivityRows({ events, lang }: { events: ActivityEvent[]; lang: 
             <span class="inv-activity__dot" aria-hidden="true" />
             <span class="inv-activity__what">
               {w.main}
+              {
+                /* REQ-1263: a payment is edited from the invoice it sits on */
+                onEditPayment && activityPaymentEditable(e) && (
+                  <button
+                    type="button"
+                    class="inv-activity__edit"
+                    data-cy="invoice-activity-payment-edit"
+                    data-payment-id={e.paymentId}
+                    aria-label={tFor(lang, "invoiceActivity.editPaymentAria")}
+                    onClick={() => onEditPayment(e)}
+                  >
+                    {tFor(lang, "invoiceActivity.editPayment")}
+                  </button>
+                )
+              }
               {w.sub && <span class="inv-activity__sub">{w.sub}</span>}
             </span>
             {e.at && (
@@ -129,11 +152,13 @@ export function ActivityRows({ events, lang }: { events: ActivityEvent[]; lang: 
 }
 
 export default function InvoiceActivity(
-  { invoiceId, lang, refreshKey }: {
+  { invoiceId, lang, refreshKey, onEditPayment }: {
     invoiceId: string;
     lang: Lang;
     /** changes when the invoice's state does: the list is read again */
     refreshKey?: string;
+    /** REQ-1263: opens the payment's edit form */
+    onEditPayment?: (e: ActivityEvent) => void;
   },
 ) {
   const [events, setEvents] = useState<ActivityEvent[] | null>(null);
@@ -155,7 +180,11 @@ export default function InvoiceActivity(
   return (
     <div class="inv-activity" data-cy="invoice-activity">
       <div class="inv-activity__title">{tFor(lang, "invoiceActivity.title")}</div>
-      <ActivityRows events={events} lang={lang} />
+      <ActivityRows
+        events={events}
+        lang={lang}
+        onEditPayment={onEditPayment}
+      />
     </div>
   );
 }

@@ -706,6 +706,8 @@ export default function CustomerWorkspace(
                   onPay={(id) => openPayment(id)}
                   onRemind={(inv) => setModal({ kind: "remind", invoice: inv })}
                   onNew={openInvoiceForm}
+                  onEditPayment={(paymentId) =>
+                    setModal({ kind: "editPayment", paymentId })}
                 />
               </div>
               <div class="cws-card">
@@ -846,6 +848,8 @@ export default function CustomerWorkspace(
               onPay={(id) => openPayment(id)}
               onRemind={(inv) => setModal({ kind: "remind", invoice: inv })}
               onNew={openInvoiceForm}
+              onEditPayment={(paymentId) =>
+                setModal({ kind: "editPayment", paymentId })}
             />
           </div>
         )}
@@ -1314,13 +1318,15 @@ export default function CustomerWorkspace(
 }
 
 function InvoiceTable(
-  { rows, lang, compact, onPay, onRemind, onNew }: {
+  { rows, lang, compact, onPay, onRemind, onNew, onEditPayment }: {
     rows: WorkspaceInvoice[];
     lang: Lang;
     compact?: boolean;
     onPay: (id: string) => void;
     onRemind: (inv: WorkspaceInvoice) => void;
     onNew: () => void;
+    /** REQ-1263: Edit on a payment listed under an invoice */
+    onEditPayment: (paymentId: string) => void;
   },
 ) {
   // REQ-1242: the invoices whose events are open (closed, a row shows its headline only)
@@ -1476,6 +1482,8 @@ function InvoiceTable(
                       <ActivityRows
                         events={open ? events : [headline]}
                         lang={lang}
+                        onEditPayment={(e) =>
+                          e.paymentId && onEditPayment(e.paymentId)}
                       />
                       <button
                         type="button"

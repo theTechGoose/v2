@@ -2079,6 +2079,26 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+/* REQ-1263: Edit on a payment's row — an outlined pill beside the words */
+.inv-activity__edit {
+  margin-left: 8px;
+  padding: 3px 12px;
+  min-height: 28px;
+  border: 1px solid var(--border, #c9cfc4);
+  border-radius: 999px;
+  background: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--fg, #144852);
+  cursor: pointer;
+  vertical-align: baseline;
+}
+.inv-activity__edit:hover,
+.inv-activity__edit:focus-visible {
+  border-color: var(--fg, #144852);
+}
 @media (max-width: 480px) {
   .inv-activity__row {
     grid-template-columns: 10px minmax(0, 1fr);

@@ -363,3 +363,36 @@ export function invoiceWhoLine(
     .filter(Boolean)
     .join(" · ");
 }
+
+/**
+ * Is this invoice still a draft? "draft" is the status the server writes; the
+ * older spellings and a status-less, never-issued, unpaid row count too, and
+ * so does an old "pending" row that was never issued.
+ *
+ * REQ-1272 — never an invoice with money on it or one that went out: a
+ * part-paid invoice's status IS "pending" (the server sets it when a partial
+ * payment is recorded), so the old "pending and no issue date" rule showed a
+ * sent, part-paid invoice as a draft with "Finish + send".
+ */
+export function invoiceIsDraft(
+  inv: {
+    status?: string | null;
+    issuedDate?: string | null;
+    paidAt?: string | null;
+    sentAt?: string | null;
+    paidCents?: number | null;
+  },
+): boolean {
+  const status = (inv.status ?? "").toLowerCase();
+  if (status === "draft" || status === "drafting" || status === "drafted") {
+    return true;
+  }
+  // No status string AND no issuedDate AND not paid → still being prepped.
+  if (!status && !inv.issuedDate && !inv.paidAt) return true;
+  // Pending, never issued, never sent, nothing received → also a draft.
+  if (
+    status === "pending" && !inv.issuedDate && !inv.sentAt &&
+    !((inv.paidCents ?? 0) > 0)
+  ) return true;
+  return false;
+}

@@ -146,3 +146,13 @@ describe("REQ-1262 Edit invoice changes every field", () => {
     }
   });
 });
+
+describe("REQ-1262 REVISION: the form's totals read like every other amount", () => {
+  test("the totals box uses the page's money format — $3,590.00, not $3590.00", () => {
+    const fs = require("fs");
+    const path = require("path");
+    const src = fs.readFileSync(path.resolve(__dirname, "../../front-end/components/InvoiceEditMore.tsx"), "utf8");
+    expect(src).toContain("fmtMoneyExact");
+    expect(src).not.toMatch(/`\$\$\{centsToDollars\(/);
+  });
+});

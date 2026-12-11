@@ -147,7 +147,11 @@ Deno.test("REQ-1262: a sent invoice's new due date waits and its publish puts it
     await send(http, auth, "PUT", "/api/me", { language: "es" });
     const ana = await send<{ id: string }>(http, auth, "POST", "/api/customers", { name: "Ana Torres", email: "ana@blackhole.postmarkapp.com" });
     const sent = await mk(http, auth, ana.id, "Jardinería REQ-1262", "sent");
-    const sched = await mk(http, auth, ana.id, "Programada REQ-1262", "scheduled", { scheduledFor: "2027-01-10" });
+    const sched = await mk(http, auth, ana.id, "Programada REQ-1262", "scheduled", {
+      scheduledFor: "2027-01-10",
+      amount: 359000,
+      lineItems: [{ description: "Techo", quantity: 1, unit: "ea", price: 359000 }],
+    });
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`/invoices?open=${sent.id}&edit=1`);
@@ -179,6 +183,9 @@ Deno.test("REQ-1262: a sent invoice's new due date waits and its publish puts it
     await page.goto(`/invoices?open=${sched.id}&edit=1`);
     await page.locator(cy("invoice-edit-send-on")).waitFor({ timeout: 20_000 });
     expect.eq(await page.locator(cy("invoice-edit-send-on")).inputValue(), "2027-01-10", "the send date on file");
+    // REQ-1262 REVISION: amounts in the form's totals carry their thousands separator
+    expect.eq(await page.locator(cy("invoice-edit-total")).innerText(), "$3,590.00", "the total reads $3,590.00");
+    expect.eq(await page.locator(cy("invoice-edit-subtotal")).innerText(), "$3,590.00", "and so does the subtotal");
     await page.locator(cy("invoice-edit-send-on")).fill("2027-01-17");
     const savedSched = page.waitForResponse((r) => r.url().endsWith(`/api/invoices/${sched.id}`) && r.request().method() === "PUT");
     await page.locator(cy("invoice-edit-save")).click();
