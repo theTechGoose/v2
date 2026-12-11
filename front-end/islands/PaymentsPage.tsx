@@ -928,7 +928,8 @@ const STATUS_MOOD: Record<
     from: "#FFD9D9",
     to: "#FF6B6B",
     shadow: "rgba(255,107,107,0.30)",
-    statusFg: "#fff",
+    // REQ-1261: the chip is a white pill — white letters read as nothing
+    statusFg: "#A32020",
   },
 };
 

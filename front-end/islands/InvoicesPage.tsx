@@ -118,6 +118,20 @@ import {
   formatShortDate,
 } from "../../shared/quote-flow/format-helpers.ts";
 import PaymentReceivedForm from "../components/PaymentReceivedForm.tsx";
+import {
+  EditDates,
+  EditMoney,
+  EditWho,
+} from "../components/InvoiceEditMore.tsx"; // REQ-1262
+import {
+  type EditableInvoiceFields,
+  editMoneyChanged,
+  editMoreOf,
+  editMorePatch,
+  editMoreProblem,
+  editTotals,
+  type InvoiceEditMore,
+} from "../lib/invoice-edit-fields.ts"; // REQ-1262
 import MarkPaidDialog from "../components/MarkPaidDialog.tsx"; // REQ-930
 import { confirmPaymentInit } from "../lib/mark-paid.ts"; // REQ-930
 import { paymentRecordedText } from "../lib/payment-received.ts";
@@ -474,7 +488,8 @@ const STAGE_MOOD: Record<
     from: "#FFD9D9",
     to: "#FF6B6B",
     shadow: "rgba(255,107,107,0.30)",
-    statusFg: "#fff",
+    // REQ-1261: the chip is a white pill — white letters read as nothing
+    statusFg: "#A32020",
     labelKey: "status.overdue",
   },
   out: {
@@ -1100,6 +1115,7 @@ export default function InvoicesPage(_props: { lang?: Lang }) {
           key={`${openInv.id}:${payNonce}:${editNonce}`}
           inv={openInv}
           lang={lang}
+          customers={Array.isArray(s.customers) ? s.customers : []}
           onClose={() => {
             setOpenId(null);
             const url = new URL(globalThis.location.href);
@@ -2141,9 +2157,11 @@ function VoidPanel(
 }
 
 function InvoiceDetail(
-  { inv, lang, onClose, onChanged, onPaymentRecorded, onFlash }: {
+  { inv, lang, customers, onClose, onChanged, onPaymentRecorded, onFlash }: {
     inv: EnrichedInvoice;
     lang: Lang;
+    /** REQ-1262: the account's customers — Edit can move the invoice to one */
+    customers: Customer[];
     onClose: () => void;
     onChanged: () => void | Promise<void>;
     /** REQ-322: the recorded amount (INTEGER CENTS) for the page's flash. */
@@ -2176,6 +2194,12 @@ function InvoiceDetail(
       ? detailStartMode(globalThis.location.search, inv.status === "void")
       : "none"
   );
+  // REQ-1244: a panel that STARTS in edit mode (a card's Edit, or a fresh
+  // load of …&edit=1) brings its form on screen — on a sent invoice it sits
+  // below the pay QR and the reminder line, off a phone's first screen.
+  useEffect(() => {
+    if (mode === "edit") revealEditForm(document);
+  }, []);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   // REQ-167: delete asks inline first — never a browser dialog
@@ -2288,21 +2312,59 @@ function InvoiceDetail(
       alive = false;
     };
   }, []);
-  /** A line changed: the total follows the lines (discount + tax as stored). */
+  // REQ-1262: every other field the invoice was made with — customer and
+  // bill-to, service address and dates, discount, tax, dates, terms, how to pay
+  // An invoice made from a customer alone has no bill-to of its own: the
+  // form then starts from that customer's card (also once the list arrives).
+  const linkedCustomer = customers.find((c) => c.id === draft.customerId) ??
+    null;
+  const [more, setMore] = useState<InvoiceEditMore>(() =>
+    editMoreOf(draft as EditableInvoiceFields, linkedCustomer)
+  );
+  useEffect(() => {
+    if (!linkedCustomer) return;
+    setMore((m) =>
+      Object.values(m.billTo).some((v) => v.trim()) ? m : {
+        ...m,
+        billTo:
+          editMoreOf(draft as EditableInvoiceFields, linkedCustomer).billTo,
+      }
+    );
+  }, [linkedCustomer?.id]);
+  /** the subtotal of an invoice that has no lines: its total, less tax, plus discount */
+  const baseCents = Math.max(
+    0,
+    (draft.amount ?? 0) -
+      (typeof draft.taxCents === "number" ? draft.taxCents : 0) +
+      (typeof draft.discountCents === "number" ? draft.discountCents : 0),
+  );
+  const formLines = (items: EditableLine[]) =>
+    items.map((li) => ({
+      description: li.description,
+      quantity: li.quantity,
+      price: dollarsToCents(li.price),
+    }));
+  const liveTotals = editTotals(formLines(editItems), more, baseCents);
+  /** A line changed: the total follows the lines, the discount and the tax. */
   function updateLines(next: EditableLine[]) {
     setEditItems(next);
-    const totals = computeTotals({
-      lineItems: next.map((li) => ({
-        description: li.description,
-        quantity: li.quantity,
-        price: dollarsToCents(li.price),
-      })),
-      discountCents: typeof draft.discountCents === "number"
-        ? draft.discountCents
-        : 0,
-      taxRateBp: typeof draft.taxRateBp === "number" ? draft.taxRateBp : 0,
-    });
-    setEditAmount(centsToDollars(totals.totalCents));
+    setEditAmount(
+      centsToDollars(editTotals(formLines(next), more, baseCents).totalCents),
+    );
+  }
+  /** REQ-1262: a field of the wider form changed; a discount or tax change
+   *  moves the total at once. */
+  function updateMore(next: InvoiceEditMore) {
+    const moneyMoved = next.discount !== more.discount ||
+      next.taxRate !== more.taxRate;
+    setMore(next);
+    if (moneyMoved) {
+      setEditAmount(
+        centsToDollars(
+          editTotals(formLines(editItems), next, baseCents).totalCents,
+        ),
+      );
+    }
   }
   // REQ-910: "10 % of the lines above" → one more line, priced now, flagged
   // overhead (the same flag the batch's REQ-788 line carries).
@@ -2395,11 +2457,31 @@ function InvoiceDetail(
       setErr(tFor(lang, "serviceLines.err.pick"));
       return;
     }
+    // REQ-1262: the wider form's own checks (email, dates, discount, tax)
+    const problem = editMoreProblem(more, liveTotals.subtotalCents);
+    if (problem) {
+      setErr(tFor(lang, problem));
+      return;
+    }
     setBusy(true);
     setErr(null);
     try {
       const cents = Math.round(Number(editAmount) * 100);
-      const body: Record<string, unknown> = {};
+      const body: Record<string, unknown> = {
+        ...editMorePatch(draft as EditableInvoiceFields, more, {
+          scheduled: inv.stage === "scheduled",
+          customer: linkedCustomer,
+        }),
+      };
+      // the stored subtotal and tax follow whenever the lines or the money
+      // rules can have moved them (they used to be left as first saved)
+      if (
+        editItems.length > 0 ||
+        editMoneyChanged(draft as EditableInvoiceFields, more)
+      ) {
+        body.subtotalCents = liveTotals.subtotalCents;
+        body.taxCents = liveTotals.taxCents;
+      }
       if (editJobName.trim()) body.jobName = editJobName.trim();
       // REQ-1177: only a change is saved; an emptied box removes it
       Object.assign(body, notePatch(draft, editDesc));
@@ -2968,6 +3050,13 @@ function InvoiceDetail(
               style={`${fieldStyle};resize:vertical`}
             />
           </label>
+          <EditWho
+            form={more}
+            onChange={updateMore}
+            lang={lang}
+            disabled={busy}
+            customers={customers}
+          />
           {
             /* REQ-910: lines can be added and removed on a sent invoice; a
               percentage of the lines above becomes a plain Overhead line */
@@ -3011,14 +3100,32 @@ function InvoiceDetail(
                   }}
                   style="flex:1;min-width:160px"
                 />
-                {li.quantity !== 1 && (
-                  <span
-                    data-cy={`invoice-edit-line-qty-${i}`}
-                    style="font-size:12.5px;color:var(--fg-muted,#6b7560);white-space:nowrap"
-                  >
-                    ×{li.quantity}
-                  </span>
-                )}
+                {/* REQ-1262: the quantity is a field too (it was read-only) */}
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  inputMode="decimal"
+                  data-cy={`invoice-edit-line-qty-${i}`}
+                  aria-label={tFor(lang, "invoicesPage.detail.qty")}
+                  title={tFor(lang, "invoicesPage.detail.qty")}
+                  value={String(li.quantity)}
+                  disabled={busy}
+                  onInput={(e) => {
+                    const n = Number((e.target as HTMLInputElement).value);
+                    updateLines(
+                      editItems.map((it, j) =>
+                        j === i
+                          ? {
+                            ...it,
+                            quantity: Number.isFinite(n) && n >= 0 ? n : 0,
+                          }
+                          : it
+                      ),
+                    );
+                  }}
+                  style={`${fieldStyle};width:64px;flex:none`}
+                />
                 <input
                   type="number"
                   step="0.01"
@@ -3124,6 +3231,13 @@ function InvoiceDetail(
               </span>
             </div>
           </div>
+          <EditMoney
+            form={more}
+            onChange={updateMore}
+            lang={lang}
+            disabled={busy}
+            totals={liveTotals}
+          />
           <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;color:var(--fg-muted,#6b7560)">
             {tFor(lang, "invoicesPage.new.amount")}
             <input
@@ -3131,6 +3245,7 @@ function InvoiceDetail(
               min="0"
               step="0.01"
               inputMode="decimal"
+              data-cy="invoice-edit-amount"
               value={editAmount}
               disabled={busy}
               onInput={(e) =>
@@ -3138,6 +3253,22 @@ function InvoiceDetail(
               style={fieldStyle}
             />
           </label>
+          <EditDates
+            form={more}
+            onChange={updateMore}
+            lang={lang}
+            disabled={busy}
+            scheduled={inv.stage === "scheduled"}
+          />
+          {err && (
+            <p
+              role="alert"
+              data-cy="invoice-edit-error"
+              style="margin:0;font-size:12.5px;font-weight:700;color:#a83b3b"
+            >
+              {err}
+            </p>
+          )}
           <div style="display:flex;gap:8px;justify-content:flex-end">
             <button
               type="button"
@@ -3236,7 +3367,8 @@ function InvoiceDetail(
         </div>
       )}
 
-      {err && (
+      {/* REQ-1262: the edit form says its own error beside its Save */}
+      {err && mode !== "edit" && (
         <div
           role="alert"
           style="margin-top:10px;color:#a83b3b;font-size:12.5px"

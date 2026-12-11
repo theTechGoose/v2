@@ -185,4 +185,14 @@ Deno.test("REQ-1244: a link that opens an invoice in edit mode lands on its form
     await page.goto(`/invoices?open=${sent.id}&edit=1`);
     await page.locator(FORM).waitFor({ timeout: 20_000 });
     expect(await page.locator("[data-cy='invoice-edit-save']").isVisible(), "the deep link opens the edit form");
+    // …and brings it on screen: on a sent invoice it sits below the pay QR and the reminder line
+    await page.waitForFunction(
+      () => {
+        const f = document.querySelector("[data-cy='invoice-edit-form']");
+        return !!f && f.getBoundingClientRect().top < globalThis.innerHeight - 120;
+      },
+      undefined,
+      { timeout: 5_000 },
+    ).catch(() => {});
+    expect.eq(await page.evaluate(formOnScreen), "", "a fresh load of the edit link lands on the form, not above it");
   }));

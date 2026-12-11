@@ -152,6 +152,20 @@ async function announceIssued(
   await bus.emit(invoiceIssuedEvent(userId, inv, customerName));
 }
 
+/** REQ-1262: true when `customerId` is a customer of ANOTHER account. An id
+ *  that matches no customer is not foreign (older records carry such ids);
+ *  one that belongs to someone else is never stored on this account's
+ *  invoice. A module function: a Danet controller takes no undecorated method. */
+async function foreignCustomer(
+  customers: CustomerStore,
+  customerId: string,
+  userId: string,
+): Promise<boolean> {
+  const found = await customers.get(customerId, { includeDeleted: true })
+    .catch(() => null);
+  return !!found && found.userId !== userId;
+}
+
 @Controller("invoices")
 export class InvoiceController {
   constructor(
@@ -663,6 +677,13 @@ export class InvoiceController {
         .toISOString().slice(0, 10);
     }
 
+    // REQ-1262: an invoice bills only one of the account's own customers
+    if (
+      dto.customerId?.trim() &&
+      await foreignCustomer(this.customers, dto.customerId, user.id)
+    ) {
+      return ctx.json({ error: "unknown_customer" }, 422);
+    }
     // REQ-550 (demo-loop cycle 4, B1): an invoice issued at birth bills
     // someone — a customer (given, or the quote's) or a typed bill-to name.
     // Nobody to bill is a draft, never "sent".
@@ -906,6 +927,13 @@ export class InvoiceController {
     const existing = await this.store.getOwned(id, user.id);
     if (patch.status === "void" && existing.status !== "void") {
       return ctx.json({ ok: false, reason: "use_void" }, 409);
+    }
+    // REQ-1262: an invoice moves only to one of the account's own customers
+    if (
+      patch.customerId && patch.customerId !== existing.customerId &&
+      await foreignCustomer(this.customers, patch.customerId, user.id)
+    ) {
+      return ctx.json({ error: "unknown_customer" }, 422);
     }
     const decision = invoiceEditDecision(
       existing,
