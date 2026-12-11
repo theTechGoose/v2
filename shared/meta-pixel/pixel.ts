@@ -240,9 +240,10 @@ export function registrationEvent(userId: string): PixelEvent {
 /**
  * REQ-1274 — accounts made before this instant counted their registration at the wizard (the
  * old rule, the same `reg:<id>`), so they are never counted again at the dashboard; every account
- * made from here on counts once, at its first dashboard landing.
+ * made from here on counts once, at its first dashboard landing. The instant is when the rule's
+ * release went live on production (Deno Deploy "Build succeeded", 2026-12-11 23:40:45Z).
  */
-export const REGISTRATION_AT_DASHBOARD_SINCE = "2026-12-11T22:00:00.000Z";
+export const REGISTRATION_AT_DASHBOARD_SINCE = "2026-12-11T23:40:45.000Z";
 
 /** what the registration rule reads off an account's record */
 export interface RegistrationAccount {

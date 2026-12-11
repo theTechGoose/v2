@@ -205,6 +205,13 @@ describe("REQ-1274 CompleteRegistration is the account's first landing on the da
   };
   const own = { impersonating: false, acting: false };
 
+
+  it("REQ-1274 the rule begins the instant its release went live on production (2026-12-11 23:40:45Z): an account made before it was counted at the wizard, so it is never due here", () => {
+    expect(REGISTRATION_AT_DASHBOARD_SINCE).toBe("2026-12-11T23:40:45.000Z");
+    // made a minute before the release: counted by the old rule, not due; a minute after: due
+    expect(registrationDue({ id: "u", createdAt: "2026-12-11T23:39:45.000Z" }, { impersonating: false, acting: false })).toBe(false);
+    expect(registrationDue({ id: "u", createdAt: "2026-12-11T23:41:45.000Z" }, { impersonating: false, acting: false })).toBe(true);
+  });
   it("REQ-1274 the event is CompleteRegistration with the account's id and status true", () => {
     expect(registrationEvent("u_1")).toEqual({
       name: "CompleteRegistration",
