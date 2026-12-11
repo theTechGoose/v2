@@ -222,7 +222,7 @@ describe("REQ-207 searchRecords — what matches, how it ranks, what a row carri
       changeOrders: 1,
       workOrders: 1,
     });
-    expect(hits[0].url).toBe("/customers?open=c1"); // REQ-799
+    expect(hits[0].url).toBe("/customers/c1"); // REQ-799 (REQ-1240: the customer's page)
     const co = searchRecords(data, "CO-1");
     expect(co[0].type).toBe("changeOrder");
     expect(co.find((h: { type: string }) => h.type === "customer"))
@@ -322,8 +322,8 @@ describe("REQ-207 searchRecords — what matches, how it ranks, what a row carri
       "changeOrder",
       "workOrder",
     ]);
-    // REQ-799: a customer opens its sheet, not the roster
-    expect(urlFor("customer", "c1")).toBe("/customers?open=c1");
+    // REQ-799: a customer opens itself, not the roster (REQ-1240: its page, not the sheet)
+    expect(urlFor("customer", "c1")).toBe("/customers/c1");
     expect(urlFor("quote", "q1")).toBe("/quotes?open=q1");
     expect(urlFor("invoice", "i1")).toBe("/invoices?open=i1");
     expect(urlFor("changeOrder", "co1")).toBe("/co/co1");
@@ -595,23 +595,28 @@ describe("REQ-799 one search bar — the topbar's; a result opens the item itsel
   const ROOT = path.resolve(__dirname, "../..");
   const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 
-  it("REQ-799 a customer hit links to its sheet, URL-encoded; every hit of searchRecords carries an item url", () => {
+  it("REQ-799 a customer hit links to its sheet, URL-encoded; every hit of searchRecords carries an item url (REQ-1240: the customer's page)", () => {
     const { urlFor, searchRecords } = search();
-    expect(urlFor("customer", "c1")).toBe("/customers?open=c1");
-    expect(urlFor("customer", "a b")).toBe("/customers?open=a%20b");
+    expect(urlFor("customer", "c1")).toBe("/customers/c1");
+    expect(urlFor("customer", "a b")).toBe("/customers/a%20b");
     const hits = searchRecords(data, "zelda");
     const customer = hits.find((h: { type: string }) => h.type === "customer");
-    expect(customer.url).toBe("/customers?open=c1");
+    expect(customer.url).toBe("/customers/c1");
     for (const h of hits) expect(h.url).not.toBe("/customers");
   });
 
-  it("REQ-799 the Customers page has no search box of its own; the topbar's GlobalSearch opens hit.url", () => {
-    const board = read("front-end/islands/ClientsBoard.tsx");
-    expect(board).not.toMatch(/clients-search/);
-    expect(board).not.toMatch(/clientsBoard\.searchPlaceholder/);
-    expect(board).not.toMatch(/\bonQuery\b/);
-    const page = read("front-end/islands/ClientsPage.tsx");
-    expect(page).not.toMatch(/onQuery=\{/);
+  it("REQ-799 the Customers page has no search box of its own; the topbar's GlobalSearch opens hit.url (REQ-1240: the customer pages)", () => {
+    for (
+      const rel of [
+        "front-end/islands/CustomersHome.tsx",
+        "front-end/islands/CustomerWorkspace.tsx",
+      ]
+    ) {
+      const page = read(rel);
+      expect(page).not.toMatch(/clients-search/);
+      expect(page).not.toMatch(/clientsBoard\.searchPlaceholder/);
+      expect(page).not.toMatch(/\bonQuery\b/);
+    }
     const gs = read("front-end/islands/GlobalSearch.tsx");
     // REQ-924 AMENDMENT: a result still opens the item itself — in the Customers context a customer opens her page (/customers/<id>)
     expect(gs).toMatch(/globalThis\.location\.assign\(scopedUrl\(hit, sc\)\)/);

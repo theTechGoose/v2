@@ -51,7 +51,8 @@ describe("REQ-624 every person-named surface reads through the helper", () => {
     "routes/work-orders/index.tsx",
     "routes/invoices/index.tsx",
     "routes/quotes/index.tsx",
-    "routes/clients/index.tsx",
+    // REQ-1240: routes/clients/index.tsx left the list — it draws the
+    // customer page's minimal top bar (REQ-924), which greets no one
     "routes/payments/index.tsx",
     "routes/settings/index.tsx",
     "routes/admins/index.tsx",

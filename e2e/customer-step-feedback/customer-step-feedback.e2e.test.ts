@@ -6,7 +6,8 @@
  *  - m18: one bad field named at a time; onboarding's ZIP blocked Continue
  *    with no word until the field was left;
  *  - M18: "Looks like Bob already exists" for a Bob with ANOTHER phone, and
- *    two "Bob" cards on /customers nobody could tell apart.
+ *    two "Bob" cards on /customers nobody could tell apart (REQ-1240: the
+ *    cards are gone â€” the two "Bob" rows of the left bar carry the tag).
  *
  * Pages: /assistant/[id] (CustomerStepPanel in front-end/islands/AsstChat.tsx),
  * /customers (front-end/islands/ClientsBoard.tsx), /welcome
@@ -241,7 +242,7 @@ Deno.test("REQ-390 m19/m18/M18 + REQ-524 p8-pair7-a: the chat's customer form â€
     );
   }));
 
-Deno.test("REQ-390 M18: two customers named Bob carry a disambiguator on their card faces", (t) =>
+Deno.test("REQ-390 M18: two customers named Bob are told apart in the left bar (REQ-1240: on the customer page)", (t) =>
   story(t, async ({ page, expect, http, baseUrl }) => {
     const auth = await signIn(http, page, baseUrl);
     await postJson(http, auth, "/api/customers", {
@@ -254,15 +255,24 @@ Deno.test("REQ-390 M18: two customers named Bob carry a disambiguator on their c
       allowDuplicate: true,
     });
     await page.goto("/customers");
-    const tags = page.locator("[data-cy='ccard2-disambig']");
+    const tags = page.locator(
+      "[data-cy='nav-customer-row'] [data-cy='nav-customer-tag']",
+    );
     await page.waitForFunction(
       () =>
-        document.querySelectorAll("[data-cy='ccard2-disambig']").length >= 2,
+        document.querySelectorAll(
+          "[data-cy='nav-customer-row'] [data-cy='nav-customer-tag']",
+        ).length >= 2,
       undefined,
       { timeout: 20_000 },
     );
     const texts = await tags.allInnerTexts();
     expect.eq(texts.length, 2, "both Bobs carry one");
+    expect.eq(
+      await page.locator("[data-cy='nav-customer-row']").count(),
+      2,
+      "one row per Bob",
+    );
     expect(
       texts[0] !== texts[1] && texts.every((s) => s.trim().length > 0),
       `the two tags differ (${texts.join(" / ")})`,

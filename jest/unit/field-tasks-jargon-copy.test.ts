@@ -83,6 +83,7 @@ describe("REQ-609 (demo c4 m48) Tasks copy leads with one-off tasks, no zone/sub
  * the owner's own DocuMonster plan. Every one of them now says "Repeat visits" / "Visitas
  * repetidas" (the route stays), and the card hides the panel for a customer with none unless the
  * business is a service trade.
+ * REQ-1240: the board's tests were removed with the board (SUPERSEDED).
  */
 import {
   repeatVisitsPanelShown,
@@ -146,15 +147,5 @@ describe("REQ-743 (demo c5 p18-6c, p18-8b) one name for repeat visits: nav, page
     expect(repeatVisitsPanelShown(1, "project")).toBe(true);
     expect(repeatVisitsPanelShown(0, "service")).toBe(true);
     expect(repeatVisitsPanelShown(2, "service")).toBe(true);
-  });
-
-  test("ClientsBoard gates the panel on that rule, and the route hands the trade down from the business name", () => {
-    const board = read("front-end/islands/ClientsBoard.tsx");
-    expect(board).toMatch(/repeatVisitsPanelShown\(subs\.length, tradeKind\)/);
-    const page = read("front-end/islands/ClientsPage.tsx");
-    expect(page).toMatch(/tradeKind=\{tradeKind\}/);
-    const route = read("front-end/routes/clients/index.tsx");
-    expect(route).toMatch(/tradeKindFor\(/);
-    expect(route).toMatch(/<ClientsPage tradeKind=\{tradeKind\}/);
   });
 });

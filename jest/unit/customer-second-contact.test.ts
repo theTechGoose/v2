@@ -9,6 +9,7 @@
  * after the existing columns, and shown wherever the first is shown.
  *
  * Lazy-required so a missing export reds only the tests that use it.
+ * REQ-1240: the board's tests were removed with the board (SUPERSEDED).
  */
 import * as fs from "fs";
 import * as path from "path";
@@ -399,13 +400,7 @@ describe("REQ-1220 the board card edits the second values in place", () => {
 });
 
 describe("REQ-1220 wiring: shown wherever the first is shown, as tel: / mailto: links", () => {
-  test("REQ-1220 the client sheet, the board card and the customer's page render the second values", () => {
-    const sheet = read("front-end/components/ClientSheet.tsx");
-    expect(sheet).toMatch(/telHref\(c\.phoneNumber2\)/);
-    expect(sheet).toMatch(/mailto:\$\{c\.email2\}/);
-    const board = read("front-end/islands/ClientsBoard.tsx");
-    expect(board).toMatch(/field="phone2"/);
-    expect(board).toMatch(/field="email2"/);
+  test("REQ-1220 the customer's page renders the second values (REQ-1240: the client sheet and the board card are gone)", () => {
     const ws = read("front-end/islands/CustomerWorkspace.tsx");
     expect(ws).toMatch(/telHref\(c\.phoneNumber2\)/);
     expect(ws).toMatch(/mailto:\$\{c\.email2\}/);

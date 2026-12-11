@@ -8,7 +8,7 @@
  *
  * Unit level: the shared overpayment decision, the form's validation and
  * confirm step, the server-reason text, the one "paid" KPI definition both
- * pages use, and the leaderboard's no-customer line.
+ * pages use. (REQ-1240: the board's leaderboard is gone, and its test.)
  */
 import { assert, assertEquals } from "@std/assert";
 import { DOMParser, type Element } from "@b-fuze/deno-dom";
@@ -25,7 +25,6 @@ import { ApiError } from "./api.ts";
 import { tFor } from "./i18n.ts";
 import { creditedPayments, paidKpiInvoiceCents } from "./headline-counts.ts";
 import PaymentReceivedForm from "../components/PaymentReceivedForm.tsx";
-import { TopClients } from "../components/ClientsSections.tsx";
 
 const DEMO_INVOICE = 9_999_999_900; // $99,999,999.00
 const DEMO_PAYMENT = 99_999_999_900; // $999,999,999.00
@@ -248,25 +247,5 @@ Deno.test("REQ-551 B2: /payments credits each payment up to what its invoice sti
   assertEquals(paymentsTotal, invoicesTotal);
 });
 
-Deno.test("REQ-551 B2: the leaderboard says paid invoices with no customer are not ranked, instead of 'no paid invoices'", () => {
-  const html = renderToString(
-    <TopClients
-      rows={[]}
-      unassigned={{ invoiceCount: 1, revenue12moCents: DEMO_INVOICE }}
-      lang="es"
-    />,
-  );
-  const doc = new DOMParser().parseFromString(html, "text/html")!;
-  const line = doc.querySelector("[data-cy=top-clients-unassigned]") as
-    | Element
-    | null;
-  assert(line, "the no-customer line renders");
-  assertEquals(
-    line.textContent.trim(),
-    "1 factura pagada sin cliente ($99,999,999) no entra en el ranking.",
-  );
-  assert(
-    !html.includes(tFor("es", "topClients.empty")),
-    "it no longer says there are no paid invoices",
-  );
-});
+// REQ-1240: the leaderboard's no-customer line (TopClients, the board's
+// top-customers rail) went with the board; its test went with it.

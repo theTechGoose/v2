@@ -955,7 +955,7 @@ function PaymentCard(
   const invoiceHref = `/invoices?open=${encodeURIComponent(p.invoiceId)}`;
   const receiptHref = `/i/${encodeURIComponent(p.invoiceId)}`;
   const clientHref = p.customerId
-    ? `/clients?open=${encodeURIComponent(p.customerId)}`
+    ? `/customers/${encodeURIComponent(p.customerId)}` // REQ-1240: the customer's page
     : invoiceHref;
   // REQ-626 AMENDMENT — reconciled with develop on demo-fixes: the front CTA
   // is a real link (REQ-555: "View receipt" opens the receipt page in a new

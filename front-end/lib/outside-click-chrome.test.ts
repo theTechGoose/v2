@@ -65,14 +65,9 @@ Deno.test("REQ-432 fenceClicks: the overlay root stops click, pointerdown and mo
   }
 });
 
-Deno.test("REQ-432 wiring: ClientsBoard's outside-click ignores chrome; every demo overlay root is fenced", async () => {
-  const board = await Deno.readTextFile(
-    new URL("../islands/ClientsBoard.tsx", import.meta.url),
-  );
-  assert(
-    /isChromeClick\(target\)/.test(board),
-    "ClientsBoard's onDocClick asks isChromeClick(target)",
-  );
+// REQ-1240: the board (ClientsBoard's card outside-click) is gone; the demo
+// overlay's fence is the half of this wiring that still has a subject.
+Deno.test("REQ-432 wiring: every demo overlay root is fenced", async () => {
   const overlay = await Deno.readTextFile(
     new URL("../islands/DemoModeOverlay.tsx", import.meta.url),
   );

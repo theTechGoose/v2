@@ -30,6 +30,7 @@ import type { PaymentMethod } from "@paperwork/dto/invoice.ts";
 import type { PaymentMethod as PaymentStorageMethod } from "@paperwork/dto/payment.ts";
 import { SITE_ORIGIN } from "#quote-flow/site-meta.ts";
 import { percentLabel } from "#payments/card-fee.ts"; // REQ-1228
+import { paymentDetailsEmailHtml } from "#documents/payment-details.ts"; // REQ-1259
 import {
   customerOnDocument,
   docRef,
@@ -181,6 +182,7 @@ export class ConfirmPayment {
           businessName,
           intent,
           amount: intent.amount,
+          receivedAt: payment.receivedAt, // REQ-1259
           ...(cardFee ? { cardFee } : {}), // REQ-1228
           lang,
           // REQ-628: headed by the business's own logo, or its name as a wordmark
@@ -510,6 +512,8 @@ export function renderReceiptHtml(opts: {
   businessName?: string;
   intent: { method: PaymentMethod; reference?: string };
   amount: number;
+  /** REQ-1259: the day the payment was received — the Payment details' date */
+  receivedAt?: string;
   /** REQ-1228: the card fee on top of `amount` — its own lines in the receipt */
   cardFee?: { feeCents: number; percentTenths: number; chargedCents: number };
   lang: Lang;
@@ -550,7 +554,15 @@ export function renderReceiptHtml(opts: {
       ${
     t(lang, "confirmPayment.email.body", { amount: fmtUSD(opts.amount), ref })
   }
-    </p>${opts.cardFee ? cardFeeHtml(opts.amount, opts.cardFee, lang) : ""}
+    </p>${
+    // REQ-1259: how it was paid — the method, the reference number, the
+    // amount and the day, in the email itself (not only in the PDF)
+    paymentDetailsEmailHtml((k, v) => t(lang, k, v), lang, [{
+      method: opts.intent.method,
+      reference: opts.intent.reference,
+      amount: opts.amount,
+      receivedAt: opts.receivedAt,
+    }])}${opts.cardFee ? cardFeeHtml(opts.amount, opts.cardFee, lang) : ""}
   </div>
 </body></html>`;
 }

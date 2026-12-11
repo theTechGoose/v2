@@ -1,5 +1,11 @@
+/**
+ * REQ-1240 — `/customers` and its alias `/clients`: there is no board of cards. The page goes to a
+ * customer's page — `?open=<id>` (the old card links), else the first customer of the left bar — or,
+ * with `?new=1` or no customer on the account, draws the customer page's shell (the Customers context
+ * in the left bar, the menu + scoped search + EN/ES top bar) around the home island: the customer
+ * form, or the empty state.
+ */
 import { asset, Head } from "fresh/runtime";
-import { greetingFirstName } from "../../../shared/person-name/mod.ts"; // REQ-624
 import { define } from "../../utils.ts";
 import { resolveSsrLang } from "../../lib/ssr-lang.ts";
 import DocTitle from "../../components/DocTitle.tsx";
@@ -7,53 +13,28 @@ import SiteFooter from "../../components/SiteFooter.tsx";
 import { type Lang, tFor } from "../../lib/i18n.ts";
 import DashSidebar from "../../islands/DashSidebar.tsx";
 import DashTopbar from "../../islands/DashTopbar.tsx";
-import ClientsPage from "../../islands/ClientsPage.tsx";
+import CustomersHome from "../../islands/CustomersHome.tsx";
 import { getSessionId } from "../../lib/auth.ts";
-import { profileClient } from "../../clients/profile.ts";
-import { tradeKindFor } from "../../../shared/quote-flow/trade-fit.ts"; // REQ-743
+import { clientsClient } from "../../clients/clients.ts";
+import { customerHref, customersEntry } from "../../lib/customers-home.ts";
 
-const WEEKDAY_KEYS = [
-  "date.weekday.sunday",
-  "date.weekday.monday",
-  "date.weekday.tuesday",
-  "date.weekday.wednesday",
-  "date.weekday.thursday",
-  "date.weekday.friday",
-  "date.weekday.saturday",
-];
-const MONTH_KEYS = [
-  "date.month.january",
-  "date.month.february",
-  "date.month.march",
-  "date.month.april",
-  "date.month.may",
-  "date.month.june",
-  "date.month.july",
-  "date.month.august",
-  "date.month.september",
-  "date.month.october",
-  "date.month.november",
-  "date.month.december",
-];
+const goTo = (href: string) =>
+  new Response(null, { status: 302, headers: { Location: href } });
 
-export default define.page(async function ClientsRoute(ctx) {
-  const user = ctx.state.user;
-  // REQ-743 (cycle 5, p18-6c): the trade decides whether an empty
-  // repeat-visits panel shows on a customer card (service trades only)
-  const profile = await profileClient.get({ sessionId: getSessionId(ctx.req) })
-    .catch(() => null);
-  const tradeKind = tradeKindFor(
-    profile?.identity?.businessName ?? profile?.identity?.displayName,
-  );
-  // REQ-709 (demo-loop c5, m4): the islands' language (?lang= > account >
-  // pm_lang), so the tab title and footer match the page they sit on.
+export default define.page(async function CustomersRoute(ctx) {
+  const entry = customersEntry(ctx.url.searchParams);
+  if (entry.kind === "page") return goTo(entry.href);
+  let hasCustomers = true;
+  if (entry.kind === "roster") {
+    // one read however long the roster is (GET /clients/first). A roster that cannot be read draws
+    // the home (its left bar says so) — never a broken redirect
+    const first = await clientsClient.first({
+      sessionId: getSessionId(ctx.req),
+    }).catch(() => null);
+    if (first?.id) return goTo(customerHref(first.id));
+    hasCustomers = first === null;
+  }
   const lang: Lang = resolveSsrLang(ctx) ?? "es";
-  const greetingName = greetingFirstName(user);
-  const now = new Date();
-  const greetingDate = `${tFor(lang, WEEKDAY_KEYS[now.getDay()])} · ${
-    tFor(lang, MONTH_KEYS[now.getMonth()])
-  } ${now.getDate()}`;
-
   return (
     <>
       <Head>
@@ -64,20 +45,26 @@ export default define.page(async function ClientsRoute(ctx) {
           href={asset("/dashboard.css")}
         />
         <link key="css-clients" rel="stylesheet" href={asset("/clients.css")} />
+        <link
+          key="css-search-select"
+          rel="stylesheet"
+          href={asset("/search-select.css")}
+        />
+        <link
+          key="css-customer-workspace"
+          rel="stylesheet"
+          href={asset("/customer-workspace.css")}
+        />
       </Head>
-
       <div class="app">
         <DashSidebar active="customers" />
         <main class="main">
-          <DashTopbar
-            // REQ-924: the Customers context — the search is scoped to Customers (the board keeps its title, REQ-619)
-            searchScope={{}}
-            pageTitleKey="nav.clients"
-            greetingDate={greetingDate}
-            greetingName={greetingName}
-          />
+          <DashTopbar minimal searchScope={{}} />
           <div class="content">
-            <ClientsPage tradeKind={tradeKind} />
+            <CustomersHome
+              openNew={entry.kind === "new"}
+              hasCustomers={hasCustomers}
+            />
             <SiteFooter lang={lang} compact />
           </div>
         </main>
@@ -85,3 +72,4 @@ export default define.page(async function ClientsRoute(ctx) {
     </>
   );
 });
+// the auth gate is each folder's own _middleware.ts (routes/clients, routes/customers)

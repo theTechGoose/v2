@@ -80,7 +80,7 @@ async function clickUntil(
   throw new Error(`${selector}: the click never took`);
 }
 
-Deno.test("REQ-754 M5 (cycle 5v1): an invoice issued to a typed BILL TO name in one tab shows up on the open /customers tab — new card and the same hero a reload shows — with no reload", (t) =>
+Deno.test("REQ-754 M5 (cycle 5v1): an invoice issued to a typed BILL TO name in one tab shows up on the open /customers tab — a new row in the Customers bar, as a reload shows it — with no reload (REQ-1240: on the customer page)", (t) =>
   story(t, async ({ page, expect, http, baseUrl }) => {
     const { auth } = await signIn(http, page, baseUrl);
     // INV-001: Ana owes $100
@@ -109,11 +109,13 @@ Deno.test("REQ-754 M5 (cycle 5v1): an invoice issued to a typed BILL TO name in 
     });
     await inv1.body?.cancel();
 
-    // the open /customers tab
+    // the open /customers tab — REQ-1240: Ana's page (the only customer), the Customers bar beside it
+    const jorgeRow = (p: StoryTools["page"]) =>
+      p.locator(".sb__nav [data-cy='nav-customer-row']", { hasText: "Jorge Ramirez" });
     await page.goto("/customers");
-    await expect.see("Ana Torres");
-    await expect.notSee("Jorge Ramirez");
-    const heroBefore = await page.locator(".ph2").first().innerText();
+    await page.locator("[data-cy='cws-name']", { hasText: "Ana Torres" }).waitFor({ timeout: 20_000 });
+    await page.locator(".sb__nav [data-cy='nav-customer-row']").first().waitFor({ timeout: 20_000 });
+    expect.eq(await jorgeRow(page).count(), 0, "no Jorge row yet");
     // let the islands hydrate and follow the change feed
     await page.waitForTimeout(1_500);
 
@@ -147,28 +149,22 @@ Deno.test("REQ-754 M5 (cycle 5v1): an invoice issued to a typed BILL TO name in 
       .json() as Array<Record<string, unknown>>;
     expect.eq(list.length, 2, "INV-002 was created");
 
-    // the /customers tab, NOT reloaded: Jorge's card within 10 s
+    // the /customers tab, NOT reloaded: Jorge's row within 10 s
     let live = false;
     for (let i = 0; i < 50 && !live; i++) {
-      live = (await page.locator("body").innerText()).includes("Jorge Ramirez");
+      live = (await jorgeRow(page).count()) > 0;
       if (!live) await page.waitForTimeout(200);
     }
     expect(
       live,
       "the open /customers tab shows Jorge Ramirez without a reload",
     );
-    const heroLive = await page.locator(".ph2").first().innerText();
+    const lineLive = (await jorgeRow(page).first().innerText()).trim();
 
-    // the hero is what a fresh load says
+    // the row is what a fresh load says
     const fresh = await page.context().newPage();
     await fresh.goto(new URL("/customers", baseUrl).href);
-    await fresh.locator("text=Jorge Ramirez").first().waitFor({
-      timeout: 15_000,
-    });
-    const heroFresh = await fresh.locator(".ph2").first().innerText();
-    expect.eq(
-      heroLive,
-      heroFresh,
-      `the live hero matches a reload (before: ${JSON.stringify(heroBefore)})`,
-    );
+    await jorgeRow(fresh).first().waitFor({ timeout: 15_000 });
+    const lineFresh = (await jorgeRow(fresh).first().innerText()).trim();
+    expect.eq(lineLive, lineFresh, "the live row matches a reload");
   }));

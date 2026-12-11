@@ -461,7 +461,7 @@ Deno.test("REQ-144: picking a customer with an address on file fills the service
     );
   }));
 
-Deno.test("REQ-145: Ana has two subscriptions and Bob one — Ana's card says 2 subscriptions and its panel lists both addresses with their prices; Bob's lists his one", (t) =>
+Deno.test("REQ-145: Ana has two subscriptions and Bob one — Ana's page counts 2 and lists both addresses with their prices; Bob's lists his one (REQ-1240: on the customer page)", (t) =>
   story(t, async ({ page, expect, http, baseUrl }) => {
     const { auth } = await signIn(http, page, baseUrl);
     const mk = async (name: string) =>
@@ -510,25 +510,23 @@ Deno.test("REQ-145: Ana has two subscriptions and Bob one — Ana's card says 2 
       "Lawn cut",
       7500,
     ]]);
-    await page.goto("/customers");
-    const anaCard = page.locator(".ccard2", { hasText: "Ana Torres" });
-    await anaCard.locator("[data-cy='ccard2-subs-count']").waitFor({
-      timeout: 20_000,
-    });
-    await expect.see("2 repeat visits"); // REQ-743: was "2 subscriptions"
-    await anaCard.click();
-    const anaRows = anaCard.locator("[data-cy='ccard2-sub']");
-    await anaRows.first().waitFor({ timeout: 10_000 });
-    expect.eq(await anaRows.count(), 2, "Ana's panel lists two subscriptions");
+    // REQ-1240: the card is gone — the customer's page, its Recurring tab
+    await page.goto(`/customers/${ana}?tab=recurring`);
+    const anaRows = page.locator("[data-cy='cws-service']");
+    await anaRows.first().waitFor({ timeout: 20_000 });
+    expect.eq(await anaRows.count(), 2, "Ana's page lists two subscriptions");
+    expect(
+      ((await page.locator("[data-cy='cws-tab-recurring']").innerText()) ?? "")
+        .includes("2"),
+      "the Recurring tab counts two",
+    );
     await expect.see("4601 Dick Pond Rd");
     await expect.see("2201 River Oaks Dr");
     await expect.see("$120.00");
-    await page.keyboard.press("Escape");
-    const bobCard = page.locator(".ccard2", { hasText: "Bob Marshall" });
-    await bobCard.click();
-    const bobRows = bobCard.locator("[data-cy='ccard2-sub']");
-    await bobRows.first().waitFor({ timeout: 10_000 });
-    expect.eq(await bobRows.count(), 1, "Bob's panel lists his one");
+    await page.goto(`/customers/${bob}?tab=recurring`);
+    const bobRows = page.locator("[data-cy='cws-service']");
+    await bobRows.first().waitFor({ timeout: 20_000 });
+    expect.eq(await bobRows.count(), 1, "Bob's page lists his one");
     await expect.see("6219 Forestbrook Rd");
   }));
 

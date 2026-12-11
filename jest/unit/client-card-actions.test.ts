@@ -12,10 +12,8 @@
  *    nowhere to send one; the panel's own "Open card" (it IS the open card,
  *    and no profile page exists) is gone.
  * Pure logic: front-end/lib/client-actions.ts; wiring: the island source.
+ * REQ-1240: the board's tests were removed with the board (SUPERSEDED).
  */
-import * as fs from "fs";
-import * as path from "path";
-
 // Lazy accessor so a missing module reds only the tests that use it.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const ca = () => require("../../front-end/lib/client-actions");
@@ -88,35 +86,5 @@ describe("REQ-277 (M31) client-actions — where a card's actions go", () => {
     expect(nudgeActionFor({ ...base, status: "lead" })).toEqual({
       kind: "open",
     });
-  });
-});
-
-describe("REQ-277 (M31) ClientsBoard — no inert card buttons", () => {
-  const src = fs.readFileSync(
-    path.join(__dirname, "../../front-end/islands/ClientsBoard.tsx"),
-    "utf8",
-  );
-
-  it("REQ-277 every <button> on the card (ccard2__*) carries an onClick", () => {
-    const buttons = src.match(/<button\b[^>]*>/g) ?? [];
-    const cardButtons = buttons.filter((b) => /ccard2__/.test(b));
-    expect(cardButtons.length).toBeGreaterThan(0);
-    for (const b of cardButtons) expect(b).toMatch(/onClick=/);
-  });
-
-  it("REQ-277 the nudge and the panel's Message are wired to client-actions", () => {
-    expect(src).toMatch(/nudgeActionFor\(/);
-    expect(src).toMatch(/messageHrefFor\(/);
-    expect(src).toMatch(/data-cy="ccard2-nudge"/);
-    expect(src).toMatch(/data-cy="ccard2-message"/);
-  });
-
-  // REQ-277 AMENDMENT — reconciled with develop on demo-fixes: develop's
-  // REQ-626 made the panel's "Open card" go somewhere (the client's sheet),
-  // so it is back — never as a dead button.
-  it("REQ-277 the panel's 'Open card' goes somewhere (REQ-626: the client's sheet)", () => {
-    expect(src).toMatch(
-      /data-cy="ccard2-open"\s+onClick=\{\(\) => onOpenCard\(c\.id\)\}[\s\S]{0,120}clientsBoard\.panel\.openCard/,
-    );
   });
 });

@@ -12,6 +12,8 @@
  *   front-end/islands/QuotesPage.tsx          the CO row's actions + banner line
  *   front-end/islands/ClientsBoard.tsx        change-order rows, agreed total
  *
+ * REQ-1240: the board's tests were removed with the board (SUPERSEDED).
+ *
  * Lazy-required so a missing export reds only the tests that use it.
  */
 import * as fs from "fs";
@@ -153,13 +155,6 @@ describe("REQ-565 (m33) the quote panel's change-order row", () => {
 });
 
 describe("REQ-565 (m33) the customer card's documents", () => {
-  const board = read("front-end/islands/ClientsBoard.tsx");
-
-  it("REQ-565 a change-order row has its own label and icon; the quote row says it includes approved change orders", () => {
-    expect(board).toMatch(/d\.kind === "change_order"/);
-    expect(board).toMatch(/clientsBoard\.doc\.inclChangeOrders/);
-  });
-
   it("REQ-565 the client type and the CRM DTO both know the change_order kind", () => {
     expect(read("front-end/clients/clients.ts")).toMatch(
       /kind: "quote" \| "invoice" \| "change_order"/,

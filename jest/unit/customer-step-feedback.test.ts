@@ -13,6 +13,7 @@
  * shared/quote-flow/duration-input.ts (parseDurationNumber),
  * front-end/lib/clients-display.ts (cardDisambiguators). The source checks
  * pin that the islands use them.
+ * REQ-1240: the board's tests were removed with the board (SUPERSEDED).
  */
 import * as fs from "fs";
 import * as path from "path";
@@ -297,11 +298,5 @@ describe("REQ-390: the islands use the rules", () => {
     expect(picker).not.toMatch(/setN\(String\(Math\.max\(1/);
     expect(picker).not.toMatch(/Math\.max\(1, Math\.min\(99, Number\(n\)/);
     expect(picker).toMatch(/data-cy="dur-num-err"/);
-  });
-
-  test("REQ-390 M18: ClientsBoard shows the disambiguator on the card face", () => {
-    const board = read("front-end/islands/ClientsBoard.tsx");
-    expect(board).toMatch(/cardDisambiguators\(/);
-    expect(board).toMatch(/data-cy="ccard2-disambig"/);
   });
 });

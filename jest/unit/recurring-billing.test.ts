@@ -588,12 +588,13 @@ describe("REQ-699 M20 wiring", () => {
     ).toContain("localizeRecurringTerm(");
   });
 
-  test("Field → Subscriptions and the customer card show the quote's billing", () => {
+  test("Field → Subscriptions and the customer card show the quote's billing (REQ-1240: the card is gone — the customer page's Recurring tab)", () => {
     const subs = read("front-end/islands/FieldSubscriptionsPage.tsx");
     expect(subs).toMatch(/s\.billing/);
     expect(subs).toContain('"field.subs.fromQuote"');
     expect(subs).toMatch(/\/quotes\?open=\$\{s\.quoteId\}/);
-    expect(read("front-end/islands/ClientsBoard.tsx")).toMatch(/s\.billing/);
+    // the card's subscription rows moved to the customer page's Recurring tab (ServiceCard)
+    expect(read("front-end/islands/CustomerWorkspace.tsx")).toMatch(/sv\.billing/);
     expect(read("front-end/clients/field.ts")).toMatch(
       /billing\?: \{ es: string; en: string \}/,
     );

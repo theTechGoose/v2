@@ -88,13 +88,13 @@ describe("REQ-1225 names only", () => {
     expect(names("obrien").map((h) => h.label)).toEqual(["Robert O'Brien"]);
   });
 
-  test("a row opens the client's own page — their history — not the roster sheet", () => {
+  test("a row opens the client's own page — their history — not the roster sheet (REQ-1240: the full search opens it too)", () => {
     const [hit] = names("karen");
     expect(hit.url).toBe("/customers/c1");
     expect(hit.sub).toBeUndefined();
-    // the full search keeps its own link
+    // REQ-1240: there is no roster sheet — the full search opens the customer's page as well
     const full = searchRecords(data, "karen", { types: ["customer"] });
-    expect(full[0].url).toBe("/customers?open=c1");
+    expect(full[0].url).toBe("/customers/c1");
   });
 
   test("the cap is honoured", () => {

@@ -119,18 +119,35 @@ Deno.test("REQ-354 M39: no full-screen backdrop closes on a raw onClick — ever
   assertEquals(await rawBackdropClicks(), []);
 });
 
-Deno.test("REQ-354 M39: the New customer modal and the Send chooser use <Backdrop>", async () => {
-  const clients = await Deno.readTextFile(
-    new URL("islands/ClientsPage.tsx", root),
-  );
+Deno.test("REQ-354 M39: the New customer modal, the Delete customer ask and the Send chooser use <Backdrop>", async () => {
   // REQ-354 AMENDMENT — reconciled with develop on demo-fixes: the New customer
-  // modal is develop's CustomerFormDialog (REQ-625); ClientsPage closes it via
-  // onClose, and the dialog itself sits on <Backdrop> (a dirty draft survives a
-  // stray click, REQ-300; REQ-715: the draft carries the customer's language too)
+  // modal is develop's CustomerFormDialog (REQ-625); the dialog itself sits on
+  // <Backdrop> (a dirty draft survives a stray click, REQ-300; REQ-715: the
+  // draft carries the customer's language too).
+  // REQ-1240: ClientsPage is gone with the board — New customer opens from
+  // CustomersHome (the empty state / `?new=1`), Edit details from the customer
+  // page's More; both open the same CustomerFormDialog. The customer page's
+  // Delete customer ask is on <Backdrop> too.
+  const home = await Deno.readTextFile(
+    new URL("islands/CustomersHome.tsx", root),
+  );
   assert(
-    /\{addOpen && \(\s*<CustomerFormDialog[\s\S]{0,300}onClose=\{\(\) => setAddOpen\(false\)\}/
-      .test(clients),
-    "ClientsPage add modal not the CustomerFormDialog",
+    /\{formOpen && \(\s*<CustomerFormDialog[\s\S]{0,300}onClose=\{closeForm\}/
+      .test(home),
+    "CustomersHome's New customer is not the CustomerFormDialog",
+  );
+  const ws = await Deno.readTextFile(
+    new URL("islands/CustomerWorkspace.tsx", root),
+  );
+  assert(
+    /modal\?\.kind === "edit" && \(\s*<CustomerFormDialog[\s\S]{0,200}onClose=\{\(\) => setModal\(null\)\}/
+      .test(ws),
+    "CustomerWorkspace's Edit details is not the CustomerFormDialog",
+  );
+  assert(
+    /modal\?\.kind === "delete" && \(\s*<Backdrop[\s\S]{0,400}data-cy="cws-delete-sheet"/
+      .test(ws),
+    "CustomerWorkspace's Delete customer ask is not on <Backdrop>",
   );
   const form = await Deno.readTextFile(
     new URL("components/CustomerForm.tsx", root),

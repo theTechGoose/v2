@@ -100,34 +100,22 @@ const stillSameWindow = (page: Page) =>
     (globalThis as unknown as { __req367?: boolean }).__req367 === true
   );
 
-Deno.test("REQ-367: on /customers the topbar EN/ES switch flips the footer, the tab title and the card's 'added …' at once, without a reload", (t) =>
+Deno.test("REQ-367: on /customers the topbar EN/ES switch flips the footer, the tab title and the page's own words at once, without a reload (REQ-1240: on the customer page)", (t) =>
   story(t, async ({ page, expect, http, baseUrl }) => {
-    const { auth } = await signInSpanish(http, page, baseUrl);
-    const r = await http("/api/customers", {
-      method: "POST",
-      headers: auth,
-      body: JSON.stringify({
-        name: "María José Peña",
-        email: "mjpena@blackhole.postmarkapp.com",
-      }),
-    });
-    expect(r.ok, `customer created (${r.status})`);
-    await r.body?.cancel();
+    await signInSpanish(http, page, baseUrl);
+    // REQ-1240: the board (and its card's "added …" line) is gone — with no customer yet,
+    // /customers draws the new view's empty state; its heading is the page's own words
+    const heading = "[data-cy='customers-home'] h2";
 
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/customers");
-    await expect.see("María José Peña");
-    await page.locator(".ccard2__story").first().waitFor({ timeout: 20_000 });
+    await page.locator(heading).waitFor({ timeout: 20_000 });
     await markWindow(page);
 
     // Spanish, as served
     expect.eq(await footerTerms(page), "Términos de servicio", "ES footer");
     expect.eq(await page.title(), "Clientes · DocuMonster", "ES tab title");
-    const storyEs = await text(page, ".ccard2__story");
-    expect(
-      /^Cliente nuevo — agregado hace (un momento|\d+ min)\.$/.test(storyEs),
-      `ES story (${storyEs})`,
-    );
+    expect.eq(await text(page, heading), "Aún no tienes clientes", "ES heading");
 
     // EN in the topbar
     await clickUntil(
@@ -149,15 +137,9 @@ Deno.test("REQ-367: on /customers the topbar EN/ES switch flips the footer, the 
       async () => (await page.title()) === "Customers · DocuMonster",
     );
     expect(titleFlipped, `the tab title follows EN ("${await page.title()}")`);
-    const storyEn = await text(page, ".ccard2__story");
     expect(
-      /^New customer — added (just now|\d+m ago)\.$/.test(storyEn),
-      `EN story in one language (${storyEn})`,
-    );
-    const cardEn = await text(page, ".ccard2");
-    expect(
-      !/\bhace\b|agregado/.test(cardEn),
-      `no Spanish left on the EN card (${cardEn})`,
+      await settles(page, async () => (await text(page, heading)) === "No customers yet"),
+      `the heading follows EN ("${await text(page, heading)}")`,
     );
 
     // and back to ES
@@ -181,10 +163,9 @@ Deno.test("REQ-367: on /customers the topbar EN/ES switch flips the footer, the 
       ),
       `the tab title follows ES back ("${await page.title()}")`,
     );
-    const storyBack = await text(page, ".ccard2__story");
     expect(
-      /^Cliente nuevo — agregado hace (un momento|\d+ min)\.$/.test(storyBack),
-      `ES story again (${storyBack})`,
+      await settles(page, async () => (await text(page, heading)) === "Aún no tienes clientes"),
+      `the heading follows ES back ("${await text(page, heading)}")`,
     );
     expect(await stillSameWindow(page), "no reload in between");
   }));

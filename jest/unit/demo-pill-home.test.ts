@@ -194,9 +194,12 @@ describe("REQ-379 — the page leaves the band free: the shells subtract --demo-
     );
   });
 
-  test("a toast pinned to the window's foot sits above the band (Customers' flash)", () => {
-    expect(read("front-end/islands/ClientsPage.tsx")).toContain(
-      `bottom:calc(28px + ${PILL_H})`,
+  test("a toast pinned to the window's foot sits above the band (Customers' flash) (REQ-1240: the customer page's toast)", () => {
+    // the board's flash moved to the customer page's .cws-toast (CustomerWorkspace + CustomersHome)
+    const css = read("front-end/static/customer-workspace.css");
+    const rule = css.match(/\.cws-toast\s*\{[^}]*\}/)?.[0] ?? "";
+    expect(rule.replace(/\s+/g, "")).toMatch(
+      new RegExp(`bottom:calc\\(\\d+px\\+${PILL_H.replace(/[()]/g, "\\$&").replace(/\s+/g, "")}\\)`),
     );
   });
 });

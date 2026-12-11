@@ -5,6 +5,7 @@
  * stays a separate link); the payment cards' buttons; the field task's
  * "Invoiced" chip. Part 1 pins the pure rules (shared/card-actions), part 2
  * the wiring — no button whose only handler is stopPropagation.
+ * REQ-1240: the board's tests were removed with the board (SUPERSEDED).
  */
 import * as fs from "fs";
 import * as path from "path";
@@ -98,26 +99,6 @@ describe("REQ-626 the card actions' rules", () => {
 });
 
 describe("REQ-626 no dead card buttons", () => {
-  test("client card: Open card opens the client sheet, Message messages, the CTA acts, the sort sorts", () => {
-    const board = read("front-end/islands/ClientsBoard.tsx");
-    expect(board).toMatch(
-      /data-cy="ccard2-open"[\s\S]{0,200}onClick=\{\(\) => onOpenCard\(c\.id\)\}/,
-    );
-    expect(board).toMatch(/data-cy="ccard2-message"/);
-    expect(board).toMatch(/messageHref\(/);
-    expect(board).toMatch(
-      /class="ccard2__nudge"[\s\S]{0,120}onClick=\{onCta\}/,
-    );
-    expect(board).toMatch(/class="ctoolbar2__sort"[\s\S]{0,250}onClick=/);
-    const page = read("front-end/islands/ClientsPage.tsx");
-    expect(page).toMatch(/<ClientSheet/);
-    expect(page).toMatch(/searchParams\.(get|set)\("open"/);
-    const sheet = read("front-end/components/ClientSheet.tsx");
-    expect(sheet).toContain('data-cy="client-sheet"');
-    expect(sheet).toContain('data-cy="client-sheet-edit"');
-    expect(sheet).toContain('data-cy="client-sheet-message"');
-  });
-
   test("quote card: the front CTA and Resend have real handlers; the page hands the card its opener", () => {
     const card = read("front-end/islands/QuoteCard.tsx");
     expect(card).toMatch(/class="qcard__cta"[\s\S]{0,120}onClick=\{onCta\}/);
@@ -178,8 +159,6 @@ describe("REQ-626 no dead card buttons", () => {
 
   test("every new key exists in both languages", () => {
     const files = [
-      "front-end/components/ClientSheet.tsx",
-      "front-end/islands/ClientsBoard.tsx",
       "front-end/islands/QuoteCard.tsx",
       "front-end/islands/PaymentsPage.tsx",
     ].map(read).join("\n");
