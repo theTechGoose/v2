@@ -17,8 +17,10 @@ import {
 } from "../../shared/quote-flow/onboarding-questions.ts";
 import WelcomeWizard from "../islands/WelcomeWizard.tsx";
 import { MetaPixelEvent } from "../components/MetaPixel.tsx";
-import { subscribeEventFrom } from "../../shared/meta-pixel/pixel.ts";
-import { registrationForRequest } from "../lib/pixel-registration.ts";
+import {
+  receiptEvents,
+  trialEventFrom,
+} from "../../shared/meta-pixel/standard-events.ts";
 
 /**
  * /welcome — the onboarding wizard.
@@ -59,10 +61,14 @@ export default define.page(async function Welcome(ctx) {
     });
   }
 
-  const subscribed = subscribeEventFrom(ctx.url.searchParams.get("px"));
-  // REQ-229: the person on their own account — not a staff login, not a
-  // staff member impersonating them (the demo stage's frame).
-  const registered = await registrationForRequest(ctx.req);
+  // REQ-1274: what the way back here says this load is (`?px=`): the pay page's receipt with the
+  // plan active (AddPaymentInfo, Purchase, Subscribe — REQ-080's marker), or the first pick of
+  // Monster Free (StartTrial). The registration is no longer counted here: it is the account's
+  // first landing on the dashboard (routes/dashboard/_middleware.ts).
+  const px = ctx.url.searchParams.get("px");
+  const landed = [...receiptEvents(px), trialEventFrom(px)].filter((e) =>
+    e !== null
+  );
 
   const lang: Lang = personLanguage(snapshot?.user, snapshot?.actor) ??
     (langFromCookie(ctx.req.headers.get("cookie")) ??
@@ -83,14 +89,14 @@ export default define.page(async function Welcome(ctx) {
           href={asset("/plan-cards.css")}
         />
         {
-          /* REQ-080: a new account on the wizard is a CompleteRegistration
-            for the ads (once per account on this browser) — REQ-229: only
-            the account's own session, never staff or an impersonation; the
-            receipt's way back (/plan/return ?px=sub:…) is a Subscribe with
-            the plan's price. */
+          /* REQ-080: the receipt's way back (/plan/return ?px=sub:…) is a
+            Subscribe with the plan's price; REQ-1274: and an AddPaymentInfo
+            and a Purchase; a first pick of Monster Free (?px=trial:…) is a
+            StartTrial. Each once per browser, by its own id. */
         }
-        {registered ? <MetaPixelEvent event={registered} /> : null}
-        {subscribed ? <MetaPixelEvent event={subscribed} /> : null}
+        {landed.map((event) => (
+          <MetaPixelEvent key={event.eventId} event={event} />
+        ))}
       </Head>
       <div class="welcome-shell">
         <a

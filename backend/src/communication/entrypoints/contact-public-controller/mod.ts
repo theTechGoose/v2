@@ -14,6 +14,16 @@ import { EmailService } from "@communication/domain/data/email-service/mod.ts";
 import { RateLimiter } from "@core/data/rate-limit/mod.ts";
 import { teamInbox } from "@communication/domain/business/team-inbox/mod.ts";
 import { type LeadOrigin, leadOriginLabel, leadOriginOf } from "#lead-origin/mod.ts";
+import { MetaCapi } from "@communication/domain/data/meta-capi/mod.ts"; // REQ-1274
+import {
+  clientIpOf,
+  cookieValue,
+  fbcOf,
+  fbpOf,
+} from "@communication/domain/business/meta-capi/mod.ts";
+import { contactFormEvent } from "#meta-pixel/standard-events.ts";
+import { absoluteUrl, SITE_ORIGIN } from "#quote-flow/site-meta.ts";
+import { customerPhoneE164 } from "#quote-flow/customer-contact.ts";
 
 const MAX_PER_WINDOW = 5;
 const WINDOW_MS = 60 * 60 * 1000;
@@ -56,12 +66,18 @@ function parseContact(input: unknown): ContactDto {
  * 429 to match the convention used by other public endpoints in this
  * codebase (TaxIdentityPublicController). The proxy layer maps `ok:false`
  * to the appropriate status if it cares.
+ *
+ * REQ-1274 — a form that was taken (the team's mail went) is Meta's Contact: the server sends it
+ * through the Conversions API with the id the page's pixel fires it with (shared contactFormEvent,
+ * one per address), the same way the demo request reports its Lead. Never a change to the reply.
  */
 @Controller("contact")
 export class ContactPublicController {
   constructor(
     private email: EmailService,
     private rateLimiter: RateLimiter,
+    /** REQ-1274 — optional so a test may hand the controller only the seats it reads */
+    private capi?: MetaCapi,
   ) {}
 
   @Post()
@@ -95,7 +111,43 @@ export class ContactPublicController {
       subject,
       htmlBody,
     });
+    if (result.ok) await reportContact(this.capi, ctx, dto, origin);
     return ctx.json({ ok: result.ok, reason: result.reason });
+  }
+}
+
+/** REQ-1274 — the server's copy of the form's Contact; never throws. Outside the class: Danet
+ *  routes every method of a controller, so an undecorated one breaks the app's boot */
+async function reportContact(
+  capi: MetaCapi | undefined,
+  ctx: ExecutionContext,
+  dto: ContactDto,
+  origin?: LeadOrigin,
+): Promise<void> {
+  try {
+    if (!capi) return;
+    const event = contactFormEvent({ email: dto.email, phone: dto.phone });
+    if (!event) return;
+    const now = Date.now();
+    // the request's headers, when there is a request to read (a direct call in a test has none)
+    const header = (name: string): string | undefined =>
+      (ctx as unknown as { req?: { header?: (n: string) => string | undefined } }).req
+        ?.header?.(name) ?? undefined;
+    const referer = header("referer") ?? "";
+    await capi.track(event, {
+      eventTimeMs: now,
+      sourceUrl: referer.startsWith(`${SITE_ORIGIN}/`) ? referer : absoluteUrl(origin?.page ?? "/contact"),
+      phone: customerPhoneE164(dto.phone ?? "") ?? undefined, // Meta hashes the number with its country code
+      email: dto.email,
+      name: dto.name,
+      clientIp: clientIpOf(header),
+      userAgent: header("user-agent"),
+      fbp: fbpOf(cookieValue(header("cookie"), "_fbp")),
+      fbc: fbcOf({ cookie: cookieValue(header("cookie"), "_fbc"), fbclid: origin?.utm?.fbclid, nowMs: now }),
+      custom: origin?.page ? { page: origin.page } : {},
+    });
+  } catch (e) {
+    console.warn(`[contact] Contact not reported: ${e instanceof Error ? e.message : String(e)}`);
   }
 }
 

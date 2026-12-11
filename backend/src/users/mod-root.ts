@@ -73,6 +73,10 @@ import { ConnectSquare } from "@users/domain/coordinators/connect-square/mod.ts"
 import { SquareSettingsController } from "@users/entrypoints/square-settings-controller/mod.ts"; // REQ-803
 import { DevSquareController } from "@users/entrypoints/dev-square-controller/mod.ts"; // REQ-803
 import { SquareGateway } from "@core/data/square-gateway/mod.ts"; // REQ-803
+import { AccountConversions } from "@users/domain/coordinators/account-conversions/mod.ts"; // REQ-1274
+// REQ-1274 — Meta's Conversions API adapter, also registered by CommunicationModule: Danet's injector
+// is one registry for the app, so the first module to register it makes the one instance both share
+import { MetaCapi } from "@communication/domain/data/meta-capi/mod.ts";
 
 /**
  * UsersModule — owns the full user identity surface:
@@ -164,6 +168,8 @@ import { SquareGateway } from "@core/data/square-gateway/mod.ts"; // REQ-803
     SquareGateway, // REQ-803
     TransferAccount, // REQ-220
     FileStore, // REQ-252
+    MetaCapi, // REQ-1274
+    AccountConversions, // REQ-1274
   ],
 })
 export class UsersModule {}

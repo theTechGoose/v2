@@ -48,6 +48,8 @@ import {
   PRICING_PLANS,
 } from "../../shared/quote-flow/pricing-plans.ts";
 import { PlanCards } from "../components/PlanCards.tsx";
+import { firePixelEvent } from "../../shared/meta-pixel/pixel.ts"; // REQ-1274
+import { logoEvent } from "../../shared/meta-pixel/standard-events.ts"; // REQ-1274
 import { SampleQuotePreview } from "../components/SampleQuotePreview.tsx";
 import { wizardBillingHow, wizardPlanNote } from "../lib/plan-pick-note.ts";
 import {
@@ -594,6 +596,8 @@ function StateStep({ ctx }: { ctx: StepCtx }) {
               class="welcome__input"
               type="text"
               enterKeyHint="search"
+              // REQ-1274 — the ads' Search: what is typed here is a state's name, never a person's
+              data-px-search="state"
               aria-label={t("welcome.state.searchLabel")}
               placeholder={t("welcome.state.searchLabel")}
               value={query}
@@ -1049,6 +1053,11 @@ function LogoStep({ ctx }: { ctx: StepCtx }) {
       const updated = await profileClient.updateIdentity({
         logoFileId: fileId,
       });
+      // REQ-1274 — the account's paperwork now carries its own logo: the ads' CustomizeProduct
+      firePixelEvent(
+        logoEvent(ctx.snap.user.id),
+        globalThis as unknown as Parameters<typeof firePixelEvent>[1],
+      );
       ctx.patchSnap({ identity: { ...(ctx.snap.identity ?? {}), ...updated } });
       ctx.advance();
     } catch (e) {
@@ -1376,6 +1385,7 @@ function PlanStep({ ctx }: { ctx: StepCtx }) {
               featuredId="monster"
               disabled={(p) => p.priceCents > 0 && !hasEmail}
               back="/welcome"
+              pxUser={ctx.snap.user.id}
               // REQ-356 — a card IS the pick: its line says what pressing it does
               note={(p) =>
                 wizardPlanNote(t, plan, p.id, new Date().toISOString(), lang)}

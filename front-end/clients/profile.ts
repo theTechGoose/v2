@@ -209,6 +209,9 @@ export interface UserPlan {
    *  the link builder has not answered (still being tried). Absent and no payUrl = being prepared. */
   payLinkError?: "merchant-unknown" | "payments-unavailable";
   updatedAt: string;
+  /** REQ-1274 — only on the reply to a pick (POST /me/plan): this pick is the account's first
+   *  plan and it is Monster Free — the page it lands on fires the ads' StartTrial */
+  trialStarted?: boolean;
 }
 
 export interface ProfileSnapshot {

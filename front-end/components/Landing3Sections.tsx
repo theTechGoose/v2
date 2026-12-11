@@ -13,12 +13,12 @@ import { type AdId, adPhoto, otherAds } from "../lib/landing-ads.ts";
 import { PUBLIC_PLANS } from "../../shared/quote-flow/pricing-plans.ts";
 import { DEMO_TIMES, upcomingDemoDays } from "../../shared/demo-booking/mod.ts";
 import {
-  BUSINESS_ADDRESS,
   SUPPORT_PHONE_DISPLAY,
   SUPPORT_PHONE_HREF,
 } from "../../shared/legal/contact.ts";
 import { LEGAL_LINKS, type LegalDocId } from "../../shared/legal/terms.ts";
 import { COMPANY_PAGES } from "../../shared/site/company-pages.ts";
+import { SiteAddressLink } from "./SiteAddress.tsx"; // REQ-1274
 
 /**
  * REQ-147 — /landing3's sections (REQ-148's /landing4 shared them until REQ-1171 made that page
@@ -591,7 +591,9 @@ export function Footer(
               {SUPPORT_PHONE_DISPLAY}
             </a>
             <a href={EMAIL_HREF}>{EMAIL}</a>
-            <span data-site-address>{BUSINESS_ADDRESS}</span>
+            <span data-site-address>
+              <SiteAddressLink />
+            </span>
           </div>
         </div>
         <nav class="l2-footer__legal" aria-label={t("footerLegalAria")}>

@@ -55,6 +55,7 @@ import { isDue, type PendingCapture, WATCH_EVERY_MS } from "@users/domain/busine
 import { normalizePhone } from "@users/domain/business/normalize-phone/mod.ts";
 import type { UserPlan } from "@users/dto/plan.ts";
 import type { LeadOrigin } from "#lead-origin/mod.ts";
+import { AccountConversions } from "@users/domain/coordinators/account-conversions/mod.ts"; // REQ-1274
 
 export interface SweepResult {
   landed: number;
@@ -85,7 +86,16 @@ export class CrmLeadCapture {
    *  sweep again right after */
   private again = false;
 
-  constructor(private outbox: CrmCaptureOutbox, private crm: CrmCustomerSync, private notice: SignupNotice, private payLink: PayLinkMint, private watch: SettleWatch) {}
+  constructor(
+    private outbox: CrmCaptureOutbox,
+    private crm: CrmCustomerSync,
+    private notice: SignupNotice,
+    private payLink: PayLinkMint,
+    private watch: SettleWatch,
+    /** REQ-1274 — Purchase + Subscribe to Meta when the watch activates the plan; optional so a
+     *  test may build the capture without it */
+    private conversions?: AccountConversions,
+  ) {}
 
   /** durable at once; the CRM is reached by the sweep this starts, never by the caller's request */
   async enqueue(phoneNumber: string, origin?: LeadOrigin): Promise<void> {
@@ -290,6 +300,7 @@ export class CrmLeadCapture {
           console.log(`[crm-lead-capture] ${who}: settled — ${outcome.plan.planId} ${outcome.kind === "restored" ? "restored, " : ""}active`);
           await this.enqueueSync(rec.userId ?? "");
           await this.enqueueSignupNotice(rec.userId ?? "", "paid");
+          await this.conversions?.activated(outcome.plan); // REQ-1274 — never throws
         }
       }
       await this.outbox.done(rec);

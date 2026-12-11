@@ -20,6 +20,13 @@
  *    Lead (the OTP went out from a landing), CompleteRegistration (a new
  *    account reached /welcome), Subscribe (the receipt brought the person
  *    back with the plan active — with the plan's price).
+ *
+ * REQ-1274 — every standard event Meta names now has its moment here or a reason it has none
+ * (shared/meta-pixel/standard-events.ts). CompleteRegistration moved to the account's first
+ * landing in the app with setup behind it — the dashboard, or the assistant, where the wizard
+ * hands a finished or skipped setup (REQ-797): that page loads the pixel for that ONE landing
+ * (quietly — no automatic collection) and never again; the company's pages (/contact, /about,
+ * /our-clients) carry it too.
  */
 import { isLandingPage, trimPath } from "../landing-pages/mod.ts";
 
@@ -97,6 +104,10 @@ const PIXEL_PAGES = new Set([
   "/login",
   "/signup", // REQ-1200 — the pricing buttons' sign-up page
   "/settings",
+  // REQ-1274 — the company's own pages: where a Contact happens (the form, the number, the address)
+  "/contact",
+  "/about",
+  "/our-clients",
 ]);
 const PIXEL_PREFIXES = ["/plan/", "/pay/"];
 
@@ -117,7 +128,7 @@ export function isPixelPage(pathname: string): boolean {
  * pixel can run there at all); the guard stays for any browser still holding a replica window.
  */
 export const REPLICA_FRAME_NAME = "pm-demo-replica";
-const IN_REPLICA_FRAME = `window.name===${
+export const IN_REPLICA_FRAME = `window.name===${
   JSON.stringify(REPLICA_FRAME_NAME)
 }&&window.parent!==window`;
 
@@ -128,7 +139,10 @@ const IN_REPLICA_FRAME = `window.name===${
  * <Head> content may land in the head ahead of the app's own; see
  * pixelEventScript).
  */
-export function pixelBootScript(cfg: PixelConfig): string {
+export function pixelBootScript(
+  cfg: PixelConfig,
+  opts: { quiet?: boolean } = {},
+): string {
   return `if(!(${IN_REPLICA_FRAME})){` +
     "!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?" +
     "n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;" +
@@ -138,6 +152,10 @@ export function pixelBootScript(cfg: PixelConfig): string {
     // REQ-1223: Meta's script counts a history change as a page — and an in-page #demo link is
     // one to it. No page of the site moves without a full load, so one visit is one PageView.
     "fbq.disablePushState=true;" +
+    // REQ-1274: on a page of the app (the dashboard's one registration landing) Meta's own
+    // collection of button clicks and page metadata is off — only what the page names is sent.
+    // Meta's base code: "fbq('set', 'autoConfig', false, 'FB_PIXEL_ID')" above the init call.
+    (opts.quiet ? `fbq('set','autoConfig',false,'${cfg.id}');` : "") +
     `fbq('init','${cfg.id}');fbq('track','PageView');` +
     "if(window.__pmPxQ){window.__pmPxQ.forEach(function(e){fbq('track',e[0],e[1],{eventID:e[2]})});window.__pmPxQ=null}}";
 }
@@ -149,17 +167,45 @@ export function pixelNoscriptSrc(id: string): string {
   }&ev=PageView&noscript=1`;
 }
 
-export type PixelEventName = "Lead" | "CompleteRegistration" | "Subscribe";
+/**
+ * REQ-1274 — Meta's standard events, every one of them, by the names `fbq("track", …)` takes
+ * ("Specifications for Meta Pixel standard events", Business Help Center 402791146561655; the
+ * same seventeen as developers.facebook.com/docs/meta-pixel/reference). What each one is HERE —
+ * its moment, or why the product has none — is shared/meta-pixel/standard-events.ts.
+ */
+export const STANDARD_EVENT_NAMES = [
+  "AddPaymentInfo",
+  "AddToCart",
+  "AddToWishlist",
+  "CompleteRegistration",
+  "Contact",
+  "CustomizeProduct",
+  "Donate",
+  "FindLocation",
+  "InitiateCheckout",
+  "Lead",
+  "Purchase",
+  "Schedule",
+  "Search",
+  "StartTrial",
+  "SubmitApplication",
+  "Subscribe",
+  "ViewContent",
+] as const;
+export type PixelEventName = (typeof STANDARD_EVENT_NAMES)[number];
+
+/** an event's object properties: Meta's own keys (value, currency, content_ids, status …) */
+export type PixelParams = Record<string, string | number | boolean | string[]>;
 
 export interface PixelEvent {
   name: PixelEventName;
   /** stable per moment: the same id on a reload (the browser guard) and on a server-side copy (Meta dedups) */
   eventId: string;
-  params?: Record<string, string | number>;
+  params?: PixelParams;
 }
 
 /** FNV-1a, 32 bits, as eight hex digits — a key for a phone that is not the phone */
-function fnv1a(s: string): string {
+export function fnv1a(s: string): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) {
     h ^= s.charCodeAt(i);
@@ -176,33 +222,53 @@ export function leadEvent(phoneE164: string): PixelEvent {
   };
 }
 
-/** CompleteRegistration — a new account reached the welcome wizard */
+/**
+ * CompleteRegistration — REQ-1274, Raphael, 2026-12-11: "the biggest thing is register complete
+ * that happens when the user lands on the dashboard." The account's own first landing in the app
+ * once setup is behind it: the dashboard — or the assistant, which is where the wizard sends a
+ * person who finished or skipped setup (REQ-080 had it at the welcome wizard, before a single
+ * question was answered).
+ */
 export function registrationEvent(userId: string): PixelEvent {
-  return { name: "CompleteRegistration", eventId: `reg:${userId}` };
-}
-
-/** the session's own context, as GET /admin/whoami answers it */
-export interface PixelSession {
-  authenticated?: boolean;
-  user?: { id: string };
-  superAdmin?: boolean;
-  impersonating?: boolean;
+  return {
+    name: "CompleteRegistration",
+    eventId: `reg:${userId}`,
+    params: { status: true },
+  };
 }
 
 /**
- * REQ-229 (demo issues test-setup-claims-pixel-staff-registration, demo-lifecycle-m4) — WHO
- * reached /welcome decides whether it is a CompleteRegistration: the person on their own account.
- * Never a super admin (a staff login whose onboarding is still open), never an impersonation (a
- * staff member acting as the person — the session the demo stage's frame runs on), and never a
- * session this cannot read: an ads conversion that cannot be shown to be the account's own is
- * not sent.
+ * REQ-1274 — accounts made before this instant counted their registration at the wizard (the
+ * old rule, the same `reg:<id>`), so they are never counted again at the dashboard; every account
+ * made from here on counts once, at its first dashboard landing.
  */
-export function registrationEventFor(
-  who: PixelSession | null | undefined,
-): PixelEvent | null {
-  if (!who || who.authenticated !== true || !who.user?.id) return null;
-  if (who.superAdmin !== false || who.impersonating !== false) return null;
-  return registrationEvent(who.user.id);
+export const REGISTRATION_AT_DASHBOARD_SINCE = "2026-12-11T22:00:00.000Z";
+
+/** what the registration rule reads off an account's record */
+export interface RegistrationAccount {
+  id: string;
+  createdAt?: string;
+  superAdmin?: boolean | null;
+  /** when its registration was counted (the server's stamp) — once set, never again */
+  registrationReportedAt?: string | null;
+}
+
+/**
+ * REQ-1274 — whether a dashboard landing is this account's registration: its own person on it
+ * (never staff, never a staff member acting as the person, never an invited editor acting in
+ * someone else's account — REQ-229's rule, kept), made since the rule began, and not counted yet.
+ */
+export function registrationDue(
+  account: RegistrationAccount | null | undefined,
+  session: { impersonating: boolean; acting: boolean },
+): boolean {
+  if (!account?.id) return false;
+  if (account.superAdmin === true) return false;
+  if (session.impersonating || session.acting) return false;
+  if (account.registrationReportedAt) return false;
+  const made = Date.parse(account.createdAt ?? "");
+  return Number.isFinite(made) &&
+    made >= Date.parse(REGISTRATION_AT_DASHBOARD_SINCE);
 }
 
 export interface SubscribedPlan {

@@ -3814,6 +3814,7 @@ function BillingTab({ snapshot }: { snapshot: ProfileSnapshot }) {
           featuredId="monster"
           disabled={(p) => p.priceCents > 0 && !hasEmail}
           back="/settings"
+          pxUser={snapshot.user.id}
           note={note}
         />
         {!hasEmail

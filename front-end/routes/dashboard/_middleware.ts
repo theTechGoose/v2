@@ -1,6 +1,8 @@
 import { define } from "../../utils.ts";
 import { loadUser } from "../../lib/auth.ts";
 import { dashboardGateQuestions } from "../../lib/onboarding-gate.ts";
+import { claimRegistration } from "../../lib/pixel-registration.ts";
+import { remoteIp } from "../api/[...path].ts";
 
 /** The dashboard's gate.
  *
@@ -19,6 +21,14 @@ import { dashboardGateQuestions } from "../../lib/onboarding-gate.ts";
  *  The other app pages (the assistant, quotes, settings …) stay reachable: the
  *  wizard's own side trips (the pay page, the sample quote) land there.
  *  REQ-504: "Skip setup for now" defers every open question, so it lands here.
+ *
+ *  REQ-1274 — Raphael, 2026-12-11: "the biggest thing is register complete that happens when the
+ *  user lands on the dashboard." A landing that gets through the gate asks whether it is the
+ *  account's registration (once per account, the backend's stamp); when it is, the app shell
+ *  loads the Meta Pixel for THIS load alone and fires CompleteRegistration. Every other dashboard
+ *  load carries no pixel, as before (REQ-080). The assistant asks the same question
+ *  (routes/assistant/_middleware.ts): the wizard hands a finished setup there, so the account is
+ *  counted on whichever of the two it reaches first.
  */
 export const handler = define.middleware(async (ctx) => {
   const user = await loadUser(ctx.req);
@@ -30,5 +40,7 @@ export const handler = define.middleware(async (ctx) => {
     return new Response(null, { status: 302, headers: { Location: "/welcome" } });
   }
   ctx.state.user = user;
+  const registered = await claimRegistration(ctx.req, user, remoteIp(ctx.info));
+  if (registered) ctx.state.pixelEvents = [registered];
   return await ctx.next();
 });

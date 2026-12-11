@@ -14,197 +14,24 @@
  *    the story reads the requests the page made (`ev`, `eid`, `cd[value]`…).
  * Either way a conversion is "an event of that name, once, with that id".
  */
-import { story, type StoryTools } from "#shots";
+import { story } from "#shots";
 import { answerQuestions } from "../_shared/onboarding-answers.ts";
-
-const JSON_HEADERS = { "content-type": "application/json" };
-const digits = () => String(Math.floor(Math.random() * 9_000_000) + 1_000_000);
-
-interface PixelCall {
-  name: string;
-  id?: string;
-  eventId?: string;
-  params: Record<string, string>;
-}
-
-/** the pixel's events since the last drain — the fake's record or the real loader's requests */
-function watchPixel(page: StoryTools["page"]) {
-  const real: PixelCall[] = [];
-  page.on("request", (req: { url(): string }) => {
-    const u = new URL(req.url());
-    if (u.hostname !== "www.facebook.com" || !u.pathname.startsWith("/tr")) {
-      return;
-    }
-    const params: Record<string, string> = {};
-    for (const [k, v] of u.searchParams) {
-      const m = /^cd\[(.+)\]$/.exec(k);
-      if (m) params[m[1]] = v;
-    }
-    real.push({
-      name: u.searchParams.get("ev") ?? "",
-      id: u.searchParams.get("id") ?? undefined,
-      eventId: u.searchParams.get("eid") ?? undefined,
-      params,
-    });
-  });
-  return async function drain(): Promise<PixelCall[]> {
-    const fake = await page.evaluate(() => {
-      // deno-lint-ignore no-explicit-any
-      const w = globalThis as any;
-      if (!Array.isArray(w.__pmPixel)) return null;
-      const out = w.__pmPixel.slice();
-      w.__pmPixel.length = 0;
-      return out as unknown[][];
-    }).catch(() => null);
-    if (fake) {
-      return fake.map((args: unknown[]): PixelCall => {
-        const [verb, a, b, c] = args as [
-          string,
-          string,
-          Record<string, string>?,
-          { eventID?: string }?,
-        ];
-        if (verb === "init") return { name: "init", id: a, params: {} };
-        return {
-          name: a,
-          params: Object.fromEntries(
-            Object.entries(b ?? {}).map(([k, v]) => [k, String(v)]),
-          ),
-          eventId: c?.eventID,
-        };
-      });
-    }
-    const out = real.slice();
-    real.length = 0;
-    return out;
-  };
-}
-
-/** the pixel id the page booted with: the fake's init call, or the real loader's request */
-function pixelIdOf(calls: PixelCall[]): string | undefined {
-  return calls.find((c) => c.name === "init")?.id ??
-    calls.find((c) => c.name === "PageView")?.id;
-}
-
-const named = (calls: PixelCall[], name: string) =>
-  calls.filter((c) => c.name === name);
-
-/** a frame for the judge AFTER the page settled: the fake loader's ribbon (top left) names every
- *  event the pixel was told, and a key press on the body is the one harmless action that takes a frame */
-const frame = (page: StoryTools["page"]) => page.locator("body").press("Shift");
-
-/** on fakes the ribbon must read what the record says; on the real loader there is no ribbon */
-async function ribbonSays(
-  page: StoryTools["page"],
-  expect: StoryTools["expect"],
-  text: string,
-) {
-  const ribbon = await page.locator("#pm-pixel-fake").textContent({
-    timeout: 5_000,
-  }).catch(() => null);
-  if (ribbon !== null) {
-    expect(
-      ribbon.includes(text),
-      `the ribbon names it: "${ribbon}" has "${text}"`,
-    );
-  }
-}
-
-/** English on this browser: the public pages are Spanish-first (REQ-002) */
-async function english(page: StoryTools["page"], baseUrl: string) {
-  const hosts = new Set([new URL(baseUrl).hostname, "localhost", "127.0.0.1"]);
-  await page.context().addCookies(
-    [...hosts].map((domain) => ({
-      name: "pm_lang",
-      value: "en",
-      domain,
-      path: "/",
-    })),
-  );
-}
-
-/** A fresh account (a new phone each run) signed in on the page's browser context. */
-async function signIn(
-  http: StoryTools["http"],
-  page: StoryTools["page"],
-  baseUrl: string,
-  profile: Record<string, string>,
-) {
-  const phone = `+1512${digits()}`;
-  const r = await http("/api/auth/verify", {
-    method: "POST",
-    headers: JSON_HEADERS,
-    body: JSON.stringify({ phoneNumber: phone, code: "000000" }),
-  });
-  let body = await r.json();
-  let cookie = (r.headers.get("set-cookie") ?? "").split(";")[0];
-  if (body.recoverable === true) {
-    const f = await http("/api/auth/start-fresh", {
-      method: "POST",
-      headers: JSON_HEADERS,
-      body: JSON.stringify({ token: body.recoveryToken }),
-    });
-    body = await f.json();
-    cookie = (f.headers.get("set-cookie") ?? "").split(";")[0];
-  }
-  if (!cookie) {
-    throw new Error(`sign-in: no session cookie (${JSON.stringify(body)})`);
-  }
-  const auth = { ...JSON_HEADERS, cookie };
-  const me = await http("/api/me", {
-    method: "PUT",
-    headers: auth,
-    body: JSON.stringify({ language: "en", ...profile }),
-  });
-  await me.body?.cancel();
-  const [name, value] = cookie.split("=");
-  // the served app answers as 127.0.0.1 (the gate's BASE_URL) AND as localhost (APP_URL, the host
-  // the fake's pay page and the return address are minted on, REQ-057/059): one app, both names
-  const hosts = new Set([new URL(baseUrl).hostname, "localhost", "127.0.0.1"]);
-  await page.context().addCookies([...hosts].flatMap((domain) => [
-    { name, value, domain, path: "/" },
-    { name: "pm_lang", value: "en", domain, path: "/" },
-  ]));
-  return { auth, phone, userId: body.userId as string };
-}
-
-/** a wizard text step: the island may still be hydrating when the input appears (a value typed
- *  before that leaves Continue disabled), so the fill is repeated until Continue takes it */
-async function fillStep(
-  page: StoryTools["page"],
-  selector: string,
-  value: string,
-): Promise<void> {
-  const input = page.locator(selector);
-  await input.waitFor({ timeout: 60_000 });
-  for (let attempt = 0; attempt < 8; attempt++) {
-    await input.fill(value);
-    try {
-      await page.locator("[data-cy='welcome-continue']:not([disabled])")
-        .waitFor({ timeout: 1500 });
-      return;
-    } catch { /* not hydrated yet — fill again */ }
-  }
-  throw new Error(`the wizard never took "${value}" at ${selector}`);
-}
-
-/** REQ-059 — a paid pick goes to the pay page in this tab; pay there (the test card) and follow
- *  the receipt's "Back to DocuMonster" */
-async function pickPayAndGoBack(
-  page: StoryTools["page"],
-  expect: StoryTools["expect"],
-  card: string,
-): Promise<void> {
-  await page.locator(`[data-cy='${card}']`).click();
-  await page.waitForURL(
-    (u: URL) => u.pathname === "/pay/fake" && u.searchParams.has("due"),
-    { timeout: 60_000 },
-  );
-  await expect.see("Test pay page");
-  await page.locator("[data-cy='fake-pay']").click();
-  await expect.see("Paid.");
-  await page.locator("[data-cy='fake-pay-back']").click();
-}
+import {
+  digits,
+  english,
+  fillStep,
+  frame,
+  hasPixel,
+  JSON_HEADERS,
+  named,
+  onFakes,
+  pickPayAndGoBack,
+  pixelIdOf,
+  ribbonSays,
+  signIn,
+  watchPixel,
+  watchSent,
+} from "./_pixel.ts";
 
 Deno.test("REQ-080: the pixel is on the ad funnel's pages — the landing page inits it and tracks PageView — and not on the app's own pages or the customers' documents", (t) =>
   story(t, async ({ page, expect, http, baseUrl }) => {
@@ -236,6 +63,11 @@ Deno.test("REQ-080: the pixel is on the ad funnel's pages — the landing page i
     const reader = await signIn(http, page, baseUrl, { name: "Pixel Reader" });
     // REQ-091: the dashboard sends an account with an onboarding question open back to the wizard — answer them all
     await answerQuestions(http, reader.auth, { name: "Pixel Reader" });
+    // REQ-1274 — the account's FIRST landing past setup is its registration, and that one load
+    // carries the pixel (the next story); every load after it is the app as it always was
+    await page.goto("/dashboard");
+    await page.waitForLoadState("networkidle");
+    await drain();
     for (const path of ["/dashboard", "/terms"]) {
       await page.goto(path);
       await page.waitForLoadState("networkidle");
@@ -293,41 +125,87 @@ Deno.test("REQ-080: Lead fires once when the OTP is sent from the landing page �
     expect.eq(named(calls, "PageView").length, 1, "the reload is a PageView");
   }));
 
-Deno.test("REQ-080: CompleteRegistration fires once when a new account reaches /welcome, and not again on a reload or a later visit", (t) =>
+/**
+ * REQ-1274 — Raphael, 2026-12-11: "the biggest thing is register complete that happens when the
+ * user lands on the dashboard." REQ-080 counted it at the welcome wizard, before a single question
+ * was answered; it is the account's first landing in the app with setup behind it now — here the
+ * dashboard, and in standard-events.e2e.test.ts the assistant (where the wizard hands a skipped or
+ * finished setup). Once per ACCOUNT: the backend stamps the record, so a reload and a browser
+ * that forgot everything count nothing.
+ */
+Deno.test("REQ-1274: CompleteRegistration fires on the account's first landing on the dashboard — once per account: not on the wizard, not on a reload, not after the browser forgot it — and the dashboard carries no pixel on any other load", (t) =>
   story(t, async ({ page, expect, http, baseUrl }) => {
-    const drain = watchPixel(page);
-    const { userId } = await signIn(http, page, baseUrl, {});
+    const sent = watchSent(page);
+    const { auth, userId } = await signIn(http, page, baseUrl, {});
+    // the wizard, where REQ-080 counted it: the pixel is there, the registration is not
     await page.goto("/welcome");
     await page.locator("[data-cy='welcome-continue']").waitFor({
       timeout: 60_000,
     });
+    await sent.until("PageView");
+    await sent.settle();
+    expect.eq(
+      named(sent.take(), "CompleteRegistration").length,
+      0,
+      "not on the wizard",
+    );
+    // setup done: the dashboard opens (REQ-091), and this landing is the registration
+    await answerQuestions(http, auth, { name: "Reg Story" });
+    await page.goto("/dashboard");
+    const regs = await sent.until("CompleteRegistration");
+    expect.eq(new URL(page.url()).pathname, "/dashboard", "on the dashboard");
     await frame(page);
     await ribbonSays(page, expect, "CompleteRegistration");
-    let calls = await drain();
-    const regs = named(calls, "CompleteRegistration");
-    expect.eq(regs.length, 1, "one CompleteRegistration on the wizard");
+    await sent.settle();
+    const landing = sent.take();
+    expect.eq(regs.length, 1, "one CompleteRegistration on the dashboard");
     expect.eq(regs[0].eventId, `reg:${userId}`, "keyed by the account");
-    await page.goto(page.url());
-    await page.locator("[data-cy='welcome-continue']").waitFor({
-      timeout: 60_000,
-    });
-    calls = await drain();
     expect.eq(
-      named(calls, "CompleteRegistration").length,
-      0,
-      "not on the reload",
+      regs[0].params.status,
+      "true",
+      "Meta's own parameter: it completed",
     );
-    await page.goto("/");
-    await page.goto("/welcome");
-    await page.locator("[data-cy='welcome-continue']").waitFor({
-      timeout: 60_000,
-    });
-    calls = await drain();
     expect.eq(
-      named(calls, "CompleteRegistration").length,
-      0,
-      "not on a later visit",
+      named(landing, "CompleteRegistration").length,
+      1,
+      "and only the one",
     );
+    expect.eq(
+      named(landing, "PageView").length,
+      1,
+      "with the load's PageView",
+    );
+    if (await onFakes(page)) {
+      expect.eq(
+        named(landing, "set:autoConfig").map((c) => c.params.value).join(","),
+        "false",
+        "the pixel boots quietly on a page of the app: Meta's own collection of button clicks and page metadata is off",
+      );
+    }
+    expect.eq(
+      await page.locator("script[data-meta-pixel-auto]").count(),
+      0,
+      "and the site-wide events script is not on the dashboard",
+    );
+    const me = await (await http("/api/me", { headers: auth })).json();
+    expect(
+      typeof me.registrationReportedAt === "string",
+      `the account's record keeps when (${me.registrationReportedAt})`,
+    );
+    // a reload: the dashboard as it always was — no pixel at all
+    await page.goto("/dashboard");
+    await page.waitForLoadState("domcontentloaded");
+    expect(!(await hasPixel(page)), "no pixel on the reload");
+    // a browser that forgot everything (the once-per-browser key too): still nothing — it is the account's
+    await page.evaluate(() => localStorage.clear());
+    await page.goto("/dashboard");
+    await page.waitForLoadState("domcontentloaded");
+    expect(!(await hasPixel(page)), "no pixel after the browser forgot");
+    await page.goto("/assistant");
+    await page.waitForLoadState("domcontentloaded");
+    expect(!(await hasPixel(page)), "nor on the assistant");
+    await sent.settle();
+    expect.eq(sent.take().length, 0, "nothing more was sent to the pixel");
   }));
 
 Deno.test("REQ-080: Subscribe fires with the plan's price when the receipt brings the person back with the plan active — from onboarding and from settings", (t) =>
@@ -415,15 +293,17 @@ Deno.test("REQ-080: Subscribe fires with the plan's price when the receipt bring
 
 /**
  * REQ-229 — demo issues test-setup-claims-pixel-staff-registration and demo-lifecycle-m4: a staff
- * login that lands on /welcome, and a staff member impersonating a new account (the session the
- * demo stage's frame runs on), are not that account's CompleteRegistration. The pixel itself still
- * boots on the page (a PageView), so a missing event is the rule, not a missing pixel. Run with
- * SUPERADMIN_BOOTSTRAP_TOKEN set (shots' serve is stamped DENO_DEPLOY=true, REQ-181's note).
+ * login, and a staff member impersonating a new account (the session the demo stage's frame runs
+ * on), are not that account's CompleteRegistration. REQ-1274 moved the registration to the first
+ * landing past setup, so the rule is read there: neither session gets the pixel on the dashboard
+ * at all, neither spends the account's one registration, and the person's own landing afterwards
+ * still counts. Run with SUPERADMIN_BOOTSTRAP_TOKEN set (shots' serve is stamped DENO_DEPLOY=true,
+ * REQ-181's note).
  */
-Deno.test("REQ-229: no CompleteRegistration on /welcome for a staff login, nor for a staff member impersonating a new account", (t) =>
+Deno.test("REQ-229: no CompleteRegistration on the dashboard for a staff login, nor for a staff member impersonating a new account — and the account's own landing afterwards still counts", (t) =>
   story(t, async ({ page, expect, http, baseUrl }) => {
-    const drain = watchPixel(page);
-    const { auth, phone, userId: staffId } = await signIn(
+    const sent = watchSent(page);
+    const { auth, phone } = await signIn(
       http,
       page,
       baseUrl,
@@ -437,42 +317,32 @@ Deno.test("REQ-229: no CompleteRegistration on /welcome for a staff login, nor f
     });
     expect.eq(boot.status, 200, `bootstrap super admin (${await boot.text()})`);
 
-    // Case A: the staff member's own onboarding is still open → /welcome
-    await page.goto("/welcome");
-    await page.locator("[data-cy='welcome-continue']").waitFor({
-      timeout: 60_000,
-    });
+    // Case A: the staff member's own landing — staff are never held at the wizard (REQ-227)
+    await page.goto("/dashboard");
+    await page.waitForLoadState("domcontentloaded");
+    expect.eq(new URL(page.url()).pathname, "/dashboard", "staff land on it");
     await frame(page);
-    let calls = await drain();
-    expect(
-      named(calls, "PageView").length >= 1,
-      "the pixel boots on /welcome",
-    );
+    expect(!(await hasPixel(page)), "a staff login: no pixel on the dashboard");
+    await sent.settle();
+    expect.eq(sent.take().length, 0, "and nothing sent: not a registration");
+    const staff = await (await http("/api/me", { headers: auth })).json();
     expect.eq(
-      named(calls, "CompleteRegistration").length,
-      0,
-      "a staff login is not a registration",
-    );
-    expect.eq(
-      await page.evaluate(
-        (id: string) => localStorage.getItem(`pm:px:reg:${id}`),
-        staffId,
-      ),
+      staff.registrationReportedAt ?? null,
       null,
-      "nothing was spent on the staff account either",
+      "nothing was stamped on the staff account",
     );
 
-    // Case B: the staff member impersonates a brand-new account (the demo stage's session)
+    // Case B: the staff member impersonates a brand-new account that finished setup
     const other = `+1512${digits()}`;
-    await (await http("/api/auth/verify", {
+    const made = await http("/api/auth/verify", {
       method: "POST",
       headers: JSON_HEADERS,
       body: JSON.stringify({ phoneNumber: other, code: "000000" }),
-    })).body?.cancel();
-    const otherId =
-      ((await (await http(`/api/admin/users?q=${other.slice(2)}`, {
-        headers: auth,
-      })).json()) as { id: string }[])[0].id;
+    });
+    const theirCookie = (made.headers.get("set-cookie") ?? "").split(";")[0];
+    const otherId = ((await made.json()) as { userId: string }).userId;
+    const theirs = { ...JSON_HEADERS, cookie: theirCookie };
+    await answerQuestions(http, theirs, { name: "New Owner" });
     const status = await page.evaluate(
       async (id: string) =>
         (await fetch(`/api/admin/impersonate/${id}`, { method: "POST" }))
@@ -480,24 +350,55 @@ Deno.test("REQ-229: no CompleteRegistration on /welcome for a staff login, nor f
       otherId,
     );
     expect.eq(status, 200, "impersonation started");
-    await page.goto("/welcome");
-    await page.locator("[data-cy='welcome-continue']").waitFor({
-      timeout: 60_000,
-    });
-    await frame(page);
-    calls = await drain();
-    expect(named(calls, "PageView").length >= 1, "the pixel boots");
+    await page.goto("/dashboard");
+    await page.waitForLoadState("domcontentloaded");
     expect.eq(
-      named(calls, "CompleteRegistration").length,
-      0,
-      "the staff impersonating a new account is not that account's registration",
+      new URL(page.url()).pathname,
+      "/dashboard",
+      "the account's dashboard, as the staff member",
     );
+    await frame(page);
+    expect(
+      !(await hasPixel(page)),
+      "the staff impersonating a new account: no pixel on its dashboard",
+    );
+    await sent.settle();
     expect.eq(
-      await page.evaluate(
-        (id: string) => localStorage.getItem(`pm:px:reg:${id}`),
-        otherId,
-      ),
+      sent.take().length,
+      0,
+      "and nothing sent: not that account's registration",
+    );
+    let owner = await (await http("/api/me", { headers: theirs })).json();
+    expect.eq(
+      owner.registrationReportedAt ?? null,
       null,
-      "and the account's once-per-browser key was not spent on the staff's browser",
+      "the account's one registration was not spent by the staff",
+    );
+
+    // the person themselves, afterwards: their landing is the registration
+    await page.context().clearCookies();
+    const [name, value] = theirCookie.split("=");
+    const hosts = new Set([
+      new URL(baseUrl).hostname,
+      "localhost",
+      "127.0.0.1",
+    ]);
+    await page.context().addCookies([...hosts].flatMap((domain) => [
+      { name, value, domain, path: "/" },
+      { name: "pm_lang", value: "en", domain, path: "/" },
+    ]));
+    await page.goto("/dashboard");
+    const regs = await sent.until("CompleteRegistration");
+    await frame(page);
+    await ribbonSays(page, expect, "CompleteRegistration");
+    expect.eq(
+      regs.map((r) => r.eventId).join(","),
+      `reg:${otherId}`,
+      "the account's own landing counts, once",
+    );
+    owner = await (await http("/api/me", { headers: theirs })).json();
+    expect(
+      typeof owner.registrationReportedAt === "string",
+      "and now the record keeps it",
     );
   }));

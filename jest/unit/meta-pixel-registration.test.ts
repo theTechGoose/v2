@@ -20,8 +20,9 @@ import {
   FAKE_PIXEL_LOADER,
   pixelBootScript,
   pixelEventScript,
+  REGISTRATION_AT_DASHBOARD_SINCE,
+  registrationDue,
   registrationEvent,
-  registrationEventFor,
   REPLICA_FRAME_NAME,
 } from "../../shared/meta-pixel/pixel";
 
@@ -47,40 +48,25 @@ function windowFor(name: string, framed: boolean) {
 }
 
 describe("REQ-229 CompleteRegistration is the account's own: never staff, never an impersonation, never the demo stage's frame", () => {
-  it("REQ-229 registrationEventFor — the event for a person on their own account; null for a super admin, an impersonation, or an unreadable session", () => {
-    const own = registrationEventFor({
-      authenticated: true,
-      user: { id: "u_1" },
-      superAdmin: false,
-      impersonating: false,
-    });
-    expect(own).toEqual(registrationEvent("u_1"));
+  it("REQ-229 the registration is the account's own person's — never a super admin's, an impersonation's, or nobody's (REQ-1274: the rule, now applied to the dashboard landing)", () => {
+    const account = {
+      id: "u_1",
+      createdAt: new Date(Date.parse(REGISTRATION_AT_DASHBOARD_SINCE) + 1000)
+        .toISOString(),
+    };
+    const own = { impersonating: false, acting: false };
+    expect(registrationDue(account, own)).toBe(true);
 
-    // Case A (pair 4): the staff login lands on /welcome
+    // Case A (pair 4): the staff login
     expect(
-      registrationEventFor({
-        authenticated: true,
-        user: { id: "staff_1" },
-        superAdmin: true,
-        impersonating: false,
-      }),
-    ).toBeNull();
+      registrationDue({ ...account, id: "staff_1", superAdmin: true }, own),
+    ).toBe(false);
     // Case B (pair 9/10, m4): the staff impersonating the customer (the stage frame)
-    expect(
-      registrationEventFor({
-        authenticated: true,
-        user: { id: "cust_1" },
-        superAdmin: false,
-        impersonating: true,
-      }),
-    ).toBeNull();
-    // fail closed: a session that cannot be read is never counted
-    expect(registrationEventFor(null)).toBeNull();
-    expect(registrationEventFor(undefined)).toBeNull();
-    expect(registrationEventFor({ authenticated: false })).toBeNull();
-    expect(
-      registrationEventFor({ authenticated: true, user: { id: "u_2" } }),
-    ).toBeNull();
+    expect(registrationDue(account, { impersonating: true, acting: false }))
+      .toBe(false);
+    // fail closed: an account that cannot be read is never counted
+    expect(registrationDue(null, own)).toBe(false);
+    expect(registrationDue(undefined, own)).toBe(false);
   });
 
   it("REQ-229 the conversion script fires on a top page and NOT inside the demo stage's replica frame (no call, no once-per-browser key spent)", () => {
@@ -89,7 +75,9 @@ describe("REQ-229 CompleteRegistration is the account's own: never staff, never 
     const top = windowFor("", false);
     vm.runInContext(script, top.ctx);
     expect(top.calls).toEqual([
-      ["track", "CompleteRegistration", {}, { eventID: "reg:cust_1" }],
+      ["track", "CompleteRegistration", { status: true }, {
+        eventID: "reg:cust_1",
+      }],
     ]);
 
     const frame = windowFor(REPLICA_FRAME_NAME, true);
@@ -125,14 +113,18 @@ describe("REQ-229 CompleteRegistration is the account's own: never staff, never 
     expect(stage).not.toMatch(/allow-scripts/);
   });
 
-  it("REQ-229 /welcome asks who the session is before it renders CompleteRegistration — no unconditional registrationEvent(user.id)", () => {
+  it("REQ-229 the page never decides alone: the dashboard's gate asks the backend, which reads WHO the session is (REQ-1274 moved the registration there from /welcome)", () => {
     const welcome = read("front-end/routes/welcome.tsx");
-    expect(welcome).not.toMatch(
-      /<MetaPixelEvent event=\{registrationEvent\(user\.id\)\} \/>/,
+    expect(welcome).not.toMatch(/registrationEvent/);
+    const gate = read("front-end/routes/dashboard/_middleware.ts");
+    expect(gate).not.toMatch(/registrationEvent\(/);
+    expect(gate).toMatch(
+      /claimRegistration\(ctx\.req, user, remoteIp\(ctx\.info\)\)/,
     );
-    expect(welcome).toMatch(/registrationForRequest\(ctx\.req\)/);
-    expect(welcome).toMatch(
-      /\{registered \? <MetaPixelEvent event=\{registered\} \/> : null\}/,
+    const endpoint = read("backend/src/users/entrypoints/me-controller/mod.ts");
+    expect(endpoint).toMatch(
+      /impersonating: Boolean\(session\.impersonatorId\)/,
     );
+    expect(endpoint).toMatch(/acting: Boolean\(actor\)/);
   });
 });

@@ -198,7 +198,12 @@ describe("REQ-147 /landing3 is the v3 mock wired to the site's one sources", () 
     const src = read(SECTIONS);
     expect(src).toMatch(/SUPPORT_PHONE_HREF/);
     expect(src).toMatch(/SUPPORT_PHONE_DISPLAY/);
-    expect(src).toMatch(/BUSINESS_ADDRESS/);
+    // REQ-1274 — the address is the one link every page shares (it opens on a map: Meta's
+    // FindLocation), and that link reads it from the one source
+    expect(src).toMatch(/<SiteAddressLink \/>/);
+    expect(read("front-end/components/SiteAddress.tsx")).toMatch(
+      /\{BUSINESS_ADDRESS\}/,
+    );
     expect(src).toMatch(/LEGAL_LINKS/);
     expect(src).toMatch(/data-legal-link/);
     for (const s of [...ALL_SOURCES, CSS3, CSS5].map(read)) {
@@ -328,7 +333,12 @@ describe("REQ-149 /landing5 is the v5 mock: the simple one", () => {
     expect(sticky).toMatch(/href="\/login"/);
     expect(sticky).toMatch(/href="#llamanos"/);
     expect(src).toMatch(/SUPPORT_PHONE_HREF/);
-    expect(src).toMatch(/BUSINESS_ADDRESS/);
+    // REQ-1274 — the address is the one link every page shares (it opens on a map: Meta's
+    // FindLocation), and that link reads it from the one source
+    expect(src).toMatch(/<SiteAddressLink \/>/);
+    expect(read("front-end/components/SiteAddress.tsx")).toMatch(
+      /\{BUSINESS_ADDRESS\}/,
+    );
     expect(src).toMatch(/LEGAL_LINKS/);
   });
 

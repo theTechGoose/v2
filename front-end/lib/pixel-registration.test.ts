@@ -1,11 +1,13 @@
 import { assertEquals } from "@std/assert";
-import { registrationForRequest } from "./pixel-registration.ts";
+import { claimRegistration } from "./pixel-registration.ts";
+import { REGISTRATION_AT_DASHBOARD_SINCE } from "../../shared/meta-pixel/pixel.ts";
 
 /**
- * REQ-229 (demo issues test-setup-claims-pixel-staff-registration, demo-lifecycle-m4) — /welcome's
- * CompleteRegistration is decided from the session's own context (GET /admin/whoami, in process):
- * the account's own session counts; a super admin, an impersonation (the demo stage's frame) or a
- * whoami that fails does not.
+ * REQ-1274 — "the biggest thing is register complete that happens when the user lands on the
+ * dashboard": what the dashboard's gate asks on a landing. The backend (POST /me/registration,
+ * in process) says whether THIS landing is the account's registration; the gate only spares it
+ * the question for an account /me already shows is not due, and hands it what the browser said
+ * of itself. REQ-229's rule stands: a backend that does not answer, or says no, is no event.
  */
 type Fetch = (req: Request) => Response | Promise<Response>;
 const g = globalThis as { __backendFetch?: Fetch };
@@ -17,7 +19,7 @@ async function withBackend<T>(
   const seen: Request[] = [];
   const prev = g.__backendFetch;
   g.__backendFetch = (req) => {
-    seen.push(req);
+    seen.push(req.clone());
     return answer(req);
   };
   try {
@@ -27,9 +29,9 @@ async function withBackend<T>(
   }
 }
 
-const page = () =>
-  new Request("http://app/welcome", {
-    headers: { cookie: "pm_session=sess_1" },
+const page = (cookie = "pm_session=sess_1") =>
+  new Request("http://app/dashboard?welcome=back", {
+    headers: { cookie, "user-agent": "Story/1.0" },
   });
 
 const json = (body: unknown, status = 200) =>
@@ -38,72 +40,203 @@ const json = (body: unknown, status = 200) =>
     headers: { "content-type": "application/json" },
   });
 
-Deno.test("REQ-229 registrationForRequest — the account's own session: CompleteRegistration keyed by the account, asked of /admin/whoami with the session", async () => {
+const madeAfter = new Date(
+  Date.parse(REGISTRATION_AT_DASHBOARD_SINCE) + 3_600_000,
+).toISOString();
+const fresh = { id: "u_1", createdAt: madeAfter };
+
+Deno.test("REQ-1274 claimRegistration — a new account's landing the backend says is its registration: CompleteRegistration keyed by the account, asked with the session and what the browser said of itself", async () => {
   await withBackend(
-    () =>
-      json({
-        authenticated: true,
-        user: { id: "u_1" },
-        superAdmin: false,
-        impersonating: false,
-        impersonator: null,
-      }),
+    () => json({ eventId: "reg:u_1" }),
     async (seen) => {
-      const ev = await registrationForRequest(page());
-      assertEquals(ev, { name: "CompleteRegistration", eventId: "reg:u_1" });
+      const ev = await claimRegistration(
+        page(
+          "pm_session=sess_1; _fbp=fb.1.1765490000000.123456789; _fbc=fb.1.1765490000000.AbCd",
+        ),
+        fresh,
+        "203.0.113.7",
+      );
+      assertEquals(ev, {
+        name: "CompleteRegistration",
+        eventId: "reg:u_1",
+        params: { status: true },
+      });
       assertEquals(seen.length, 1);
-      assertEquals(new URL(seen[0].url).pathname, "/admin/whoami");
+      assertEquals(seen[0].method, "POST");
+      assertEquals(new URL(seen[0].url).pathname, "/me/registration");
       assertEquals(seen[0].headers.get("x-session-id"), "sess_1");
+      assertEquals(await seen[0].json(), {
+        sourceUrl: "http://app/dashboard?welcome=back",
+        userAgent: "Story/1.0",
+        clientIp: "203.0.113.7",
+        fbp: "fb.1.1765490000000.123456789",
+        fbc: "fb.1.1765490000000.AbCd",
+      });
     },
   );
 });
 
-Deno.test("REQ-229 registrationForRequest — a staff login (super admin) is not a registration", async () => {
+Deno.test("REQ-1274 claimRegistration — the backend says no (counted already, staff, a staff member acting as the person): no event", async () => {
   await withBackend(
-    () =>
-      json({
-        authenticated: true,
-        user: { id: "staff" },
-        superAdmin: true,
-        impersonating: false,
-      }),
-    async () => assertEquals(await registrationForRequest(page()), null),
+    () => json({ eventId: null }),
+    async (seen) => {
+      assertEquals(await claimRegistration(page(), fresh), null);
+      assertEquals(
+        seen.length,
+        1,
+        "it was asked: an impersonation is the session's, only the backend knows",
+      );
+    },
+  );
+  // an id that is not this account's is not this account's registration
+  await withBackend(
+    () => json({ eventId: "reg:someone_else" }),
+    async () => assertEquals(await claimRegistration(page(), fresh), null),
   );
 });
 
-Deno.test("REQ-229 registrationForRequest — an impersonation (the demo stage's frame) is not the customer's registration", async () => {
+Deno.test("REQ-1274 claimRegistration — an account /me shows is not due is never asked about: counted, made before the rule began, staff, an editor acting in someone else's account", async () => {
   await withBackend(
-    () =>
-      json({
-        authenticated: true,
-        user: { id: "cust" },
-        superAdmin: false,
-        impersonating: true,
-        impersonator: { id: "staff" },
-      }),
-    async () => assertEquals(await registrationForRequest(page()), null),
+    () => json({ eventId: "reg:u_1" }),
+    async (seen) => {
+      assertEquals(
+        await claimRegistration(page(), {
+          ...fresh,
+          registrationReportedAt: madeAfter,
+        }),
+        null,
+      );
+      assertEquals(
+        await claimRegistration(page(), {
+          id: "u_1",
+          createdAt: "2026-06-01T00:00:00.000Z",
+        }),
+        null,
+      );
+      assertEquals(
+        await claimRegistration(page(), { ...fresh, superAdmin: true }),
+        null,
+      );
+      assertEquals(
+        await claimRegistration(page(), {
+          ...fresh,
+          actor: { id: "editor_1" },
+        }),
+        null,
+      );
+      // the front-end's stand-in user (createdAt 0) and an account with no date at all
+      assertEquals(
+        await claimRegistration(page(), { id: "dev", createdAt: 0 }),
+        null,
+      );
+      assertEquals(await claimRegistration(page(), { id: "u_1" }), null);
+      assertEquals(seen.length, 0, "no backend call for any of them");
+    },
   );
 });
 
-Deno.test("REQ-229 registrationForRequest — fails closed: whoami errors, or no session cookie", async () => {
+Deno.test("REQ-1274 claimRegistration — fails closed: the backend errors, or there is no session cookie", async () => {
   await withBackend(
     () => json({ name: "Boom" }, 500),
-    async () => assertEquals(await registrationForRequest(page()), null),
+    async () => assertEquals(await claimRegistration(page(), fresh), null),
   );
   await withBackend(
     () => {
       throw new Error("down");
     },
-    async () => assertEquals(await registrationForRequest(page()), null),
+    async () => assertEquals(await claimRegistration(page(), fresh), null),
   );
   await withBackend(
-    () => json({ authenticated: true, user: { id: "x" } }),
+    () => json({ eventId: "reg:u_1" }),
     async (seen) => {
       assertEquals(
-        await registrationForRequest(new Request("http://app/welcome")),
+        await claimRegistration(new Request("http://app/dashboard"), fresh),
         null,
       );
       assertEquals(seen.length, 0, "no session, no backend call");
+    },
+  );
+});
+
+Deno.test("REQ-1274 claimRegistration — the assistant's ask: only once setup is behind the account; mid-setup nothing is asked of the backend, and the question is put only for an account that may be due", async () => {
+  await withBackend(
+    () => json({ eventId: "reg:u_1" }),
+    async (seen) => {
+      let asked = 0;
+      const midSetup = () => {
+        asked++;
+        return Promise.resolve(false);
+      };
+      assertEquals(await claimRegistration(page(), fresh, "", midSetup), null);
+      assertEquals([asked, seen.length], [1, 0], "mid-setup: no claim");
+
+      const past = () => {
+        asked++;
+        return Promise.resolve(true);
+      };
+      assertEquals(
+        (await claimRegistration(page(), fresh, "", past))?.eventId,
+        "reg:u_1",
+      );
+      assertEquals([asked, seen.length], [2, 1], "setup behind it: the claim");
+
+      // an account that is not due is never even asked whether setup is behind it
+      assertEquals(
+        await claimRegistration(
+          page(),
+          { ...fresh, registrationReportedAt: madeAfter },
+          "",
+          past,
+        ),
+        null,
+      );
+      assertEquals([asked, seen.length], [2, 1]);
+      // a setup check that fails is not a registration
+      assertEquals(
+        await claimRegistration(
+          page(),
+          fresh,
+          "",
+          () => Promise.reject(new Error("down")),
+        ),
+        null,
+      );
+      assertEquals(seen.length, 1);
+    },
+  );
+});
+
+Deno.test("REQ-1274 claimRegistration — a form posted to the page is not a landing", async () => {
+  await withBackend(
+    () => json({ eventId: "reg:u_1" }),
+    async (seen) => {
+      const post = new Request("http://app/dashboard", {
+        method: "POST",
+        headers: { cookie: "pm_session=sess_1" },
+      });
+      assertEquals(await claimRegistration(post, fresh), null);
+      assertEquals(seen.length, 0);
+    },
+  );
+});
+
+Deno.test("REQ-1274 claimRegistration — only a page the person is LOOKING at is a landing: a script's fetch of the address, or a frame showing it, asks nothing (the event would be stamped and never fired)", async () => {
+  await withBackend(
+    () => json({ eventId: "reg:u_1" }),
+    async (seen) => {
+      const as = (dest: string) =>
+        new Request("http://app/dashboard", {
+          headers: { cookie: "pm_session=sess_1", "sec-fetch-dest": dest },
+        });
+      assertEquals(await claimRegistration(as("empty"), fresh), null);
+      assertEquals(await claimRegistration(as("iframe"), fresh), null);
+      assertEquals(seen.length, 0, "the backend was never asked");
+      // the browser's own navigation is the landing
+      assertEquals(
+        (await claimRegistration(as("document"), fresh))?.eventId,
+        "reg:u_1",
+      );
+      assertEquals(seen.length, 1);
     },
   );
 });

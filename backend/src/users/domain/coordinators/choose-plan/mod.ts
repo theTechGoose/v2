@@ -25,6 +25,7 @@ import { CrmLeadCapture } from "@users/domain/coordinators/crm-lead-capture/mod.
 import { billingScheduleFor, chosen, downgraded, isOneTime, monthlyMemo, type PickBack, planOf, RETURN_LABEL, returnUrlFor, settle, subscriptionRefFor, type SubscriptionView, switchQuote, withSubscription } from "@users/domain/business/plan/mod.ts";
 import type { PlanId } from "@users/dto/plan.ts";
 import type { UserPlan } from "@users/dto/plan.ts";
+import { AccountConversions } from "@users/domain/coordinators/account-conversions/mod.ts"; // REQ-1274
 
 class EmailRequiredError extends Error {
   readonly status = 409;
@@ -43,6 +44,9 @@ export class ChoosePlan {
     private crm: CrmCustomerSync,
     /** REQ-099 — the CRM hears a tier change by the sweep, after the reply; REQ-106 — the paid pick's customer, due and pay link too */
     private leads: CrmLeadCapture,
+    /** REQ-1274 — Purchase + Subscribe to Meta when a read activates the plan; optional so a test
+     *  may build the flow without it */
+    private conversions?: AccountConversions,
   ) {}
 
   /** the plan as it stands — a pending one as the CRM says of its due (REQ-133), a paid one as the
@@ -77,6 +81,7 @@ export class ChoosePlan {
       await this.leads.dropSettleWatch(plan.userId); // REQ-131 — the watch on this due is moot
       await this.leads.enqueueSync(plan.userId);
       await this.leads.enqueueSignupNotice(plan.userId, "paid");
+      await this.conversions?.activated(active); // REQ-1274 — never throws
       return active;
     } catch (e) {
       console.warn(`[choose-plan] ${plan.userId}: the due was not read: ${e instanceof Error ? e.message : String(e)}`);

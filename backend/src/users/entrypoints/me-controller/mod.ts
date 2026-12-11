@@ -30,6 +30,11 @@ import { parseChoosePlan } from "@users/dto/plan.ts";
 import { externalRefFor } from "@users/domain/business/plan/mod.ts"; // REQ-106 — the fake's clock is per account
 import { isDeferrable, skipSetupDeferrals } from "#quote-flow/onboarding-questions.ts"; // REQ-227, REQ-504
 import { LoadProfile } from "@profile/domain/coordinators/load-profile/mod.ts"; // REQ-504
+import { registrationDue, registrationEvent } from "#meta-pixel/pixel.ts"; // REQ-1274
+import { isTrialStart } from "#meta-pixel/standard-events.ts"; // REQ-1274
+import { AccountConversions } from "@users/domain/coordinators/account-conversions/mod.ts"; // REQ-1274
+import { browserContextOf } from "@communication/domain/business/meta-capi/mod.ts"; // REQ-1274
+import { absoluteUrl } from "#quote-flow/site-meta.ts"; // REQ-1274
 
 /** REQ-227 — only a wizard question with a Skip can be deferred: anything else is a 400 */
 class NotDeferrable extends Error {
@@ -63,6 +68,8 @@ export class MeController {
     private transfer: TransferAccount,
     /** REQ-504 — the open questions "Skip setup for now" defers, read off the profile */
     private profile: LoadProfile,
+    /** REQ-1274 — the account's conversions, sent to Meta's Conversions API */
+    private conversions: AccountConversions,
   ) {}
 
   /** REQ-146 — the person's own account first, then every account they administer */
@@ -84,6 +91,41 @@ export class MeController {
     return { ok: true, sessionId: next.id, userId: next.userId };
   }
 
+  /**
+   * REQ-1274 — POST /me/registration: what the dashboard asks on a landing — is THIS the
+   * account's registration (Meta's CompleteRegistration)? Raphael, 2026-12-11: "the biggest thing
+   * is register complete that happens when the user lands on the dashboard." Yes exactly once per
+   * account: the answer carries the pixel's event id (`reg:<account>`) and the record is stamped
+   * (`registrationReportedAt`), so a reload, another browser or a later visit answers null. Never
+   * for an account made before the rule began (those counted at the wizard), a staff login, a
+   * staff member acting as the person, or an invited editor in someone else's account — and none
+   * of those spends the account's one registration.
+   *
+   * A claimed registration is also sent by the server to Meta's Conversions API (AccountConversions),
+   * with the browser the dashboard's server-side render forwards in the optional body —
+   * `{ sourceUrl?, userAgent?, clientIp?, fbp?, fbc? }`, untrusted, cleaned by browserContextOf.
+   * The reply stays `{ eventId }`.
+   */
+  @Post("registration")
+  async registration(@Context() ctx: ExecutionContext) {
+    const { user, session, actor } = await requireSession(ctx, this.sessions, this.users);
+    const due = registrationDue(user, {
+      impersonating: Boolean(session.impersonatorId),
+      acting: Boolean(actor),
+    });
+    if (!due) return ctx.json({ eventId: null });
+    const claimed = await this.users.claimRegistration(user.id);
+    const eventId = claimed ? registrationEvent(user.id).eventId : null;
+    // the server's copy of the same CompleteRegistration, with the browser the dashboard's render
+    // forwarded (untrusted: cleaned) — never a change to the reply
+    if (eventId) {
+      // the body is optional and untrusted (none, garbage, or the render's context): read by hand
+      const body = await optionalBody(ctx);
+      await this.conversions.registered(user.id, browserContextOf(body, absoluteUrl("/dashboard")));
+    }
+    return ctx.json({ eventId });
+  }
+
   /** REQ-054 — the plan this account picked; null until a pick (read as free) */
   @Get("plan")
   async plan(@Context() ctx: ExecutionContext) {
@@ -96,7 +138,12 @@ export class MeController {
   async pickPlan(@Context() ctx: ExecutionContext, @Body() body: unknown) {
     const user = await requireOwner(ctx, this.sessions, this.users); // REQ-146 — billing is the owner's
     const { planId, back, merchant } = parseChoosePlan(body);
-    return await this.choosePlan.choose(user.id, planId, back, merchant);
+    const prior = await this.choosePlan.stored(user.id); // REQ-1274 — a first pick, or the same pending one?
+    const plan = await this.choosePlan.choose(user.id, planId, back, merchant);
+    await this.conversions.picked(user.id, prior, plan, back); // REQ-1274 — StartTrial / InitiateCheckout; never throws
+    // REQ-1274 — the account's first plan is Monster Free: the reply says so (`trialStarted`), and
+    // the page the pick lands on fires the browser's StartTrial with the id the server just used
+    return plan && isTrialStart(prior, plan) ? { ...plan, trialStarted: true } : plan;
   }
 
   /** REQ-058 — the CRM customer this account is: made at sign-up, filled in by onboarding */
