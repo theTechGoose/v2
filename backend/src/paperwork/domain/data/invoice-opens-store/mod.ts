@@ -1,5 +1,5 @@
 import { Injectable } from "#danet/core";
-import { getKv } from "@core/data/kv/mod.ts";
+import { getKv, readMany } from "@core/data/kv/mod.ts";
 import { type InvoiceOpens, nextOpens } from "#documents/invoice-activity.ts";
 
 const PREFIX = "invoice_opens"; // ["invoice_opens", invoiceId] → InvoiceOpens (carries its userId)
@@ -16,6 +16,17 @@ export class InvoiceOpensStore {
   async get(invoiceId: string): Promise<InvoiceOpens | null> {
     const kv = await getKv();
     return (await kv.get<InvoiceOpens>([PREFIX, invoiceId])).value;
+  }
+
+  /** REQ-1242: several invoices' records at once (a customer's page) — batched gets, never a scan */
+  async getMany(invoiceIds: string[]): Promise<Map<string, InvoiceOpens>> {
+    const kv = await getKv();
+    const recs = await readMany<InvoiceOpens>(kv, invoiceIds.map((id) => [PREFIX, id]));
+    const out = new Map<string, InvoiceOpens>();
+    recs.forEach((rec, i) => {
+      if (rec) out.set(invoiceIds[i], rec);
+    });
+    return out;
   }
 
   /**

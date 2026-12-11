@@ -9,6 +9,7 @@ import * as fs from "fs";
 import * as path from "path";
 import {
   buildInvoiceActivity,
+  isDayOnly,
   nextOpens,
   OPEN_BUCKET_MS,
   OPEN_QUIET_MS,
@@ -136,5 +137,49 @@ describe("REQ-1230 wiring", () => {
         expect(typeof dict[key]).toBe("string");
       }
     }
+  });
+});
+
+/**
+ * REQ-1230 REVISION 2 — found 2026-12-11 while putting the list on the customer's page
+ * (REQ-1242): the Record-payment form dates a payment with a day and no time ("2026-12-10").
+ * Sorted as a string that day came ahead of everything timed on it, and read as a timestamp it
+ * was midnight UTC — the evening before in the Americas.
+ */
+describe("REQ-1230 REVISION 2 a payment dated with a day and no time", () => {
+  const sentEmail = { createdAt: iso(T0), channel: "email", status: "sent", kind: "invoice", to: "ana@example.com" };
+  const opens = { ...who, firstAt: iso(T0 + 3_600_000), lastAt: iso(T0 + 3_600_000), countedAt: iso(T0 + 3_600_000), count: 1 };
+
+  test("recorded on that very day (what the Record-payment form sends): it comes after that day's send and open, at the moment it was recorded", () => {
+    const recorded = iso(T0 + 2 * 3_600_000);
+    const list = buildInvoiceActivity({
+      invoice: { status: "paid" },
+      outbox: [sentEmail],
+      opens,
+      payments: [{ receivedAt: "2026-12-10", createdAt: recorded, amount: 6500, method: "zelle" }],
+    });
+    expect(list.map((e) => e.kind)).toEqual(["sent", "opened", "payment"]);
+    expect(list[2].at).toBe(recorded);
+  });
+
+  test("dated back by hand: it keeps its day, with no time — after what is timed on that day, before the next day", () => {
+    const list = buildInvoiceActivity({
+      invoice: { status: "paid" },
+      outbox: [
+        sentEmail,
+        { createdAt: "2026-12-11T10:00:00.000Z", channel: "email", status: "sent", kind: "receipt", to: "ana@example.com" },
+      ],
+      opens: null,
+      payments: [{ receivedAt: "2026-12-10", createdAt: "2026-12-12T09:00:00.000Z", amount: 6500, method: "check" }],
+    });
+    expect(list.map((e) => e.kind)).toEqual(["sent", "payment", "receipt"]);
+    expect(list[1].at).toBe("2026-12-10");
+  });
+
+  test("a day with no time is told apart, and the list shows it as its day alone", () => {
+    expect(isDayOnly("2026-12-10")).toBe(true);
+    expect(isDayOnly(iso(T0))).toBe(false);
+    expect(isDayOnly(undefined)).toBe(false);
+    expect(read("front-end/components/InvoiceActivity.tsx")).toMatch(/if \(isDayOnly\(iso\)\)/);
   });
 });

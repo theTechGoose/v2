@@ -1,6 +1,7 @@
 /** REQ-924 — GET /customers/:id/workspace: everything the customer page shows, for one customer. */
 import type { CustomerCard } from "@crm/dto/customer.ts";
 import type { WorkspaceSummary } from "@analytics/domain/business/customer-workspace/mod.ts";
+import type { ActivityEvent } from "#documents/invoice-activity.ts"; // REQ-1242
 
 export interface WorkspaceInvoice {
   id: string;
@@ -19,6 +20,8 @@ export interface WorkspaceInvoice {
   overdueDays?: number;
   url: string;
   updatedAt: string;
+  /** REQ-1242: what happened on it, oldest first — the list its own screen shows (REQ-1230) */
+  activity: ActivityEvent[];
 }
 
 export interface WorkspaceQuote {

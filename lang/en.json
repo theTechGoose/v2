@@ -6562,6 +6562,7 @@
   "claimAlert.email.body": "DocuMonster can't see your Venmo, Zelle or bank account. Check that the money arrived, then open the invoice and confirm the payment — or answer “Didn't get it” if it hasn't.",
   "claimAlert.email.cta": "Open the invoice",
   "invoiceActivity.title": "Activity",
+  "invoiceActivity.toggle": "Activity ({count})",
   "invoiceActivity.sent.email": "Sent by email to {to}",
   "invoiceActivity.sent.text": "Sent by text to {to}",
   "invoiceActivity.reminder.email": "Reminder emailed to {to}",

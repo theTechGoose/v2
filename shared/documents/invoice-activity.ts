@@ -100,6 +100,41 @@ const MESSAGE_KIND: Record<string, ActivityKind> = {
 const WAITING = new Set(["sent", "viewed", "claimed"]);
 
 /**
+ * REQ-1230 REVISION 2 — a day with no time of day ("2026-12-05"): what the Record-payment form
+ * sends for "received on". Read as a timestamp it would be midnight UTC — the evening before in
+ * the Americas — and as a string it sorts ahead of everything timed on that same day.
+ */
+export function isDayOnly(at: string | undefined): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(at ?? "");
+}
+
+/**
+ * When a payment happened, as exactly as its record knows: `receivedAt` when it carries a time (a
+ * confirmed claim, a card payment); when it is a day only and the payment was recorded on that
+ * very day, the moment it was recorded; else the day alone (a payment dated by hand).
+ */
+export function paymentMoment(p: { receivedAt?: string; createdAt?: string }): string | undefined {
+  if (!p.receivedAt) return p.createdAt;
+  if (!isDayOnly(p.receivedAt)) return p.receivedAt;
+  return p.createdAt?.startsWith(p.receivedAt) ? p.createdAt : p.receivedAt;
+}
+
+/** where an event sorts: a day with no time is the end of that day (after what is timed on it) */
+const sortKey = (at: string | undefined) => (isDayOnly(at) ? `${at}T23:59:59.999Z` : at ?? "");
+
+/**
+ * REQ-1242 — the one event a list shows while it is closed (a customer's page, under each
+ * invoice): whether the customer opened it — "opened", or "not opened yet" while they have it
+ * and never looked — else the latest thing that happened. None when nothing happened.
+ */
+export function activityHeadline(events: ActivityEvent[]): ActivityEvent | null {
+  return events.find((e) => e.kind === "opened") ??
+    events.find((e) => e.kind === "not_opened") ??
+    events[events.length - 1] ??
+    null;
+}
+
+/**
  * An invoice's activity, oldest first: every email and text about it (sent, or not and why),
  * the customer's first open (with the count and the latest), an open "says they paid" claim,
  * and each payment. While the customer has the invoice and never opened it, the list ends with
@@ -143,12 +178,12 @@ export function buildInvoiceActivity(input: {
   for (const p of payments) {
     events.push({
       kind: "payment",
-      at: p.receivedAt ?? p.createdAt,
+      at: paymentMoment(p),
       amountCents: p.amount,
       ...(p.method ? { method: p.method } : {}),
     });
   }
-  events.sort((a, b) => (a.at ?? "").localeCompare(b.at ?? ""));
+  events.sort((a, b) => sortKey(a.at).localeCompare(sortKey(b.at)));
   if (!opens && WAITING.has(invoice.status ?? "")) events.push({ kind: "not_opened" });
   return events;
 }

@@ -38,6 +38,8 @@ import PaymentEditDialog, {
 import InvoiceSendDialog from "../components/InvoiceSendDialog.tsx";
 import CustomerFormDialog from "../components/CustomerForm.tsx";
 import StatementDialog from "../components/StatementDialog.tsx"; // REQ-1214
+import { ActivityRows } from "../components/InvoiceActivity.tsx"; // REQ-1242
+import { activityHeadline } from "../../shared/documents/invoice-activity.ts"; // REQ-1242
 import {
   dispatchFailureCopy,
   dispatchInvoice,
@@ -1204,6 +1206,16 @@ function InvoiceTable(
     onNew: () => void;
   },
 ) {
+  // REQ-1242: the invoices whose events are open (closed, a row shows its headline only)
+  const [openActivity, setOpenActivity] = useState<Set<string>>(() =>
+    new Set()
+  );
+  const toggleActivity = (id: string) =>
+    setOpenActivity((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
   if (!rows.length) {
     return (
       <div class="cws-none">
@@ -1222,7 +1234,10 @@ function InvoiceTable(
     );
   }
   return (
-    <table class="cws-table" data-cy={compact ? "cws-unpaid" : "cws-invoices"}>
+    <table
+      class="cws-table cws-table--inv"
+      data-cy={compact ? "cws-unpaid" : "cws-invoices"}
+    >
       <thead>
         <tr>
           <th>{tFor(lang, "customerWs.col.invoice")}</th>
@@ -1237,24 +1252,52 @@ function InvoiceTable(
       <tbody>
         {rows.map((i) => {
           const pill = invoicePill(i, lang);
-          return (
-            <tr key={i.id} data-cy="cws-invoice-row" data-id={i.id}>
-              <td class="cws-doc">
+          // REQ-1242 — "i want to be able to see the events in customer view -> invoices"
+          const events = i.activity ?? [];
+          const headline = activityHeadline(events);
+          const open = openActivity.has(i.id);
+          return [
+            <tr
+              key={i.id}
+              data-cy="cws-invoice-row"
+              data-id={i.id}
+              class={`cws-inv-row${headline ? " cws-row--has-act" : ""}`}
+            >
+              {
+                /* the cws-c-* classes and data-label: on a phone an invoice is a block, each
+                  figure with its column's name (customer-workspace.css, REQ-1242) */
+              }
+              <td class="cws-doc cws-c-doc">
                 <a href={i.url}>{i.number}</a>
                 {i.title && <small>{i.title}</small>}
               </td>
-              {!compact && <td>{day(i.issuedDate, lang)}</td>}
-              <td>{day(i.dueDate, lang)}</td>
-              <td>
+              {!compact && (
+                <td class="cws-c-sent">{day(i.issuedDate, lang)}</td>
+              )}
+              <td
+                class="cws-c-due"
+                data-label={tFor(lang, "customerWs.col.due")}
+              >
+                {day(i.dueDate, lang)}
+              </td>
+              <td class="cws-c-status">
                 <span class={`cws-pill cws-pill--${pill.cls}`}>
                   {pill.text}
                 </span>
               </td>
-              <td class="num">{money(i.amountCents, lang)}</td>
-              <td class="num">
+              <td
+                class="num cws-c-total"
+                data-label={tFor(lang, "customerWs.col.total")}
+              >
+                {money(i.amountCents, lang)}
+              </td>
+              <td
+                class="num cws-c-balance"
+                data-label={tFor(lang, "customerWs.col.balance")}
+              >
                 <b>{i.balanceCents ? money(i.balanceCents, lang) : "—"}</b>
               </td>
-              <td>
+              <td class="cws-c-act">
                 <div class="cws-rowact">
                   {i.balanceCents > 0
                     ? (
@@ -1270,8 +1313,7 @@ function InvoiceTable(
                           type="button"
                           class="cws-btn cws-btn--outline cws-btn--sm"
                           data-cy="cws-mark-paid"
-                          onClick={() =>
-                            onPay(i.id)}
+                          onClick={() => onPay(i.id)}
                         >
                           {tFor(lang, "customerWs.act.markPaid")}
                         </button>
@@ -1287,8 +1329,36 @@ function InvoiceTable(
                     )}
                 </div>
               </td>
-            </tr>
-          );
+            </tr>,
+            headline && (
+              <tr
+                key={`${i.id}-activity`}
+                class="cws-inv-act"
+                data-cy="cws-invoice-activity"
+                data-id={i.id}
+              >
+                <td colSpan={compact ? 6 : 7}>
+                  <div class="cws-inv-act__in">
+                    <ActivityRows
+                      events={open ? events : [headline]}
+                      lang={lang}
+                    />
+                    <button
+                      type="button"
+                      class="cws-inv-act__toggle"
+                      data-cy="cws-invoice-activity-toggle"
+                      aria-expanded={open}
+                      onClick={() => toggleActivity(i.id)}
+                    >
+                      {tFor(lang, "invoiceActivity.toggle", {
+                        count: String(events.length),
+                      })}
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ),
+          ];
         })}
       </tbody>
     </table>
