@@ -28,6 +28,16 @@
  * trigger runs as that same account, so it finds the token; anybody else pressing "Sync now"
  * gets "off". It is never logged or mailed.
  *
+ * REQ-1280 — Raphael, 2026-12-14: "when we get a new lead can you have quickbase draft an email
+ * saying 'hey we received a lead'". The moment a lead is put in Quickbase — a new row, or a
+ * request added to a record the CRM already had — the team is mailed "Hey, we received a lead"
+ * with who it is, how to reach them, what they answered and the Quickbase record: once per lead,
+ * to the inboxes the site's own "new request" email goes to (`ALERT_TO` below; a script property
+ * of that name replaces the list). The mail is sent here and not by Quickbase's own notifier
+ * because that one speaks only when a row is ADDED: it would say nothing for a person the CRM
+ * already has. A mail that cannot be sent is owed (`m:<lead id>`) and goes out on the next pass;
+ * the lead itself is in Quickbase either way.
+ *
  * No imports: Apps Script has none. Everything the logic reaches outside itself is handed to it
  * (`env`), so jest/unit/fb-leads-sheet.test.ts runs this very file on fakes.
  *
@@ -48,6 +58,9 @@ var FB_LEADS = (function () {
   var ALERT_EVERY_MS = 60 * 60 * 1000;
   /** a minute's pass carries this many at most; the rest wait for the next */
   var MAX_PER_PASS = 40;
+
+  /** REQ-1280 — who is told: the site's team inboxes (backend …/team-inbox DEFAULT_TEAM_INBOX; a test holds the two equal) */
+  var ALERT_TO = "hp@hans.work, rafac@monsterrg.com, amcgill@monsterrg.com";
 
   var LEAD_LABELS = [
     "Lead Key",
@@ -406,9 +419,73 @@ var FB_LEADS = (function () {
     return "created:" + rid;
   }
 
+  // ── REQ-1280: the team's mail ─────────────────────────────────────────────────────────────
+
+  function alertTo(env) {
+    return text(env.props.get("ALERT_TO")) || ALERT_TO;
+  }
+
+  /** "Hey, we received a lead": who, how to reach them, what they answered, the record */
+  function alertOf(lead, merged, url) {
+    var who = lead.name || lead.phone || lead.email || "no name given";
+    var lines = [
+      merged
+        ? "Hey, we received a lead. This one is already in the CRM, so the request was added to the record we had."
+        : "Hey, we received a lead.",
+      "",
+    ];
+    [lead.name, lead.phone, lead.email].forEach(function (v) {
+      if (v) lines.push(v);
+    });
+    lines.push("");
+    lines = lines.concat(lead.notes.split("\n"));
+    lines.push("");
+    lines.push("In Quickbase: " + url);
+    return {
+      subject: "Hey, we received a lead: " + who + (merged ? " (already in the CRM)" : ""),
+      body: lines.join("\n"),
+    };
+  }
+
+  /** mails the team about one carried lead: outcome is "created:<rid>" or "merged:<leads|customers>:<rid>" */
+  function tell(env, lead, outcome, s) {
+    var parts = outcome.split(":");
+    var merged = parts[0] === "merged";
+    var table = merged ? s[parts[1]].id : s.leads.id;
+    var url = "https://" + REALM + "/db/" + table + "?a=dr&rid=" + parts[parts.length - 1];
+    var mail = alertOf(lead, merged, url);
+    env.notify(alertTo(env), mail.subject, mail.body);
+  }
+
+  /** the mail a real lead sends, made of a made-up lead, to one address — nothing touches Quickbase */
+  function sample(env, to) {
+    var lead = leadOfRow({
+      id: "l:0",
+      created_time: env.now().toISOString(),
+      ad_name: "Video 1 Script 1 December 2026",
+      campaign_name: "DM_PR_LEADS_HOUSTON_ES_ASSIST_PILOT",
+      form_name: "DocuMonster Lead Form Dec 2026 v2",
+      is_organic: "false",
+      platform: "fb",
+      "¿cuándo_necesitas_preparar_tu_próxima_cotización_o_factura?": "esta_semana_",
+      "¿cuál_es_tu_función_en_el_negocio?": "Dueño",
+      "¿a_qué_se_dedica_tu_negocio?": "Remodelación",
+      email: "ana@example.com",
+      full_name: "Ana Ejemplo",
+      phone_number: "p:+17135550100",
+    }, env);
+    var mail = alertOf(lead, false, "(a link to the lead's record)");
+    env.notify(
+      to,
+      "[sample] " + mail.subject,
+      mail.body + "\n\nThis is a sample; no lead came in. Real ones go to " + alertTo(env) +
+        " the moment a lead from the Facebook form lands in Quickbase.",
+    );
+  }
+
   // ── the pass ──────────────────────────────────────────────────────────────────────────────
 
-  /** the rows nobody has carried yet, tab by tab */
+  /** the rows with something still to do, tab by tab: not carried yet, or carried with the team's mail owed */
   function pendingRows(env) {
     var all = env.props.all();
     var out = [];
@@ -421,8 +498,10 @@ var FB_LEADS = (function () {
       for (var i = 1; i < values.length; i++) {
         var o = rowObject(header, values[i]);
         var id = strip(o.id);
-        if (!id || all["s:" + id]) continue;
-        out.push(o);
+        if (!id) continue;
+        var carried = all["s:" + id] || "";
+        if (carried && !all["m:" + id]) continue;
+        out.push({ o: o, carried: carried });
       }
     });
     return out;
@@ -431,25 +510,54 @@ var FB_LEADS = (function () {
   function sync(env) {
     var token = env.secret.get("QUICKBASE_TOKEN");
     if (!token) return { status: "off" };
-    var res = { status: "ok", pending: 0, created: 0, merged: 0, already: 0, tests: 0, failed: 0 };
+    var res = {
+      status: "ok",
+      pending: 0,
+      created: 0,
+      merged: 0,
+      already: 0,
+      tests: 0,
+      alerted: 0,
+      failed: 0,
+    };
     try {
       var pending = pendingRows(env);
       res.pending = pending.length;
       var s = null;
-      pending.slice(0, MAX_PER_PASS).forEach(function (o) {
-        var lead = leadOfRow(o, env);
-        if (lead.isTest) {
-          env.props.set("s:" + lead.id, "test");
-          res.tests++;
-          return;
+      var mailError = null;
+      pending.slice(0, MAX_PER_PASS).forEach(function (p) {
+        var lead = leadOfRow(p.o, env);
+        var outcome = p.carried;
+        if (!outcome) {
+          if (lead.isTest) {
+            env.props.set("s:" + lead.id, "test");
+            res.tests++;
+            return;
+          }
+          s = s || schema(env, token);
+          outcome = carry(env, token, s, lead);
+          env.props.set("s:" + lead.id, outcome);
+          if (outcome.indexOf("created:") === 0) res.created++;
+          else if (outcome.indexOf("merged:") === 0) res.merged++;
+          else res.already++;
+          // REQ-1280 — a lead that was already there under its key is no news; the others are owed a mail
+          if (outcome.indexOf("already:") === 0) return;
+          env.props.set("m:" + lead.id, "1");
         }
-        s = s || schema(env, token);
-        var outcome = carry(env, token, s, lead);
-        env.props.set("s:" + lead.id, outcome);
-        if (outcome.indexOf("created:") === 0) res.created++;
-        else if (outcome.indexOf("merged:") === 0) res.merged++;
-        else res.already++;
+        // the mail failing must not keep the next lead out of Quickbase: note it, go on, fail the pass at the end
+        try {
+          s = s || schema(env, token);
+          tell(env, lead, outcome, s);
+          env.props.remove("m:" + lead.id);
+          res.alerted++;
+        } catch (e) {
+          mailError = mailError || new Error(
+            "The lead is in Quickbase, but the team's email about it could not be sent: " +
+              String(e && e.message || e),
+          );
+        }
       });
+      if (mailError) throw mailError;
       if (env.props.get("LAST_ERROR")) env.props.set("LAST_ERROR", "");
       if (res.pending) env.props.set("LAST_OK_AT", env.now().toISOString());
     } catch (e) {
@@ -464,7 +572,7 @@ var FB_LEADS = (function () {
         env.props.set("LAST_ALERT_AT", String(now.getTime()));
         try {
           env.alert(
-            "The Facebook leads sheet could not carry a row to Quickbase.\n\n" + message +
+            "The Facebook leads sheet hit a problem carrying a lead.\n\n" + message +
               "\n\nNothing is lost: the row stays on the sheet and the script tries again every minute. " +
               "This note is sent at most once an hour while the problem lasts.",
           );
@@ -480,7 +588,8 @@ var FB_LEADS = (function () {
     if (res.status === "off") return "off: no Quickbase token is stored.";
     if (res.status === "error") return "failed: " + res.error;
     return "new in Quickbase " + res.created + ", added to an existing record " + res.merged +
-      ", already there " + res.already + ", Meta test leads passed over " + res.tests + ".";
+      ", already there " + res.already + ", Meta test leads passed over " + res.tests +
+      ", team emails sent " + res.alerted + ".";
   }
 
   /** does Quickbase take this token for the CRM app? */
@@ -556,6 +665,9 @@ var FB_LEADS = (function () {
           m,
         );
       },
+      notify: function (to, subject, body) {
+        MailApp.sendEmail(to, subject, body, { name: "DocuMonster leads" });
+      },
       log: function (m) {
         console.log(m);
       },
@@ -569,6 +681,8 @@ var FB_LEADS = (function () {
     rowObject: rowObject,
     leadOfRow: leadOfRow,
     sync: sync,
+    sample: sample,
+    alertTo: alertTo,
     describe: describe,
     checkToken: checkToken,
     googleEnv: googleEnv,
@@ -595,6 +709,7 @@ function onOpen() {
     .addItem("Turn on lead sync…", "turnOnQuickbaseSync")
     .addItem("Sync now", "syncNowFromMenu")
     .addItem("Status", "showSyncStatus")
+    .addItem("Send me a sample lead alert", "sendSampleLeadAlert")
     .addSeparator()
     .addItem("Turn off", "turnOffQuickbaseSync")
     .addToUi();
@@ -633,8 +748,8 @@ function turnOnQuickbaseSync() {
   ScriptApp.newTrigger(FB_LEADS_TRIGGER).timeBased().everyMinutes(1).create();
   var res = syncFacebookLeads();
   ui.alert(
-    "Lead sync is on. A new row reaches Quickbase within a minute.\n\nFirst pass: " +
-      FB_LEADS.describe(res),
+    "Lead sync is on. A new row reaches Quickbase within a minute, and each new lead is emailed to " +
+      FB_LEADS.alertTo(FB_LEADS.googleEnv()) + ".\n\nFirst pass: " + FB_LEADS.describe(res),
   );
 }
 
@@ -655,8 +770,22 @@ function showSyncStatus() {
         : "OFF") +
       ".\nRows looked at so far: " + carried +
       "\nLast row carried: " + (p.LAST_OK_AT || "none yet") +
-      "\nLast problem: " + (p.LAST_ERROR || "none"),
+      "\nLast problem: " + (p.LAST_ERROR || "none") +
+      "\nEach new lead is emailed to: " + (String(p.ALERT_TO || "").trim() || FB_LEADS.alertTo({
+        props: {
+          get: function () {
+            return null;
+          },
+        },
+      })),
   );
+}
+
+/** REQ-1280 — the mail a real lead sends, to whoever clicked; nothing is written anywhere */
+function sendSampleLeadAlert() {
+  var me = Session.getEffectiveUser().getEmail();
+  FB_LEADS.sample(FB_LEADS.googleEnv(), me);
+  SpreadsheetApp.getUi().alert("A sample lead alert was sent to " + me + ".");
 }
 
 function turnOffQuickbaseSync() {

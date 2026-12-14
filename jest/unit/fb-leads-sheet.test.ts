@@ -257,12 +257,17 @@ function deps(over: Any = {}) {
     fakeProps({ QUICKBASE_TOKEN: "tok" + "-fake" });
   const alerts: string[] = [];
   const logs: string[] = [];
+  // REQ-1280 — the team's "we received a lead" mail; `mail.down` makes the sender throw
+  const mails: { to: string; subject: string; body: string }[] = [];
+  const mail = { down: false };
   return {
     qb,
     props,
     secret,
     alerts,
     logs,
+    mails,
+    mail,
     env: {
       sheets: over.sheets ?? [{ name: "Sheet1", values: [HEADER, row()] }],
       fetch: qb.fetch,
@@ -284,6 +289,12 @@ function deps(over: Any = {}) {
           minute: "2-digit",
         }).format(d),
       alert: (m: string) => alerts.push(m),
+      notify: (to: string, subject: string, body: string) => {
+        if (mail.down) {
+          throw new Error("Service invoked too many times for one day: email.");
+        }
+        mails.push({ to, subject, body });
+      },
       log: (m: string) => logs.push(m),
     },
   };
@@ -683,5 +694,235 @@ describe("REQ-1279 a row on the sheet goes to the Quickbase CRM", () => {
     expect(res.status).toBe("error");
     expect(d.alerts[0]).toContain("Lead Source");
     expect(qb.tables[LEADS]).toHaveLength(0);
+  });
+});
+
+// ── REQ-1280 ────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * REQ-1280 — Raphael, 2026-12-14: "when we get a new lead can you have quickbase draft an email
+ * saying 'hey we received a lead'". The moment the script puts a lead in Quickbase it mails the
+ * team — the same inboxes the site's own "new request" email goes to — once per lead.
+ */
+describe("REQ-1280 a new lead mails the team: hey, we received a lead", () => {
+  const TEAM_INBOX_SOURCE = fs.readFileSync(
+    path.join(
+      __dirname,
+      "../../backend/src/communication/domain/business/team-inbox/mod.ts",
+    ),
+    "utf8",
+  );
+  const SITE_TEAM =
+    /DEFAULT_TEAM_INBOX\s*=\s*"([^"]+)"/.exec(TEAM_INBOX_SOURCE)![1];
+
+  test("REQ-1280 a new lead sends one mail to the team, in those words, with who it is, how to reach them, what they answered and the Quickbase record", () => {
+    const F = load();
+    const d = deps();
+    const res = F.sync(d.env);
+    expect(res).toMatchObject({ status: "ok", created: 1, alerted: 1 });
+    expect(d.mails).toHaveLength(1);
+    const m = d.mails[0];
+    expect(m.subject).toBe("Hey, we received a lead: Ana Prueba");
+    const lines = m.body.split("\n");
+    expect(lines[0]).toBe("Hey, we received a lead.");
+    expect(lines).toContain("Ana Prueba");
+    expect(lines).toContain("+17135550101");
+    expect(lines).toContain("ana@example.com");
+    expect(m.body).toContain(
+      'Facebook lead form (instant form "DocuMonster Lead Form Dec 2026"), sent Sun, Dec 13, 2026, 9:15 AM Houston time',
+    );
+    expect(m.body).toContain(
+      "Ad: Video 1 Script 1 December 2026 · campaign DM_PR_LEADS_HOUSTON_ES_ASSIST_PILOT",
+    );
+    expect(m.body).toContain(
+      "Next quote or invoice needed: En los próximos 30 días",
+    );
+    expect(m.body).toContain("Role in the business: Encargado");
+    expect(m.body).toContain("What the business does: Construcsion");
+    const rid = d.qb.tables[LEADS][0]["3"].value;
+    expect(lines[lines.length - 1]).toBe(
+      `In Quickbase: https://paperworkmonster.quickbase.com/db/${LEADS}?a=dr&rid=${rid}`,
+    );
+  });
+
+  test("REQ-1280 it goes to the inboxes the site's own new-request email goes to — the two lists are one", () => {
+    const F = load();
+    const d = deps();
+    F.sync(d.env);
+    expect(d.mails[0].to).toBe(SITE_TEAM);
+    expect(SITE_TEAM.split(",")).toHaveLength(3);
+  });
+
+  test("REQ-1280 another list can be set without touching the script (ALERT_TO)", () => {
+    const F = load();
+    const d = deps({ props: fakeProps({ ALERT_TO: " leads@example.com " }) });
+    F.sync(d.env);
+    expect(d.mails[0].to).toBe("leads@example.com");
+  });
+
+  test("REQ-1280 one mail per lead: the next pass sends nothing, and two leads in one pass send two", () => {
+    const F = load();
+    const d = deps();
+    F.sync(d.env);
+    F.sync(d.env);
+    expect(d.mails).toHaveLength(1);
+    d.env.sheets[0].values.push(
+      row({
+        id: "l:1000000000000002",
+        phone_number: "p:+17135550102",
+        full_name: "Luis Prueba",
+      }),
+      row({
+        id: "l:1000000000000003",
+        phone_number: "p:+17135550103",
+        full_name: "Marta Prueba",
+      }),
+    );
+    expect(F.sync(d.env)).toMatchObject({ created: 2, alerted: 2 });
+    expect(d.mails.map((m: Any) => m.subject)).toEqual([
+      "Hey, we received a lead: Ana Prueba",
+      "Hey, we received a lead: Luis Prueba",
+      "Hey, we received a lead: Marta Prueba",
+    ]);
+  });
+
+  test("REQ-1280 a lead from somebody already in the CRM mails too, says so, and points at the record that was there", () => {
+    const F = load();
+    const cold = {
+      "3": { value: 321 },
+      "6": { value: "some-other-key" },
+      "9": { value: "+1 (713) 555-0101" },
+      "19": { value: "" },
+    };
+    const d = deps({ qb: fakeQuickbase({ leads: [cold] }) });
+    expect(F.sync(d.env)).toMatchObject({ merged: 1, alerted: 1 });
+    expect(d.mails).toHaveLength(1);
+    expect(d.mails[0].subject).toBe(
+      "Hey, we received a lead: Ana Prueba (already in the CRM)",
+    );
+    expect(d.mails[0].body.split("\n")[0]).toBe(
+      "Hey, we received a lead. This one is already in the CRM, so the request was added to the record we had.",
+    );
+    expect(d.mails[0].body).toContain(
+      `https://paperworkmonster.quickbase.com/db/${LEADS}?a=dr&rid=321`,
+    );
+    // and a customer's record is in the Customers table
+    const customer = {
+      "3": { value: 77 },
+      "10": { value: "+1 (713) 555-0101" },
+      "31": { value: "" },
+    };
+    const c = deps({ qb: fakeQuickbase({ customers: [customer] }) });
+    F.sync(c.env);
+    expect(c.mails[0].body).toContain(
+      `https://paperworkmonster.quickbase.com/db/${CUSTOMERS}?a=dr&rid=77`,
+    );
+  });
+
+  test("REQ-1280 nothing is mailed for a lead that was already in Quickbase under its key, nor for Meta's test lead", () => {
+    const F = load();
+    const existing = {
+      "3": { value: 5059 },
+      "6": { value: "b098ac8d-601e-57cc-815f-ad1e3796255d" },
+      "9": { value: "+1 (713) 555-0101" },
+      "19": { value: "" },
+    };
+    const d = deps({
+      qb: fakeQuickbase({ leads: [existing] }),
+      sheets: [{ name: "Sheet1", values: [HEADER, row(), TEST_LEAD] }],
+    });
+    expect(F.sync(d.env)).toMatchObject({ already: 1, tests: 1, alerted: 0 });
+    expect(d.mails).toEqual([]);
+  });
+
+  test("REQ-1280 a lead with no name is called by its phone", () => {
+    const F = load();
+    const d = deps({
+      sheets: [{ name: "Sheet1", values: [HEADER, row({ full_name: "" })] }],
+    });
+    F.sync(d.env);
+    expect(d.mails[0].subject).toBe("Hey, we received a lead: +17135550101");
+  });
+
+  test("REQ-1280 the mail could not be sent: the lead is in Quickbase once, the mail is owed and goes out on the next pass — once", () => {
+    const F = load();
+    const d = deps();
+    d.mail.down = true;
+    const first = F.sync(d.env);
+    expect(first.status).toBe("error");
+    expect(first.error).toContain("email");
+    expect(d.qb.tables[LEADS]).toHaveLength(1);
+    expect(d.mails).toEqual([]);
+    const second = F.sync(d.env); // still down a minute later
+    expect(second.status).toBe("error");
+    expect(d.qb.tables[LEADS]).toHaveLength(1);
+    expect(posts(d.qb)).toHaveLength(1);
+    d.mail.down = false;
+    expect(F.sync(d.env)).toMatchObject({
+      status: "ok",
+      created: 0,
+      alerted: 1,
+    });
+    expect(d.mails).toHaveLength(1);
+    expect(d.mails[0].subject).toBe("Hey, we received a lead: Ana Prueba");
+    expect(d.mails[0].body).toContain(
+      `?a=dr&rid=${d.qb.tables[LEADS][0]["3"].value}`,
+    );
+    expect(F.sync(d.env)).toMatchObject({ pending: 0 });
+    expect(d.mails).toHaveLength(1);
+  });
+
+  test("REQ-1280 the mail failing for one lead does not lose the next: both are in Quickbase and both are mailed once the mail is back", () => {
+    const F = load();
+    const d = deps({
+      sheets: [{
+        name: "Sheet1",
+        values: [
+          HEADER,
+          row(),
+          row({
+            id: "l:1000000000000002",
+            phone_number: "p:+17135550102",
+            full_name: "Luis Prueba",
+          }),
+        ],
+      }],
+    });
+    d.mail.down = true;
+    F.sync(d.env);
+    d.mail.down = false;
+    F.sync(d.env);
+    F.sync(d.env);
+    expect(d.qb.tables[LEADS]).toHaveLength(2);
+    expect(d.mails.map((m: Any) => m.subject).sort()).toEqual([
+      "Hey, we received a lead: Ana Prueba",
+      "Hey, we received a lead: Luis Prueba",
+    ]);
+  });
+
+  test("REQ-1280 as Google runs it, the mail is sent with MailApp under a sender name that is not a person's, and the menu can send a sample to whoever asks", () => {
+    const body = SOURCE.replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(body).toMatch(
+      /notify:\s*function\s*\(to, subject, body\)\s*\{\s*MailApp\.sendEmail\(to, subject, body, \{\s*name: "DocuMonster leads"\s*\}\);/,
+    );
+    expect(body).toMatch(
+      /addItem\("Send me a sample lead alert", "sendSampleLeadAlert"\)/,
+    );
+    expect(body).toMatch(/function sendSampleLeadAlert\(\)/);
+  });
+
+  test("REQ-1280 the sample is the same mail a real lead sends, marked as a sample, to one address only", () => {
+    const F = load();
+    const d = deps();
+    F.sample(d.env, "me@example.com");
+    expect(d.mails).toHaveLength(1);
+    expect(d.mails[0].to).toBe("me@example.com");
+    expect(d.mails[0].subject).toBe(
+      "[sample] Hey, we received a lead: Ana Ejemplo",
+    );
+    expect(d.mails[0].body).toContain("Hey, we received a lead.");
+    expect(d.mails[0].body).toContain("This is a sample");
+    expect(d.mails[0].body).toContain(SITE_TEAM);
+    expect(d.qb.calls).toHaveLength(0);
   });
 });
