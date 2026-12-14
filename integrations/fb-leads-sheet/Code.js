@@ -34,9 +34,11 @@
  * with who it is, how to reach them, what they answered and the Quickbase record: once per lead,
  * to the inboxes the site's own "new request" email goes to (`ALERT_TO` below; a script property
  * of that name replaces the list). The mail is sent here and not by Quickbase's own notifier
- * because that one speaks only when a row is ADDED: it would say nothing for a person the CRM
- * already has. A mail that cannot be sent is owed (`m:<lead id>`) and goes out on the next pass;
- * the lead itself is in Quickbase either way.
+ * because this is where the whole event is known: a "record added" rule in Quickbase says
+ * nothing for a person the CRM already has (no row is added — the request goes onto their
+ * record, in Leads or in Customers), and covering that would take more rules on two tables, set
+ * by hand in Quickbase's settings, where no test reaches them. A mail that cannot be sent is
+ * owed (`m:<lead id>`) and goes out on the next pass; the lead itself is in Quickbase either way.
  *
  * No imports: Apps Script has none. Everything the logic reaches outside itself is handed to it
  * (`env`), so jest/unit/fb-leads-sheet.test.ts runs this very file on fakes.
