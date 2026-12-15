@@ -3,6 +3,10 @@ import { InvoiceStore } from "@paperwork/domain/data/invoice-store/mod.ts";
 import { CustomerStore } from "@crm/domain/data/customer-store/mod.ts";
 import { ConfirmPayment } from "@paperwork/domain/coordinators/confirm-payment/mod.ts";
 import type { Invoice, PaymentMethod } from "@paperwork/dto/invoice.ts";
+import {
+  DUPLICATE_REFERENCE,
+  type DuplicatePayment,
+} from "#documents/payment-reference.ts"; // REQ-1283
 
 export interface UtteranceInput {
   /** Free-form transcript from a voice memo, e.g. "Got paid $1,200 cash
@@ -34,6 +38,9 @@ export interface UtteranceResult {
   disambiguation?: Array<{ invoiceId: string; label: string; amount: number; customerName?: string }>;
   /** What we extracted from the transcript / photo, for caller debugging. */
   parsed: ParsedUtterance;
+  /** REQ-1283: the reference number is already on this payment — nothing was
+   *  recorded and the matched invoice is as it was. */
+  duplicate?: DuplicatePayment;
 }
 
 /**
@@ -72,11 +79,19 @@ export class RecordPaymentFromUtterance {
     const candidates = await this.findCandidates(userId, parsed);
     if (candidates.length === 1) {
       const match = candidates[0];
+      const method = parsed.method ?? "cash";
+      // REQ-1283: a number already on a payment — asked before the claim is
+      // stamped, so the invoice is not left "claimed" by a refused entry
+      const duplicate = await this.confirm.duplicateOf(userId, match.id, {
+        reference: parsed.reference,
+        method,
+      });
+      if (duplicate) return { parsed, matchedInvoiceId: match.id, duplicate };
       // Stamp the intent first so ConfirmPayment can pick it up.
       await this.invoices.update(match.id, userId, {
         status: "claimed",
         paymentIntent: {
-          method: parsed.method ?? "cash",
+          method,
           amount: match.amount ?? parsed.amount ?? 0,
           ...(parsed.reference ? { reference: parsed.reference } : {}),
           claimedAt: new Date().toISOString(),
@@ -84,6 +99,14 @@ export class RecordPaymentFromUtterance {
         },
       });
       const confirmRes = await this.confirm.run(userId, match.id);
+      if (confirmRes.duplicate) { // lost a race to the same number: undo the stamp
+        await this.unstamp(userId, match);
+        return {
+          parsed,
+          matchedInvoiceId: match.id,
+          duplicate: confirmRes.duplicate,
+        };
+      }
       return {
         parsed,
         matchedInvoiceId: match.id,
@@ -107,7 +130,20 @@ export class RecordPaymentFromUtterance {
     userId: string,
     invoiceId: string,
     payment: { amountCents: number; method: PaymentMethod; reference?: string; payerHint?: string },
-  ): Promise<{ ok: boolean; reason?: string; paymentId?: string }> {
+  ): Promise<{
+    ok: boolean;
+    reason?: string;
+    paymentId?: string;
+    /** REQ-1283: with reason `duplicate_reference` — the payment that has it */
+    duplicate?: DuplicatePayment;
+  }> {
+    // REQ-1283: asked before the claim is stamped (see `run`)
+    const duplicate = await this.confirm.duplicateOf(userId, invoiceId, {
+      reference: payment.reference,
+      method: payment.method,
+    });
+    if (duplicate) return { ok: false, reason: DUPLICATE_REFERENCE, duplicate };
+    const before = await this.invoices.getOwned(invoiceId, userId);
     await this.invoices.update(invoiceId, userId, {
       status: "claimed",
       paymentIntent: {
@@ -118,7 +154,23 @@ export class RecordPaymentFromUtterance {
         ...(payment.payerHint ? { claimedBy: payment.payerHint } : {}),
       },
     });
-    return await this.confirm.run(userId, invoiceId);
+    const res = await this.confirm.run(userId, invoiceId);
+    if (res.duplicate) await this.unstamp(userId, before);
+    return res;
+  }
+
+  /** REQ-1283: the invoice back as it was before a recorder stamped its claim */
+  private async unstamp(userId: string, before: Invoice): Promise<void> {
+    await this.invoices.update(before.id, userId, {
+      status: before.status,
+      paymentIntent: before.paymentIntent ?? null,
+    }).catch((e) =>
+      console.warn(
+        `[payments] could not restore invoice ${before.id}: ${
+          (e as Error).message
+        }`,
+      )
+    );
   }
 
   private async findCandidates(userId: string, parsed: ParsedUtterance): Promise<Invoice[]> {

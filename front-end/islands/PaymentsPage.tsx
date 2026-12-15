@@ -28,6 +28,10 @@ import { paidHow } from "../../shared/documents/paid-how.ts"; // REQ-928
 import Backdrop from "../components/Backdrop.tsx";
 import MarkPaidDialog from "../components/MarkPaidDialog.tsx"; // REQ-930
 import { confirmPaymentInit } from "../lib/mark-paid.ts"; // REQ-930
+import {
+  duplicateFromResponse,
+  type DuplicatePayment,
+} from "../lib/duplicate-payment.ts"; // REQ-1283
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { createPortal } from "preact/compat"; // REQ-1231
 import type { VNode } from "preact";
@@ -1319,11 +1323,14 @@ function ClaimCard(
 
   // REQ-930: "Got it" opens the Mark as paid modal for the reference number
   const [markPaidOpen, setMarkPaidOpen] = useState(false);
+  // REQ-1283: Mark as paid was refused — the number is already on this payment
+  const [duplicate, setDuplicate] = useState<DuplicatePayment | null>(null);
 
   async function act(action: "confirm" | "reject", reference = "") {
     if (busy) return;
     setBusy(true);
     setFailed(false);
+    setDuplicate(null);
     const url = action === "confirm"
       ? `/api/invoices/${c.invoiceId}/confirm-payment`
       : `/api/invoices/${c.invoiceId}/reject-claim`;
@@ -1334,9 +1341,11 @@ function ClaimCard(
           ? confirmPaymentInit(reference)
           : { method: "POST", credentials: "include" },
       );
-      await r.body?.cancel();
+      // REQ-1283: a refusal for a number already recorded is the pop-up
+      const dup = await duplicateFromResponse(r);
       if (!r.ok) {
-        setFailed(true);
+        if (dup) setDuplicate(dup);
+        else setFailed(true);
         return;
       }
       setMarkPaidOpen(false);
@@ -1410,6 +1419,8 @@ function ClaimCard(
           initialReference={c.reference}
           busy={busy}
           failed={failed}
+          duplicate={duplicate}
+          onDuplicateClose={() => setDuplicate(null)}
           onCancel={() => setMarkPaidOpen(false)}
           onConfirm={(ref) => act("confirm", ref)}
         />

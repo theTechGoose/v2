@@ -9,6 +9,7 @@ import {
   Put,
   Query,
 } from "#danet/core";
+import { duplicateReferenceBody } from "#documents/payment-reference.ts"; // REQ-1283
 import type { ExecutionContext } from "#danet/core";
 import { InvoiceStore } from "@paperwork/domain/data/invoice-store/mod.ts";
 import { CustomerStore } from "@crm/domain/data/customer-store/mod.ts";
@@ -1015,6 +1016,10 @@ export class InvoiceController {
       ? body.reference
       : undefined;
     const result = await this.confirm.run(user.id, id, { reference });
+    // REQ-1283: the number is already on a payment — the body the pop-up reads
+    if (result.duplicate) {
+      return ctx.json(duplicateReferenceBody(result.duplicate), 409);
+    }
     return ctx.json(result, result.ok ? 200 : 409);
   }
 

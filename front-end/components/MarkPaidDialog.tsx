@@ -20,6 +20,8 @@ import { createPortal } from "preact/compat";
 import { useEffect, useRef, useState } from "preact/hooks";
 import Backdrop from "./Backdrop.tsx";
 import { type Lang, tFor } from "../lib/i18n.ts";
+import DuplicatePaymentDialog from "./DuplicatePaymentDialog.tsx"; // REQ-1283
+import type { DuplicatePayment } from "../lib/duplicate-payment.ts"; // REQ-1283
 
 const LINE = "var(--border,#d8dcd5)";
 const GREEN = "var(--brand-green,#519843)";
@@ -27,13 +29,27 @@ const INK = "var(--fg,#144852)";
 const MUTED = "var(--fg-muted,#6b7560)";
 
 export default function MarkPaidDialog(
-  { lang, initialReference, busy, failed, onCancel, onConfirm }: {
+  {
+    lang,
+    initialReference,
+    busy,
+    failed,
+    duplicate,
+    onDuplicateClose,
+    onCancel,
+    onConfirm,
+  }: {
     lang: Lang;
     /** the customer's claimed reference, when they gave one */
     initialReference?: string;
     busy: boolean;
     /** the last confirm failed — say so and stay open */
     failed: boolean;
+    /** REQ-1283: the last confirm was refused because this payment already
+     *  has the reference number — shown as the pop-up, over this dialog */
+    duplicate?: DuplicatePayment | null;
+    /** REQ-1283: the pop-up's OK — the host clears `duplicate` */
+    onDuplicateClose?: () => void;
     onCancel: () => void;
     /** the reference to record, trimmed ("" = none) */
     onConfirm: (reference: string) => void | Promise<void>;
@@ -130,6 +146,18 @@ export default function MarkPaidDialog(
             </button>
           </div>
         </form>
+        {duplicate && (
+          <DuplicatePaymentDialog
+            lang={lang}
+            existing={duplicate}
+            onClose={() => {
+              onDuplicateClose?.();
+              // back on the number to correct
+              field.current?.focus();
+              field.current?.select();
+            }}
+          />
+        )}
       </div>
     </Backdrop>
   );

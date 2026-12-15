@@ -19,6 +19,11 @@ import { useRef, useState } from "preact/hooks";
 import { paymentEditDirty } from "../../shared/documents/invoice-form.ts"; // REQ-1218
 import Backdrop from "./Backdrop.tsx";
 import { type PaymentMethod, paymentsClient } from "../clients/payments.ts";
+import DuplicatePaymentDialog from "./DuplicatePaymentDialog.tsx"; // REQ-1283
+import {
+  duplicateFromError,
+  type DuplicatePayment,
+} from "../lib/duplicate-payment.ts"; // REQ-1283
 import { type Lang, tFor } from "../lib/i18n.ts";
 import { formatLongDate } from "../../shared/quote-flow/format-helpers.ts";
 import { paymentEditRules } from "../../shared/documents/payment-edit.ts";
@@ -107,6 +112,10 @@ export default function PaymentEditDialog(
   const [err, setErr] = useState<string | null>(null);
   const [overAsk, setOverAsk] = useState<string | null>(null);
   const [askDelete, setAskDelete] = useState(false);
+  // REQ-1283: the reference was changed to a number another payment has —
+  // the pop-up names that payment; nothing was saved.
+  const [duplicate, setDuplicate] = useState<DuplicatePayment | null>(null);
+  const referenceField = useRef<HTMLInputElement>(null);
   // REQ-1218: a correction being typed is not closed by a click outside the
   // box; `kept` is the line that says it is still there after such a click.
   const opened = useRef(form);
@@ -159,8 +168,10 @@ export default function PaymentEditDialog(
       await paymentsClient.update(payment.id, v.patch);
       await onDone("saved");
     } catch (e) {
+      const dup = duplicateFromError(e); // REQ-1283
       const over = overpaymentFromError(e);
-      if (over && !over.ok) showRefusal(over);
+      if (dup) setDuplicate(dup);
+      else if (over && !over.ok) showRefusal(over);
       else setErr(refusalText(lang, e, "paymentEdit.errSave"));
       setBusy(false);
     }
@@ -306,6 +317,7 @@ export default function PaymentEditDialog(
           <input
             type="text"
             data-cy="pay-edit-reference"
+            ref={referenceField}
             value={form.reference}
             disabled={busy}
             onInput={(e) =>
@@ -429,6 +441,17 @@ export default function PaymentEditDialog(
                 </div>
               )}
           </div>
+        )}
+        {duplicate && (
+          <DuplicatePaymentDialog
+            lang={lang}
+            existing={duplicate}
+            onClose={() => {
+              setDuplicate(null);
+              referenceField.current?.focus();
+              referenceField.current?.select();
+            }}
+          />
         )}
       </form>
     </Backdrop>

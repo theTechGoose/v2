@@ -19,6 +19,11 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { paymentReceivedDirty } from "../../shared/documents/invoice-form.ts"; // REQ-1218
 import { type PaymentMethod, paymentsClient } from "../clients/payments.ts";
+import DuplicatePaymentDialog from "./DuplicatePaymentDialog.tsx"; // REQ-1283
+import {
+  type DuplicatePayment,
+  duplicateFromError,
+} from "../lib/duplicate-payment.ts"; // REQ-1283
 import { type Lang, tFor } from "../lib/i18n.ts";
 import { formatLongDate } from "../../shared/quote-flow/format-helpers.ts";
 import {
@@ -89,6 +94,10 @@ export default function PaymentReceivedForm(
   // REQ-551: the "record it anyway?" question, when the amount is above
   // the balance.
   const [overAsk, setOverAsk] = useState<string | null>(null);
+  // REQ-1283: the reference number is already on a payment — the pop-up
+  // names it; nothing was recorded and the form keeps what was typed.
+  const [duplicate, setDuplicate] = useState<DuplicatePayment | null>(null);
+  const referenceField = useRef<HTMLInputElement>(null);
 
   // REQ-1218: the form as it opened (the balance and today are prefilled —
   // not the person's work); anything beyond that is theirs to keep.
@@ -160,8 +169,10 @@ export default function PaymentReceivedForm(
       });
       await onSaved(v.cents);
     } catch (e) {
+      const dup = duplicateFromError(e); // REQ-1283
       const over = overpaymentFromError(e);
-      if (over && !over.ok) showRefusal(over);
+      if (dup) setDuplicate(dup);
+      else if (over && !over.ok) showRefusal(over);
       else setErr(paymentErrorText(lang, e));
     } finally {
       setBusy(false);
@@ -249,6 +260,7 @@ export default function PaymentReceivedForm(
         <input
           type="text"
           data-cy="pay-received-reference"
+          ref={referenceField}
           value={reference}
           onInput={(e) => setReference((e.target as HTMLInputElement).value)}
           style={fieldStyle}
@@ -307,6 +319,18 @@ export default function PaymentReceivedForm(
           {tFor(lang, "invoicesPage.pay.cancel")}
         </button>
       </div>
+      {duplicate && (
+        <DuplicatePaymentDialog
+          lang={lang}
+          existing={duplicate}
+          onClose={() => {
+            setDuplicate(null);
+            // back on the number to correct
+            referenceField.current?.focus();
+            referenceField.current?.select();
+          }}
+        />
+      )}
     </form>
   );
 }

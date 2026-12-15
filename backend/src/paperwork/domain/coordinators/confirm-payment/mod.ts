@@ -32,6 +32,14 @@ import { SITE_ORIGIN } from "#quote-flow/site-meta.ts";
 import { percentLabel } from "#payments/card-fee.ts"; // REQ-1228
 import { paymentDetailsEmailHtml } from "#documents/payment-details.ts"; // REQ-1259
 import {
+  DUPLICATE_REFERENCE,
+  type DuplicatePayment,
+} from "#documents/payment-reference.ts"; // REQ-1283
+import {
+  findDuplicatePayment,
+  recordOnce,
+} from "@paperwork/domain/coordinators/duplicate-reference/mod.ts"; // REQ-1283
+import {
   customerOnDocument,
   docRef,
   docTitle,
@@ -75,6 +83,33 @@ export class ConfirmPayment {
     private logos: LoadBusinessLogo = new LoadBusinessLogo(),
   ) {}
 
+  private referenceStores() {
+    return {
+      payments: this.payments,
+      invoices: this.invoices,
+      customers: this.customers,
+    };
+  }
+
+  /**
+   * REQ-1283: the payment that already has this reference number, were a
+   * payment of `method` recorded on the invoice — asked by the chat, voice
+   * and photo recorders BEFORE they stamp a claim on it. Null: none.
+   */
+  async duplicateOf(
+    userId: string,
+    invoiceId: string,
+    entry: { reference?: string; method: PaymentMethod },
+  ): Promise<DuplicatePayment | null> {
+    if (!entry.reference) return null;
+    const invoice = await this.invoices.getOwned(invoiceId, userId);
+    return await findDuplicatePayment(this.referenceStores(), userId, {
+      reference: entry.reference,
+      method: mapMethod(entry.method),
+      customerId: invoice.customerId,
+    });
+  }
+
   async run(
     userId: string,
     invoiceId: string,
@@ -87,7 +122,14 @@ export class ConfirmPayment {
        *  the payment so its amount, method and invoice stay as charged. */
       processor?: "stripe" | "square";
     } = {},
-  ): Promise<{ ok: boolean; reason?: string; paymentId?: string }> {
+  ): Promise<{
+    ok: boolean;
+    reason?: string;
+    paymentId?: string;
+    /** REQ-1283: with reason `duplicate_reference` — the payment that
+     *  already has the number; nothing was recorded, the claim stays */
+    duplicate?: DuplicatePayment;
+  }> {
     const invoice = await this.invoices.getOwned(invoiceId, userId);
     if (invoice.status === "paid") {
       return { ok: true, reason: "already_paid" };
@@ -102,7 +144,7 @@ export class ConfirmPayment {
     const cardFee = cardFeeOf(intent);
 
     // 1. Mint the Payment row.
-    const payment = await this.payments.create(userId, {
+    const row = {
       invoiceId: invoice.id,
       amount: intent.amount,
       method: mapMethod(intent.method),
@@ -115,7 +157,31 @@ export class ConfirmPayment {
           surchargePercentTenths: cardFee.percentTenths,
         }
         : {}), // REQ-1228
-    });
+    };
+    // REQ-1283: a reference number already on a payment is refused before
+    // anything is written — the claim stays for the owner to correct or turn
+    // down. A processor's own charge id is not a number anybody typed, and
+    // RecordCardPayment already records a charge once.
+    const minted = opts.processor
+      ? { value: await this.payments.create(userId, row) }
+      : await recordOnce(
+        this.referenceStores(),
+        userId,
+        {
+          reference: row.reference,
+          method: row.method,
+          customerId: invoice.customerId,
+        },
+        () => this.payments.create(userId, row),
+      );
+    if (minted.duplicate) {
+      return {
+        ok: false,
+        reason: DUPLICATE_REFERENCE,
+        duplicate: minted.duplicate,
+      };
+    }
+    const payment = minted.value;
 
     // 2. REQ-202: one bill, one balance. The ledger decides whether this
     // payment closes the invoice (status paid; the balance coordinator sends

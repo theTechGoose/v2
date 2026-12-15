@@ -33,6 +33,11 @@ import { SessionStore } from "@users/domain/data/session-store/mod.ts";
 import { requireUser } from "@users/domain/coordinators/require-user/mod.ts";
 import { overpaymentCheck } from "#documents/overpayment.ts"; // REQ-551
 import {
+  duplicateReferenceBody,
+  referenceKey,
+} from "#documents/payment-reference.ts"; // REQ-1283
+import { recordOnce } from "@paperwork/domain/coordinators/duplicate-reference/mod.ts"; // REQ-1283
+import {
   exportDateOf,
   exportRangeSuffix,
   filterByDateRange,
@@ -178,15 +183,41 @@ export class PaymentController {
       delete (dto as unknown as Record<string, unknown>)[k];
     }
     const invoice = await this.invoices.getOwned(dto.invoiceId, user.id);
-    const refused = await refuseOverpayment(
-      this.store,
-      invoice,
+    // REQ-1283: a reference number already on a payment is refused — "that
+    // payment already exists" — before the overpayment question is asked.
+    // The check and the write run under the number's lock.
+    const out = await recordOnce(
+      {
+        payments: this.store,
+        invoices: this.invoices,
+        customers: this.customers,
+      },
       user.id,
-      dto.amount,
-      override,
+      {
+        reference: dto.reference,
+        method: dto.method,
+        customerId: invoice.customerId,
+      },
+      async () => {
+        const refused = await refuseOverpayment(
+          this.store,
+          invoice,
+          user.id,
+          dto.amount,
+          override,
+        );
+        return refused
+          ? { refused }
+          : { created: await this.store.create(user.id, dto) };
+      },
     );
-    if (refused) return ctx.json(refused.body, refused.status);
-    const created = await this.store.create(user.id, dto);
+    if (out.duplicate) {
+      return ctx.json(duplicateReferenceBody(out.duplicate), 409);
+    }
+    if (out.value.refused) {
+      return ctx.json(out.value.refused.body, out.value.refused.status);
+    }
+    const created = out.value.created;
     await this.balances.run(dto.invoiceId, user.id);
     // REQ-566 (cycle 4, m11): money the owner recorded is activity — the
     // dashboard's "What we handled today" feed says so.
@@ -422,26 +453,57 @@ export class PaymentController {
       }
     }
     const amount = change.amount ?? existing.amount;
-    if (moving || amount !== existing.amount) {
-      const refused = await refuseOverpayment(
-        this.store,
-        target,
-        user.id,
-        amount,
-        override,
-        id,
-      );
-      if (refused) return ctx.json(refused.body, refused.status);
-    }
     const changed = (Object.keys(change) as (keyof typeof change)[]).some(
       (k) => change[k] !== existing[k],
     );
-    const updated = await this.store.update(id, user.id, {
-      ...change,
-      ...(changed ? { editedAt: new Date().toISOString() } : {}),
-      // a legacy processor payment keeps its lock once its reference changes
-      ...(processor && !existing.processor ? { processor } : {}),
-    });
+    // REQ-1283: a reference CHANGED to a number another payment already has
+    // is refused. The payment's own number (however it is spelled) is not a
+    // change, so a payment that shared a number before the rule existed can
+    // still have its other fields corrected.
+    const newNumber = typeof change.reference === "string" &&
+      referenceKey(change.reference) !== referenceKey(existing.reference);
+    const out = await recordOnce(
+      {
+        payments: this.store,
+        invoices: this.invoices,
+        customers: this.customers,
+      },
+      user.id,
+      {
+        reference: newNumber ? change.reference : undefined,
+        method: change.method ?? existing.method,
+        customerId: target.customerId,
+        paymentId: id,
+      },
+      async () => {
+        if (moving || amount !== existing.amount) {
+          const refused = await refuseOverpayment(
+            this.store,
+            target,
+            user.id,
+            amount,
+            override,
+            id,
+          );
+          if (refused) return { refused };
+        }
+        return {
+          updated: await this.store.update(id, user.id, {
+            ...change,
+            ...(changed ? { editedAt: new Date().toISOString() } : {}),
+            // a legacy processor payment keeps its lock once its reference changes
+            ...(processor && !existing.processor ? { processor } : {}),
+          }),
+        };
+      },
+    );
+    if (out.duplicate) {
+      return ctx.json(duplicateReferenceBody(out.duplicate), 409);
+    }
+    if (out.value.refused) {
+      return ctx.json(out.value.refused.body, out.value.refused.status);
+    }
+    const updated = out.value.updated;
     await this.balances.run(source.id, user.id, { notify: false });
     if (moving) await this.balances.run(target.id, user.id, { notify: false });
     return updated;
