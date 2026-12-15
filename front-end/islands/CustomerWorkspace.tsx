@@ -37,9 +37,15 @@ import {
   forgetCustomersNav,
 } from "../components/CustomersNav.tsx";
 import { clientsClient } from "../clients/clients.ts"; // REQ-1240
-import { putFlash, takeFlash } from "../lib/customers-home.ts"; // REQ-1240
+import {
+  putFlash,
+  takeFlash,
+  TOAST_MS,
+  toastClockRuns,
+} from "../lib/customers-home.ts"; // REQ-1240
 import { followChanges, isDocChange } from "../lib/change-feed.ts"; // REQ-696
 import { printPdfPath } from "../../shared/documents/pay-qr.ts"; // REQ-1241
+import { invoiceRowLinks } from "../lib/customer-invoice-row.ts"; // REQ-1281
 import Backdrop from "../components/Backdrop.tsx";
 import PaymentReceivedForm from "../components/PaymentReceivedForm.tsx";
 import type { PaymentMethod } from "../clients/payments.ts"; // REQ-1215
@@ -213,11 +219,13 @@ export default function CustomerWorkspace(
     const text = takeFlash();
     if (text) setToast({ text });
   }, []);
+  // REQ-1240 REVISION: the message's time starts when the page can draw it — the loading
+  // view has no message, and a read slower than the four seconds used to swallow it whole
   useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), 4000);
+    if (!toastClockRuns(toast, !!ws)) return;
+    const t = setTimeout(() => setToast(null), TOAST_MS);
     return () => clearTimeout(t);
-  }, [toast]);
+  }, [toast, !!ws]);
   useEffect(() => {
     if (!menuOpen) return;
     const close = () => setMenuOpen(false);
@@ -1395,6 +1403,8 @@ function InvoiceTable(
             const events = i.activity ?? [];
             const headline = activityHeadline(events);
             const open = openActivity.has(i.id);
+            // REQ-1281: the number opens the invoice, the button edits it
+            const links = invoiceRowLinks(i);
             return [
               <tr
                 key={i.id}
@@ -1407,7 +1417,9 @@ function InvoiceTable(
                     figure with its column's name (customer-workspace.css, REQ-1242) */
                 }
                 <td class="cws-doc cws-c-doc">
-                  <a href={i.url}>{i.number}</a>
+                  <a data-cy="cws-invoice-open" href={links.open}>
+                    {i.number}
+                  </a>
                   {i.title && <small>{i.title}</small>}
                 </td>
                 {!compact && (
@@ -1452,34 +1464,46 @@ function InvoiceTable(
                       <I d={ICN.doc} size={13} />{" "}
                       {tFor(lang, "customerWs.act.pdf")}
                     </a>
-                    {i.balanceCents > 0
-                      ? (
-                        <>
-                          <button
-                            type="button"
-                            class="cws-btn cws-btn--outline cws-btn--sm"
-                            onClick={() => onRemind(i)}
-                          >
-                            {tFor(lang, "customerWs.act.remind")}
-                          </button>
-                          <button
-                            type="button"
-                            class="cws-btn cws-btn--outline cws-btn--sm"
-                            data-cy="cws-mark-paid"
-                            onClick={() => onPay(i.id)}
-                          >
-                            {tFor(lang, "customerWs.act.markPaid")}
-                          </button>
-                        </>
-                      )
-                      : (
-                        <a
-                          class="cws-btn cws-btn--ghost cws-btn--sm"
-                          href={`/invoices?open=${i.id}`}
+                    {i.balanceCents > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          class="cws-btn cws-btn--outline cws-btn--sm"
+                          onClick={() => onRemind(i)}
                         >
-                          {tFor(lang, "customerWs.act.open")}
-                        </a>
-                      )}
+                          {tFor(lang, "customerWs.act.remind")}
+                        </button>
+                        <button
+                          type="button"
+                          class="cws-btn cws-btn--outline cws-btn--sm"
+                          data-cy="cws-mark-paid"
+                          onClick={() => onPay(i.id)}
+                        >
+                          {tFor(lang, "customerWs.act.markPaid")}
+                        </button>
+                      </>
+                    )}
+                    {
+                      /* REQ-1281: the row's button reads Edit and opens the invoice's edit
+                        form — on every invoice that can be edited, owed or paid. (It read
+                        "Open", and only a paid row had it.) */
+                    }
+                    {links.edit && (
+                      <a
+                        class="cws-btn cws-btn--outline cws-btn--sm"
+                        data-cy="cws-invoice-edit"
+                        href={links.edit}
+                        aria-label={tFor(
+                          lang,
+                          "customerWs.act.editInvoiceAria",
+                          {
+                            number: i.number,
+                          },
+                        )}
+                      >
+                        {tFor(lang, "customerWs.act.editShort")}
+                      </a>
+                    )}
                   </div>
                 </td>
               </tr>,

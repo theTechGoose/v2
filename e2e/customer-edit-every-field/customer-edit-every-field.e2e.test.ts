@@ -191,12 +191,13 @@ Deno.test("REQ-1267: the customer page's header shows Edit without opening More;
     await page.locator(`${FORM} [data-cy='cf-cancel']`).click();
     await page.locator(FORM).waitFor({ state: "detached", timeout: 5_000 });
 
-    // the left bar: one click on a row lands on that customer's page, Edit in sight
-    await clickUntil(
-      page,
-      `[data-cy='nav-customer-row'][data-id='${bob.id}']`,
-      () => page.locator(`[data-cy='customer-workspace'][data-customer='${bob.id}'] .cws-hero [data-cy='cws-edit']`).isVisible(),
-    );
+    // the left bar: one click on a row lands on that customer's page, Edit in sight.
+    // The row is a plain link, so ONE click: clicking it again while Bob's page is still
+    // loading starts the load over (three requests for his page and "the click never took"
+    // with four stories running at once, 2026-12-15).
+    await page.locator(`[data-cy='nav-customer-row'][data-id='${bob.id}']`).click();
+    await page.waitForURL((u) => u.pathname === `/customers/${bob.id}`, { timeout: 30_000 });
+    await page.locator(`[data-cy='customer-workspace'][data-customer='${bob.id}'] .cws-hero [data-cy='cws-edit']`).waitFor({ timeout: 30_000 });
     expect.eq(new URL(page.url()).pathname, `/customers/${bob.id}`, "the row opened Bob's page");
   }));
 

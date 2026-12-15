@@ -59,6 +59,9 @@ describe("REQ-123: every email leaves from documonster.com", () => {
       "backend/src/communication/domain/business/dev-recipient/mod.ts", // REQ-126 — where every email lands off the deploy
       "backend/src/communication/domain/business/sender/mod.ts",
       "backend/src/communication/domain/business/team-inbox/mod.ts",
+      // REQ-123 AMENDMENT (REQ-1280) — the Facebook lead alert's recipients: the team inbox's own
+      // list (fb-leads-sheet.test.ts holds the two equal). Mail LANDS there; nothing is sent as it.
+      "integrations/fb-leads-sheet/Code.js",
     ]);
   });
 });

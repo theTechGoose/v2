@@ -31,6 +31,9 @@ const KEPT = [
   /DocuMosnter Powered by Paperwork Monster/g, // Hans's email, quoted as written
   /Paperwork Monster Inc\.?/g,
   /paperworkmonster\.com/gi,
+  // REQ-071 AMENDMENT (REQ-1279) — the CRM's Quickbase realm: an address at Quickbase, not ours to
+  // rename, kept the way the domain is
+  /paperworkmonster\.quickbase\.com/gi,
   /reference\/paperwork-monsters\//g,
 ];
 const OLD_BRAND = /paperwork[\s_-]*monsters?/i;
