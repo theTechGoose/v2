@@ -98,10 +98,19 @@ Deno.test("REQ-1240: Customers opens the most overdue customer's page with no ca
     expect.eq(new URL(page.url()).pathname, `/customers/${cydId}`, "Keep stays on the page");
     await page.locator("[data-cy='cws-more']").click();
     await page.locator("[data-cy='cws-delete']").click();
+    // the "… deleted" line shows for 4 s on the next page: watch for it from BEFORE the click.
+    // Looked for only after the page had loaded, it had already gone when four stories ran at
+    // once (the page took 3 s to load, 2026-12-15).
+    const said = page.waitForFunction(
+      (n) => document.querySelector("[data-cy='cws-toast']")?.textContent?.includes(`${n} deleted`),
+      cyd,
+      { timeout: 45_000 },
+    );
+    said.catch(() => {}); // awaited below; a failure before then must not go unhandled
     await page.locator("[data-cy='cws-delete-yes']").click();
     await page.waitForURL((u) => u.pathname === `/customers/${ana.id}`, { timeout: 20_000 });
     await page.locator(`[data-cy='customer-workspace'][data-customer='${ana.id}']`).waitFor({ timeout: 20_000 });
-    await page.waitForFunction((n) => document.querySelector("[data-cy='cws-toast']")?.textContent?.includes(`${n} deleted`), cyd, { timeout: 10_000 });
+    await said;
     const gone = await http(`/api/customers/${cydId}`, { headers: auth });
     await gone.body?.cancel();
     expect.eq(gone.status, 404, "the customer is deleted");
@@ -113,6 +122,60 @@ Deno.test("REQ-1240: Customers opens the most overdue customer's page with no ca
     await page.waitForURL((u) => u.pathname === `/customers/${ana.id}`, { timeout: 20_000 });
     await page.locator("[data-cy='customer-workspace']").waitFor({ timeout: 20_000 });
     expect.eq((await pastEdge(page)).join(" | "), "", "390 px: nothing past the edge");
+  }));
+
+Deno.test("REQ-1240 REVISION: after Delete customer the next page says '<name> deleted' even when that page takes five seconds to read, and keeps it on screen for about four seconds", (t) =>
+  story(t, async ({ page, expect, http, baseUrl }) => {
+    const { auth } = await signIn(http, page, baseUrl, { name: "Alex Owner" });
+    const ana = await send<{ id: string }>(http, auth, "POST", "/api/customers", { name: "Ana Torres" });
+    const cyd = await send<{ id: string }>(http, auth, "POST", "/api/customers", { name: "Cyd Slow" });
+
+    // every change of the line, on every page of this tab, with the time
+    await page.addInitScript(() => {
+      let last = "";
+      new MutationObserver(() => {
+        const t = document.querySelector("[data-cy='cws-toast']")?.textContent ?? "";
+        if (t === last) return;
+        last = t;
+        const all = JSON.parse(sessionStorage.getItem("story-toast") ?? "[]");
+        all.push([Date.now(), t]);
+        sessionStorage.setItem("story-toast", JSON.stringify(all));
+      }).observe(document, { childList: true, subtree: true, characterData: true });
+    });
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`/customers/${cyd.id}`);
+    await page.locator(`[data-cy='customer-workspace'][data-customer='${cyd.id}']`).waitFor({ timeout: 20_000 });
+
+    // the next customer's page is slow to read: five seconds
+    await page.route("**/api/customers/*/workspace", async (route) => {
+      await new Promise((r) => setTimeout(r, 5000));
+      await route.continue();
+    });
+    await page.locator("[data-cy='cws-more']").click();
+    await page.locator("[data-cy='cws-delete']").click();
+    const gone = page.waitForResponse((r) => r.url().endsWith(`/api/customers/${cyd.id}`) && r.request().method() === "DELETE");
+    await page.locator("[data-cy='cws-delete-yes']").click();
+    expect.eq((await gone).status(), 200, "the customer is deleted");
+    await page.waitForURL((u) => u.pathname === `/customers/${ana.id}`, { timeout: 20_000 });
+    await page.locator(`[data-cy='customer-workspace'][data-customer='${ana.id}']`).waitFor({ timeout: 30_000 });
+
+    // the line came with the page, stayed about four seconds, and went
+    await page.waitForFunction(
+      () => {
+        const all = JSON.parse(sessionStorage.getItem("story-toast") ?? "[]") as [number, string][];
+        return all.length >= 2 && all[all.length - 1][1] === "";
+      },
+      undefined,
+      { timeout: 20_000 },
+    ).catch(() => {});
+    const seen = await page.evaluate(() => JSON.parse(sessionStorage.getItem("story-toast") ?? "[]") as [number, string][]);
+    const shown = seen.find(([, t]) => t.includes("Cyd Slow deleted"));
+    expect(!!shown, `the next page said "Cyd Slow deleted" (${JSON.stringify(seen.map(([, t]) => t))})`);
+    const hidden = shown ? seen.find(([at, t]) => at > shown[0] && t === "") : undefined;
+    expect(!!hidden, "and took the line away again");
+    const ms = shown && hidden ? hidden[0] - shown[0] : 0;
+    expect(ms >= 3000 && ms <= 6000, `it was on screen for about four seconds (${ms} ms)`);
   }));
 
 Deno.test("REQ-1240: an account with no customer sees the empty state in the new view — Spanish, 390 px — and New customer there makes the first one", (t) =>

@@ -6600,6 +6600,7 @@
   "customerWs.act.statement": "Estado de cuenta",
   "customerWs.act.pdf": "PDF",
   "customerWs.act.pdfAria": "Abrir la factura {number} en PDF",
+  "customerWs.act.editInvoiceAria": "Editar la factura {number}",
   "customerWs.act.export": "Exportar clientes (CSV)",
   "customerWs.act.delete": "Eliminar cliente",
   "customerWs.delete.ask": "¿Eliminar a {name}?",

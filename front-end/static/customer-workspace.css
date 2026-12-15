@@ -222,6 +222,14 @@
   .cws-table--inv tr.cws-inv-act:last-child { border-bottom: 0; }
   .cws-table--inv tr.cws-inv-act td { display: block; padding: 0 0 12px; }
 }
+/* REQ-1281: every row now carries Edit, so an owed invoice has four buttons. On a phone three of
+   them filled the line and the fourth sat alone under them, full width (in Spanish: PDF, Recordar,
+   Marcar pagada / Editar). Where the list is this narrow they sit two by two, one width; a lone
+   button — a cancelled invoice has only PDF — takes the whole line. */
+@container (max-width: 520px) {
+  .cws-table--inv .cws-rowact { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .cws-table--inv .cws-rowact > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
 @supports not (container-type: inline-size) {
   @media (max-width: 640px) {
     .cws-table--inv, .cws-table--inv tbody { display: block; width: 100%; }
@@ -243,5 +251,9 @@
     .cws-table--inv tr.cws-inv-act { display: block; border-bottom: 1px solid var(--cws-line); }
     .cws-table--inv tr.cws-inv-act:last-child { border-bottom: 0; }
     .cws-table--inv tr.cws-inv-act td { display: block; padding: 0 0 12px; }
+  }
+  @media (max-width: 560px) {
+    .cws-table--inv .cws-rowact { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .cws-table--inv .cws-rowact > :last-child:nth-child(odd) { grid-column: 1 / -1; }
   }
 }
