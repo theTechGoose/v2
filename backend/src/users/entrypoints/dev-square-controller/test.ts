@@ -11,7 +11,8 @@ import {
   fakeSquareWorld,
   SquareGateway,
 } from "@core/data/square-gateway/mod.ts";
-import { DevSquareController } from "./mod.ts";
+import { DevSquareCardController, DevSquareController } from "./mod.ts";
+import { FAKE_SQUARE_CARDS } from "@core/data/square-gateway/mod.ts";
 
 const OFF: EnvReader = { get: () => undefined };
 const ON: EnvReader = { get: (k) => (k === "DENO_DEPLOY" ? "1" : undefined) };
@@ -87,4 +88,96 @@ Deno.test("REQ-803 /dev/square — on the real deploy none of it exists (404), a
     await r.body?.cancel();
   }
   assert(fakeSquareWorld().orders.get(link.orderId)!.state === "OPEN");
+});
+
+// ------------------------------------------------------------------ REQ-1282: the card form
+
+function cardController(env: EnvReader) {
+  const c = new DevSquareCardController();
+  c.env = env;
+  return c;
+}
+
+Deno.test("REQ-1282 /dev/square/card-nonce — off the real deploy: a single-use card token for the fake seller the location belongs to; a body without a card or a fake location is refused", async () => {
+  fakeSquareWorld().reset();
+  const c = cardController(OFF);
+  const r = c.nonce(ctx, {
+    locationId: "LFAKE_acme_main",
+    number: "4242 4242 4242 4242",
+  });
+  assertEquals(r.status, 200);
+  const { token } = await r.json() as { token: string };
+  assert(token && typeof token === "string");
+  // the token authorizes a card payment at that seller — once
+  const gw = new SquareGateway();
+  gw.env = OFF;
+  const input = {
+    sourceId: token,
+    idempotencyKey: "nonce-1",
+    amountCents: 6500,
+    currency: "USD",
+    locationId: "LFAKE_acme_main",
+  };
+  const p = await gw.createCardPayment("EAAAfake_acme", "sandbox", input);
+  assertEquals([p.status, p.card_details?.card?.last_4], ["APPROVED", "4242"]);
+  let again: unknown;
+  try {
+    await gw.createCardPayment("EAAAfake_acme", "sandbox", {
+      ...input,
+      idempotencyKey: "nonce-2",
+    });
+  } catch (e) {
+    again = e;
+  }
+  assert(again, "a card token is used once");
+
+  for (
+    const bad of [
+      { locationId: "LFAKE_acme_main" },
+      { locationId: "LFAKE_acme_main", number: "42" },
+      { locationId: "L_REAL_1", number: "4242424242424242" },
+      { number: FAKE_SQUARE_CARDS.debit },
+      null,
+    ]
+  ) {
+    const b = c.nonce(ctx, bad);
+    assertEquals(b.status, 400, JSON.stringify(bad));
+    await b.body?.cancel();
+  }
+});
+
+Deno.test("REQ-1282 /dev/square/web-sdk.js — off the real deploy: a stand-in for Square's card-form script (Square.payments(app, location).card() → attach / tokenize / destroy)", async () => {
+  const r = cardController(OFF).sdk(ctx);
+  assertEquals(r.status, 200);
+  assertStringIncludes(r.headers.get("content-type") ?? "", "javascript");
+  const js = await r.text();
+  for (
+    const part of [
+      "Square",
+      "payments",
+      "attach",
+      "tokenize",
+      "destroy",
+      "/api/dev/square/card-nonce",
+    ]
+  ) assertStringIncludes(js, part);
+  // it parses as a script
+  new Function(js);
+});
+
+Deno.test("REQ-1282 /dev/square — on the real deploy neither the card token nor the stand-in script exists (404), and no token is made", async () => {
+  fakeSquareWorld().reset();
+  const c = cardController(ON);
+  for (
+    const r of [
+      c.nonce(ctx, {
+        locationId: "LFAKE_acme_main",
+        number: "4242424242424242",
+      }),
+      c.sdk(ctx),
+    ]
+  ) {
+    assertEquals(r.status, 404);
+    await r.body?.cancel();
+  }
 });

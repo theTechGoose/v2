@@ -44,6 +44,8 @@ import { ConfirmPayment } from "@paperwork/domain/coordinators/confirm-payment/m
 import { RecordCardPayment } from "@paperwork/domain/coordinators/record-card-payment/mod.ts"; // REQ-213
 import { SquareCheckoutStore } from "@paperwork/domain/data/square-checkout-store/mod.ts"; // REQ-803
 import { SettleSquareCheckouts } from "@paperwork/domain/coordinators/settle-square-checkouts/mod.ts"; // REQ-803
+import { SquareCardAuthStore } from "@paperwork/domain/data/square-card-auth-store/mod.ts"; // REQ-1282
+import { ChargeSquareCard } from "@paperwork/domain/coordinators/charge-square-card/mod.ts"; // REQ-1282
 import { SendPaymentReminder } from "@paperwork/domain/coordinators/send-payment-reminder/mod.ts";
 import { ScheduleInvoiceNudges } from "@paperwork/domain/coordinators/schedule-invoice-nudges/mod.ts";
 import { ComputeInvoiceForecast } from "@paperwork/domain/coordinators/compute-invoice-forecast/mod.ts";
@@ -116,6 +118,8 @@ import {
     RecordCardPayment, // REQ-213
     SquareCheckoutStore, // REQ-803
     SettleSquareCheckouts, // REQ-803
+    SquareCardAuthStore, // REQ-1282
+    ChargeSquareCard, // REQ-1282
     SendPaymentReminder,
     ScheduleInvoiceNudges,
     ComputeInvoiceForecast,

@@ -8,8 +8,16 @@
  *   GET  /dev/square/checkout/:linkId         → the page
  *   POST /dev/square/checkout/:linkId/pay     → paid, then back to the redirect
  *   POST /dev/square/checkout/:linkId/cancel  → back to the redirect, nothing paid
+ *
+ * REQ-1282 — and the stand-in for Square's card form (`card.tokenize()`), which with a real
+ * token runs in Square's own script in the customer's browser:
+ *   POST /dev/square/card-nonce { locationId, number } → { token } — a single-use card token
+ *        for the fake seller that location belongs to; 404 on the real deploy
+ *   GET  /dev/square/web-sdk.js — a stand-in for Square's script itself, served to a fake
+ *        seller named `sdk…` so the pay page's real-token code runs in a browser story; 404
+ *        on the real deploy
  */
-import { Context, Controller, Get, Param, Post } from "#danet/core";
+import { Body, Context, Controller, Get, Param, Post } from "#danet/core";
 import type { ExecutionContext } from "#danet/core";
 import {
   type EnvReader,
@@ -118,5 +126,112 @@ form{display:inline}button{font:inherit;font-weight:700;border-radius:8px;paddin
     const link = fakeSquareWorld().links.get(linkId);
     if (!link) return ctx.json({ error: "not_found" }, 404);
     return backTo(link.redirectUrl, "Cancelled");
+  }
+}
+
+/**
+ * REQ-1282 — a stand-in for Square's Web Payments SDK script, with the surface the pay page
+ * uses: `Square.payments(applicationId, locationId).card()` → `attach(selector)`,
+ * `tokenize(details)` → `{ status: "OK", token }` | `{ status, errors }`, `destroy()`. Its
+ * "card form" is one card-number input; its token comes from the dev card-nonce endpoint.
+ */
+const FAKE_WEB_SDK = `(function () {
+  "use strict";
+  window.Square = {
+    payments: function (applicationId, locationId) {
+      if (!applicationId || !locationId) {
+        throw new Error("Square.payments: applicationId and locationId are required");
+      }
+      return {
+        card: async function () {
+          var input = null;
+          return {
+            attach: async function (selector) {
+              var host = document.querySelector(selector);
+              if (!host) throw new Error("Square card: no element " + selector);
+              input = document.createElement("input");
+              input.type = "tel";
+              input.className = "pc-input";
+              input.setAttribute("data-cy", "fake-sdk-card-number");
+              input.setAttribute("inputmode", "numeric");
+              input.setAttribute("autocomplete", "cc-number");
+              input.setAttribute("aria-label", "Card number (fake Square form)");
+              input.placeholder = "Card number (fake Square form)";
+              input.style.cssText =
+                "display:block;width:100%;box-sizing:border-box;border:1px solid #d8dcd5;border-radius:10px;padding:13px 12px;font:inherit;font-size:16px";
+              host.appendChild(input);
+            },
+            tokenize: async function (_details) {
+              var number = ((input && input.value) || "").replace(/\\D/g, "");
+              if (number.length < 12) {
+                return {
+                  status: "Invalid",
+                  errors: [{ field: "cardNumber", message: "Card number is not valid." }],
+                };
+              }
+              var res = await fetch("/api/dev/square/card-nonce", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ locationId: locationId, number: number }),
+              });
+              var body = await res.json().catch(function () { return {}; });
+              return res.ok && body.token
+                ? { status: "OK", token: body.token }
+                : { status: "Error", errors: [{ message: "The card could not be read." }] };
+            },
+            destroy: async function () {
+              if (input) input.remove();
+              input = null;
+              return true;
+            },
+          };
+        },
+      };
+    },
+  };
+})();
+`;
+
+/** REQ-1282 — the fake card form: its tokenize() and the stand-in for Square's script.
+ *  Fakes only (404 on the real deploy). */
+@Controller("dev/square")
+export class DevSquareCardController {
+  /** where the real-deploy switch is read (REQ-318); unset = `squareEnv.reader` */
+  env?: EnvReader;
+
+  @Post("card-nonce")
+  nonce(@Context() ctx: ExecutionContext, @Body() body: unknown) {
+    if (onRealDeploy(this.env ?? squareEnv.reader)) {
+      return ctx.json({ error: "not_found" }, 404);
+    }
+    const b = (body && typeof body === "object" ? body : {}) as Record<
+      string,
+      unknown
+    >;
+    const number = typeof b.number === "string"
+      ? b.number.replace(/\D/g, "")
+      : "";
+    // the fake seller is named in its location id: LFAKE_<account>_main
+    const account = typeof b.locationId === "string"
+      ? /^LFAKE_(.+)_(?:main|closed)$/.exec(b.locationId.trim())?.[1]
+      : undefined;
+    if (!account || number.length < 12) {
+      return ctx.json({ error: "invalid_body" }, 400);
+    }
+    return ctx.json({ token: fakeSquareWorld().cardNonce(account, number) });
+  }
+
+  @Get("web-sdk.js")
+  sdk(@Context() ctx: ExecutionContext) {
+    if (onRealDeploy(this.env ?? squareEnv.reader)) {
+      return ctx.json({ error: "not_found" }, 404);
+    }
+    return new Response(FAKE_WEB_SDK, {
+      status: 200,
+      headers: {
+        "content-type": "text/javascript; charset=utf-8",
+        "cache-control": "no-store",
+      },
+    });
   }
 }

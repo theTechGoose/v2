@@ -5,6 +5,10 @@
  * the business's name, the invoice and the amount due, then the pay card (REQ-213/216's
  * `PublicCardPay`, charged on the business's key). "Pay by card" on /i/:id opens it in a new
  * tab. Nothing to pay here (paid, void, no Stripe) → a short note and the way back.
+ *
+ * REQ-1282 — a Square business that adds a card fee: the card is entered here, in Square's
+ * own card form (`SquareCardPay`), so the card can be told apart before it is charged;
+ * without the fee this page offers Square's checkout as before (`SquareCheckout`).
  */
 import { asset, Head } from "fresh/runtime";
 import { clampToSendLanguages } from "../../../../shared/quote-flow/comms-language.ts"; // REQ-925
@@ -24,6 +28,7 @@ import PublicCardPay, {
 } from "../../../islands/PublicCardPay.tsx";
 import { BG, INK, MUTED, TEAL } from "../../../components/doc-parts.tsx";
 import SquareCheckout from "../../../islands/SquareCheckout.tsx"; // REQ-803
+import SquareCardPay from "../../../islands/SquareCardPay.tsx"; // REQ-1282
 import type { SquareConfig } from "../../../../shared/payments/square.ts"; // REQ-803
 
 interface InvoiceHead {
@@ -180,15 +185,30 @@ export default define.page(async function CardPortal(ctx) {
                     {fmtMoneyExact(square.amountCents ?? 0)}
                   </strong>
                 </div>
-                <div style="margin-top:18px">
-                  <SquareCheckout
-                    invoiceId={id}
-                    lang={lang}
-                    amountCents={square.amountCents}
-                    version={square.version}
-                    business={business}
-                  />
-                </div>
+                {square.cardFee
+                  ? (
+                    <SquareCardPay
+                      invoiceId={id}
+                      config={square}
+                      lang={lang}
+                      business={business}
+                      noFeeMethods={noFeeMethodsOf(
+                        lang,
+                        invoice?.acceptedMethods,
+                      )}
+                    />
+                  )
+                  : (
+                    <div style="margin-top:18px">
+                      <SquareCheckout
+                        invoiceId={id}
+                        lang={lang}
+                        amountCents={square.amountCents}
+                        version={square.version}
+                        business={business}
+                      />
+                    </div>
+                  )}
               </>
             )
             : (

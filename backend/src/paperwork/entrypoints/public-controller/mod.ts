@@ -1,7 +1,13 @@
 import { Body, Context, Controller, Get, Param, Post } from "#danet/core";
 import { invoiceTerms } from "#quote-flow/invoice-terms.ts";
 import type { ExecutionContext } from "#danet/core";
-import { IsNumber, IsOptional, IsString, validateSync } from "#class-validator";
+import {
+  IsBoolean,
+  IsNumber,
+  IsOptional,
+  IsString,
+  validateSync,
+} from "#class-validator";
 import { plainToInstance } from "#class-transformer";
 import { QuoteStore } from "@paperwork/domain/data/quote-store/mod.ts";
 import { InvoiceStore } from "@paperwork/domain/data/invoice-store/mod.ts";
@@ -60,7 +66,15 @@ import { ConnectSquare } from "@users/domain/coordinators/connect-square/mod.ts"
 import { SquareError, SquareGateway } from "@core/data/square-gateway/mod.ts"; // REQ-803
 import { SquareCheckoutStore } from "@paperwork/domain/data/square-checkout-store/mod.ts"; // REQ-803
 import { SettleSquareCheckouts } from "@paperwork/domain/coordinators/settle-square-checkouts/mod.ts"; // REQ-803
-import { squareCheckoutName, squareReturnUrl } from "#payments/square.ts"; // REQ-803
+import {
+  FAKE_SQUARE_CARD_NONCE,
+  FAKE_SQUARE_WEB_SDK,
+  fakeSquareSdkMode,
+  squareCheckoutName,
+  squareReturnUrl,
+  squareWebSdkUrl,
+} from "#payments/square.ts"; // REQ-803, REQ-1282
+import { ChargeSquareCard } from "@paperwork/domain/coordinators/charge-square-card/mod.ts"; // REQ-1282
 import { squareReturnOrigin } from "./square-return.ts"; // REQ-803
 import {
   projectPayMethods,
@@ -256,6 +270,7 @@ export class PaperworkPublicController {
     private squareGateway: SquareGateway, // REQ-803
     private squareCheckouts: SquareCheckoutStore, // REQ-803
     private settleSquare: SettleSquareCheckouts, // REQ-803
+    private chargeSquare: ChargeSquareCard, // REQ-1282
     private shortlinks: ShortLinkStore,
     private files: FileStore,
     private invoicePdf: RenderInvoicePdf,
@@ -305,7 +320,9 @@ export class PaperworkPublicController {
         ? "public, max-age=31536000, immutable"
         : "no-cache";
       const inm = ctx.req.header("if-none-match");
-      if (inm && inm.split(",").some((t) => t.trim().replace(/^W\//, "") === etag)) {
+      if (
+        inm && inm.split(",").some((t) => t.trim().replace(/^W\//, "") === etag)
+      ) {
         return new Response(null, {
           status: 304,
           headers: { etag, "cache-control": cacheControl },
@@ -758,40 +775,41 @@ export class PaperworkPublicController {
           console.warn(`[quotes/${id}/public] mark-viewed failed:`, err);
         }
       }
-      const [contractor, customer, related, cos, filed, docLang] = await Promise.all([
-        loadContractor(
-          this.users,
-          this.identity,
-          this.addresses,
-          this.files,
-          q.userId,
-        ),
-        // Full public customer projection (name/phone/email) — the /q page
-        // renders the agreement's To/Para contact card (P-13). REQ-204: an
-        // issued quote shows the customer as they were when it was issued.
-        lookupCustomerPublic(
-          this.customers,
-          q.customerId,
-          q.userId,
-          isQuoteIssued(q) ? q.customerSnapshot : undefined,
-        ),
-        // REQ-205: the invoices billed against this agreement, by number.
-        // REQ-312 (demo m29): only the ISSUED ones — a draft or scheduled
-        // invoice the contractor has not sent stays on their own ledger.
-        this.invoices.listByUser(q.userId).then((all) =>
-          all.filter((i) => i.quoteId === q.id && isInvoiceIssued(i))
-        ).catch(() => []),
-        this.changeOrders.listByQuote(q.userId, q.id).catch(() => []),
-        // REQ-304 (demo M28): the version before this one, so the page can
-        // say what changed.
-        versionOf(q) > 1
-          ? this.quotes.listVersions(q.id, q.userId).catch(() => [])
-          : Promise.resolve([]),
-        // REQ-715 (demo-loop cycle 5, m31): the language the customer reads
-        // (live, never the issued snapshot) — /q opens in it when the
-        // visitor chose none (no ?lang=, no pm_lang pick).
-        customerLanguageOf(this.customers, q.customerId, q.userId),
-      ]);
+      const [contractor, customer, related, cos, filed, docLang] = await Promise
+        .all([
+          loadContractor(
+            this.users,
+            this.identity,
+            this.addresses,
+            this.files,
+            q.userId,
+          ),
+          // Full public customer projection (name/phone/email) — the /q page
+          // renders the agreement's To/Para contact card (P-13). REQ-204: an
+          // issued quote shows the customer as they were when it was issued.
+          lookupCustomerPublic(
+            this.customers,
+            q.customerId,
+            q.userId,
+            isQuoteIssued(q) ? q.customerSnapshot : undefined,
+          ),
+          // REQ-205: the invoices billed against this agreement, by number.
+          // REQ-312 (demo m29): only the ISSUED ones — a draft or scheduled
+          // invoice the contractor has not sent stays on their own ledger.
+          this.invoices.listByUser(q.userId).then((all) =>
+            all.filter((i) => i.quoteId === q.id && isInvoiceIssued(i))
+          ).catch(() => []),
+          this.changeOrders.listByQuote(q.userId, q.id).catch(() => []),
+          // REQ-304 (demo M28): the version before this one, so the page can
+          // say what changed.
+          versionOf(q) > 1
+            ? this.quotes.listVersions(q.id, q.userId).catch(() => [])
+            : Promise.resolve([]),
+          // REQ-715 (demo-loop cycle 5, m31): the language the customer reads
+          // (live, never the issued snapshot) — /q opens in it when the
+          // visitor chose none (no ?lang=, no pm_lang pick).
+          customerLanguageOf(this.customers, q.customerId, q.userId),
+        ]);
       const previous = filed.find((v) => v.version === versionOf(q) - 1);
       const changesFromPrevious = previous
         ? versionChanges(
@@ -890,14 +908,13 @@ export class PaperworkPublicController {
     // REQ-750 (demo-loop cycle 5v1, p18-6a): "Carmen Nunez" signing the
     // agreement made out to "Carmen Núñez" records the agreement's spelling
     // (accent/case/spacing-only differences); any other name stays as typed.
-    const onFileName = (isQuoteIssued(existing)
-      ? existing.customerSnapshot?.name
-      : undefined) ??
-      await lookupCustomerName(
-        this.customers,
-        existing.customerId,
-        existing.userId,
-      );
+    const onFileName =
+      (isQuoteIssued(existing) ? existing.customerSnapshot?.name : undefined) ??
+        await lookupCustomerName(
+          this.customers,
+          existing.customerId,
+          existing.userId,
+        );
     dto.name = signerNameOnFile(dto.name, onFileName);
     // REQ-460 (demo-loop cycle 3, M16 + M15): nothing is signed before it was
     // offered with its payment terms — a locked quote whose terms wizard is
@@ -1158,7 +1175,10 @@ export class PaperworkPublicController {
       const recorded = await this.settleSquare.run(i, {
         force: new URL(ctx.req.url).searchParams.get("square") === "return",
       }).catch(() => 0);
-      if (recorded) i = await this.invoices.get(id);
+      // REQ-1282 — and a card authorized on Square's card form (the card fee): a capture this
+      // app never recorded is recorded, an authorization nobody confirmed is released
+      const cardRecorded = await this.chargeSquare.settle(i).catch(() => 0);
+      if (recorded || cardRecorded) i = await this.invoices.get(id);
       const [contractor, customer, quote, siblings, cos, payments] =
         await Promise
           .all([
@@ -1531,7 +1551,10 @@ export class PaperworkPublicController {
       // it is on its way before the response (as the accepted alert is); never fails the claim.
       if (tellOwner) {
         await this.claimAlert.run(updated.id).catch((err) => {
-          console.error(`[invoices/${updated.id}/claim-payment] claim-alert failed:`, err);
+          console.error(
+            `[invoices/${updated.id}/claim-payment] claim-alert failed:`,
+            err,
+          );
         });
       }
       return ctx.json({ ok: true, invoiceId: updated.id });
@@ -1550,7 +1573,10 @@ export class PaperworkPublicController {
    * exists — the page has nothing to do with the result.
    */
   @Post("invoices/:id/opened")
-  async invoiceOpened(@Context() ctx: ExecutionContext, @Param("id") id: string) {
+  async invoiceOpened(
+    @Context() ctx: ExecutionContext,
+    @Param("id") id: string,
+  ) {
     try {
       const invoice = await this.invoices.get(id);
       if (
@@ -1622,7 +1648,9 @@ export class PaperworkPublicController {
         amountCents: balance.balanceCents,
         currency: "usd",
         version: versionOf(i),
-        ...(fee.enabled ? { cardFee: { percentTenths: fee.percentTenths } } : {}),
+        ...(fee.enabled
+          ? { cardFee: { percentTenths: fee.percentTenths } }
+          : {}),
       });
     } catch (e) {
       return notFoundResponse(ctx, e);
@@ -1782,7 +1810,7 @@ export class PaperworkPublicController {
           }
           throw e;
         }
-          const confirmed = dto.totalCents === undefined
+        const confirmed = dto.totalCents === undefined
           ? (q.quote.feeCents > 0 ? undefined : q.quote.totalCents)
           : Math.round(dto.totalCents);
         if (confirmed !== q.quote.totalCents) {
@@ -1934,6 +1962,10 @@ export class PaperworkPublicController {
       const balance = await currentBalance(this.payments, i);
       if (balance.balanceCents <= 0) return ctx.json({ available: false });
       const merchant = await this.square.merchant(i.userId);
+      // REQ-1282 — a card fee the business adds to CREDIT cards: the card is entered on the
+      // pay page (Square's own card form, opened with these public ids) so it can be told
+      // apart before it is charged. Off → none of these keys (the config is as it was).
+      const fee = await this.square.effectiveCardFee(i.userId);
       return ctx.json({
         available: true,
         provider: "square",
@@ -1943,6 +1975,21 @@ export class PaperworkPublicController {
         amountCents: balance.balanceCents,
         currency: "usd",
         version: versionOf(i),
+        ...(fee
+          ? {
+            cardFee: { percentTenths: fee.percentTenths },
+            applicationId: fee.applicationId,
+            locationId: conn.locationId,
+            // a real token: Square's own script. A fake one: plain test fields and a
+            // dev-only tokenize — or, for a fake seller named sdk…, a dev-only stand-in for
+            // the script, so the page runs the code it runs with a real token.
+            ...(!conn.fake
+              ? { sdkUrl: squareWebSdkUrl(conn.environment) }
+              : fakeSquareSdkMode(conn.locationId)
+              ? { sdkUrl: FAKE_SQUARE_WEB_SDK }
+              : { nonceUrl: FAKE_SQUARE_CARD_NONCE }),
+          }
+          : {}),
       });
     } catch (e) {
       return notFoundResponse(ctx, e);
@@ -1979,6 +2026,27 @@ export class PaperworkPublicController {
       const conn = await this.square.tokenFor(invoice.userId).catch(() => null);
       if (!conn) {
         return ctx.json({ ok: false, reason: "card_unavailable" }, 404);
+      }
+      // REQ-1282 — while the card fee is on, the card is entered on the pay page: a hosted
+      // checkout cannot tell a credit card from a debit one, so it is not opened (a page
+      // loaded before the fee was turned on is sent to the card form) — unless that form
+      // cannot be used (`fallback`)
+      if (await this.square.effectiveCardFee(invoice.userId)) {
+        if (dto.fallback !== true) {
+          return ctx.json({
+            ok: false,
+            reason: "card_form",
+            href: `/i/${encodeURIComponent(invoice.id)}/pay`,
+          }, 409);
+        }
+        // the pay page says Square's card form cannot be used (its script did not load, or
+        // Square would not check the card): a customer is never left without a way to pay
+        // by card, so the checkout page is opened for the balance — no fee is added there.
+        // A hold the form had taken is released first.
+        console.warn(
+          `[square] invoice ${invoice.id}: the card form could not be used; hosted checkout without the card fee`,
+        );
+        await this.chargeSquare.releaseAll(invoice, conn).catch(() => {});
       }
       const balance = await currentBalance(this.payments, invoice);
       if (balance.balanceCents <= 0) {
@@ -2062,6 +2130,235 @@ export class PaperworkPublicController {
       return notFoundResponse(ctx, e);
     }
   }
+
+  // ------------------------------------------- REQ-1282: the card fee on the business's Square
+
+  /**
+   * POST /invoices/:id/square/card/quote { sourceId, payerName? } — what THIS card will be
+   * charged, before anything is charged. `sourceId` is the single-use token Square's card form
+   * made in the customer's browser. The card is AUTHORIZED for the balance on the business's
+   * own token (not captured; Square releases it by itself after a short hold) and Square's
+   * answer says what it is: credit → balance + fee, debit / prepaid / unknown → the balance.
+   * Answers the quote and its `authId` to confirm. More than ten cards tried on one invoice
+   * in ten minutes → 429 `too_many`, before Square is asked.
+   */
+  @Post("invoices/:id/square/card/quote")
+  async squareCardQuote(
+    @Context() ctx: ExecutionContext,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ) {
+    const b = bodyOf(body);
+    const sourceId = textOf(b.sourceId);
+    if (!sourceId) return ctx.json({ ok: false, reason: "invalid_body" }, 400);
+    try {
+      let invoice = await this.invoices.get(id);
+      const conn = await this.square.tokenFor(invoice.userId).catch(() => null);
+      const fee = conn
+        ? await this.square.effectiveCardFee(invoice.userId)
+        : null;
+      if (!conn || !fee) {
+        return ctx.json({ ok: false, reason: "card_unavailable" }, 404);
+      }
+      // a capture this app never recorded is recorded before another card is authorized
+      if (await this.chargeSquare.settle(invoice, { force: true }) > 0) {
+        invoice = await this.invoices.get(id);
+      }
+      if (invoice.status === "paid") {
+        return ctx.json({ ok: false, reason: "already_paid" }, 409);
+      }
+      if (invoice.status === "void") {
+        return ctx.json({ ok: false, reason: "void" }, 409);
+      }
+      const balance = await currentBalance(this.payments, invoice);
+      if (balance.balanceCents <= 0) {
+        return ctx.json(
+          { ok: false, reason: "already_paid", balanceCents: 0 },
+          409,
+        );
+      }
+      if (!(await this.chargeSquare.mayTry(invoice))) {
+        return ctx.json({ ok: false, reason: "too_many" }, 429);
+      }
+      const out = await this.chargeSquare.quote({
+        invoice,
+        balanceCents: balance.balanceCents,
+        version: versionOf(invoice),
+        conn,
+        setting: { enabled: true, percentTenths: fee.percentTenths },
+        note: docNumberOf(invoice),
+      }, { sourceId, payerName: textOf(b.payerName) });
+      switch (out.kind) {
+        case "quoted":
+          return ctx.json({ ok: true, ...out.quote });
+        case "already_paid":
+          return ctx.json({ ok: false, reason: "already_paid" }, 409);
+        case "declined":
+          return ctx.json({
+            ok: false,
+            reason: "declined",
+            kind: out.decline,
+            message: out.message,
+          }, 402);
+        default:
+          return ctx.json({
+            ok: false,
+            reason: "square_error",
+            message: out.message,
+          }, 502);
+      }
+    } catch (e) {
+      return notFoundResponse(ctx, e);
+    }
+  }
+
+  /**
+   * POST /invoices/:id/square/card { authId, totalCents, sourceId?, payerName? } — capture
+   * exactly the total the customer confirmed for the quoted card. A total that is not the
+   * quote's is 409 `stale_total` with the quote; a balance, version or fee that moved since
+   * the quote is 409 `stale_card` (the hold is released; the card is quoted afresh); when
+   * Square would not raise the hold it is released and the answer is 409 `card_again` — the
+   * page sends the same card's fresh token as `sourceId`. Nothing is captured in any of them.
+   */
+  @Post("invoices/:id/square/card")
+  async squareCardConfirm(
+    @Context() ctx: ExecutionContext,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ) {
+    const b = bodyOf(body);
+    const authId = textOf(b.authId);
+    const totalCents = typeof b.totalCents === "number" &&
+        Number.isFinite(b.totalCents)
+      ? Math.round(b.totalCents)
+      : undefined;
+    if (!authId || totalCents === undefined) {
+      return ctx.json({ ok: false, reason: "invalid_body" }, 400);
+    }
+    try {
+      const invoice = await this.invoices.get(id);
+      const balance = await currentBalance(this.payments, invoice);
+      // the same confirm sent twice: charged once, answered the same
+      const done = await this.chargeSquare.captured(invoice, authId);
+      if (done) {
+        return ctx.json({
+          ok: true,
+          status: "succeeded",
+          paymentId: done.paymentId,
+          balanceCents: balance.balanceCents,
+          chargedCents: done.chargedCents ?? done.totalCents,
+          feeCents: done.chargedFeeCents ?? 0,
+        });
+      }
+      if (invoice.status === "paid") {
+        return ctx.json({ ok: false, reason: "already_paid" }, 409);
+      }
+      if (invoice.status === "void") {
+        return ctx.json({ ok: false, reason: "void" }, 409);
+      }
+      if (balance.balanceCents <= 0) {
+        return ctx.json(
+          { ok: false, reason: "already_paid", balanceCents: 0 },
+          409,
+        );
+      }
+      const conn = await this.square.tokenFor(invoice.userId).catch(() => null);
+      if (!conn) {
+        return ctx.json({ ok: false, reason: "card_unavailable" }, 404);
+      }
+      const fee = await this.square.effectiveCardFee(invoice.userId);
+      const out = await this.chargeSquare.confirm({
+        invoice,
+        balanceCents: balance.balanceCents,
+        version: versionOf(invoice),
+        conn,
+        setting: fee
+          ? { enabled: true, percentTenths: fee.percentTenths }
+          : { enabled: false, percentTenths: 0 },
+        note: docNumberOf(invoice),
+      }, {
+        authId,
+        totalCents,
+        sourceId: textOf(b.sourceId),
+        payerName: textOf(b.payerName),
+      });
+      switch (out.kind) {
+        case "paid":
+          return ctx.json({
+            ok: true,
+            status: "succeeded",
+            paymentId: out.paymentId,
+            balanceCents: out.balanceCents,
+            chargedCents: out.chargedCents,
+            feeCents: out.feeCents,
+          });
+        case "stale_total":
+          return ctx.json({
+            ok: false,
+            reason: "stale_total",
+            quote: out.quote,
+            balanceCents: balance.balanceCents,
+            version: versionOf(invoice),
+          }, 409);
+        case "stale_card":
+          return ctx.json({
+            ok: false,
+            reason: "stale_card",
+            balanceCents: balance.balanceCents,
+            version: versionOf(invoice),
+          }, 409);
+        case "card_again":
+          return ctx.json({ ok: false, reason: "card_again" }, 409);
+        case "declined":
+          return ctx.json({
+            ok: false,
+            reason: "declined",
+            kind: out.decline,
+            message: out.message,
+          }, 402);
+        default:
+          return ctx.json({
+            ok: false,
+            reason: "square_error",
+            message: out.message,
+          }, 502);
+      }
+    } catch (e) {
+      return notFoundResponse(ctx, e);
+    }
+  }
+
+  /**
+   * POST /invoices/:id/square/card/cancel { authId } — "Use a different card": the hold on
+   * the quoted card is released. Nothing was charged.
+   */
+  @Post("invoices/:id/square/card/cancel")
+  async squareCardCancel(
+    @Context() ctx: ExecutionContext,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ) {
+    const authId = textOf(bodyOf(body).authId);
+    if (!authId) return ctx.json({ ok: false, reason: "invalid_body" }, 400);
+    try {
+      const invoice = await this.invoices.get(id);
+      const conn = await this.square.tokenFor(invoice.userId).catch(() => null);
+      if (conn) await this.chargeSquare.cancel(invoice, conn, authId);
+      return ctx.json({ ok: true });
+    } catch (e) {
+      return notFoundResponse(ctx, e);
+    }
+  }
+}
+
+/** REQ-1282 — a JSON body read as a plain record; a text field trimmed ("" when not text) */
+function bodyOf(body: unknown): Record<string, unknown> {
+  return body && typeof body === "object"
+    ? body as Record<string, unknown>
+    : {};
+}
+function textOf(v: unknown): string {
+  return typeof v === "string" ? v.trim() : "";
 }
 
 /** REQ-803 — the public Square checkout's body: the balance and version the page showed. */
@@ -2070,6 +2367,9 @@ class SquareCheckoutDto {
   amountCents!: number;
   @IsOptional() @IsNumber()
   version?: number;
+  /** REQ-1282 — the pay page could not use Square's card form: the checkout page instead */
+  @IsOptional() @IsBoolean()
+  fallback?: boolean;
 }
 
 function parseSquareCheckout(input: unknown): SquareCheckoutDto {
@@ -2571,7 +2871,9 @@ async function customerLanguageOf(
   ownerId: string,
 ): Promise<CommsLang | undefined> {
   if (!customerId) return undefined;
-  const c = await customers.getOwned(customerId, ownerId).catch(() => undefined);
+  const c = await customers.getOwned(customerId, ownerId).catch(() =>
+    undefined
+  );
   return asCommsLang(c?.language);
 }
 
