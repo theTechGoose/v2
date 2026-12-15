@@ -15,8 +15,8 @@ import DashSidebar from "../../islands/DashSidebar.tsx";
 import DashTopbar from "../../islands/DashTopbar.tsx";
 import CustomersHome from "../../islands/CustomersHome.tsx";
 import { getSessionId } from "../../lib/auth.ts";
-import { clientsClient } from "../../clients/clients.ts";
 import { customerHref, customersEntry } from "../../lib/customers-home.ts";
+import { firstCustomer } from "../../lib/customers-ssr.ts";
 
 const goTo = (href: string) =>
   new Response(null, { status: 302, headers: { Location: href } });
@@ -27,10 +27,10 @@ export default define.page(async function CustomersRoute(ctx) {
   let hasCustomers = true;
   if (entry.kind === "roster") {
     // one read however long the roster is (GET /clients/first). A roster that cannot be read draws
-    // the home (its left bar says so) — never a broken redirect
-    const first = await clientsClient.first({
-      sessionId: getSessionId(ctx.req),
-    }).catch(() => null);
+    // the home (its left bar says so) — never a broken redirect.
+    // REQ-1240 REVISION: read in process — over HTTP it failed on production every time, and
+    // Customers drew this home instead of opening the first customer
+    const first = await firstCustomer(getSessionId(ctx.req));
     if (first?.id) return goTo(customerHref(first.id));
     hasCustomers = first === null;
   }

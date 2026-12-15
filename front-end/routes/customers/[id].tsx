@@ -14,17 +14,14 @@ import DashSidebar from "../../islands/DashSidebar.tsx";
 import DashTopbar from "../../islands/DashTopbar.tsx";
 import CustomerWorkspace from "../../islands/CustomerWorkspace.tsx";
 import { getSessionId } from "../../lib/auth.ts";
-import { clientsClient } from "../../clients/clients.ts";
+import { customerName } from "../../lib/customers-ssr.ts";
 
 export default define.page(async function CustomerRoute(ctx) {
   const id = ctx.params.id;
   const lang: Lang = resolveSsrLang(ctx) ?? "es";
   // the name for the tab title and the search's "In <name>" — the island reads everything else
-  const customer = await clientsClient.get(id, {
-    sessionId: getSessionId(ctx.req),
-  })
-    .catch(() => null);
-  const name = customer?.name ?? "";
+  // REQ-1240 REVISION: read in process — over HTTP it failed on production (the tab said "Customers")
+  const name = await customerName(id, getSessionId(ctx.req));
   return (
     <>
       <Head>
