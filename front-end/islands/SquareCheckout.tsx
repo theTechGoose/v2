@@ -13,12 +13,15 @@ import { fmtMoneyExact } from "../lib/format.ts";
 import { GREEN, MUTED } from "../components/doc-parts.tsx";
 
 export default function SquareCheckout(
-  { invoiceId, lang, amountCents, version, business }: {
+  { invoiceId, lang, amountCents, version, business, fallback }: {
     invoiceId: string;
     lang: Lang;
     amountCents?: number;
     version?: number;
     business: string;
+    /** REQ-1282 — the pay page's card form could not be used: ask for the checkout page
+     *  even though the business adds a card fee (none is added there) */
+    fallback?: boolean;
   },
 ) {
   const [amount, setAmount] = useState(amountCents);
@@ -39,6 +42,7 @@ export default function SquareCheckout(
           body: JSON.stringify({
             amountCents: amount ?? 0,
             ...(typeof ver === "number" ? { version: ver } : {}),
+            ...(fallback ? { fallback: true } : {}),
           }),
         },
       );
@@ -46,12 +50,21 @@ export default function SquareCheckout(
         ok?: boolean;
         url?: string;
         reason?: string;
+        href?: string;
         balanceCents?: number;
         version?: number;
       };
       if (res.ok && body.ok && body.url) {
         location.assign(body.url);
         return; // leaving for Square — keep the button busy
+      }
+      // REQ-1282 — the business turned its card fee on since this page loaded: the card is
+      // entered on the pay page's card form now
+      if (
+        !fallback && body.reason === "card_form" && body.href?.startsWith("/i/")
+      ) {
+        location.assign(body.href);
+        return;
       }
       if (body.reason === "stale_balance") {
         setAmount(body.balanceCents);

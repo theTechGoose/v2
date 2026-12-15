@@ -11,6 +11,10 @@
  *
  * REQ-803 — the business's own Square: the same button in the same place, an island that asks
  * the server for a Square checkout for the balance and goes there ("Secure checkout by Square").
+ *
+ * REQ-1282 — a Square business that adds a card fee: the card is entered on the pay page
+ * (Square's card form), so the button is the portal link and its note names the fee, exactly
+ * as on Stripe — it does not promise the invoice amount before the card is known.
  */
 import { type Lang, tFor } from "../lib/i18n.ts";
 import { fmtMoneyExact } from "../lib/format.ts";
@@ -42,7 +46,8 @@ export default function PayByCard(
     /** the business's own preview of its invoice */
     internal?: boolean;
     /** REQ-1228 — the business adds a card fee to credit cards on its Stripe portal: the
-     *  button does not promise the invoice amount, and the note says so */
+     *  button does not promise the invoice amount, and the note says so.
+     *  REQ-1282 — the same on its Square (the pay page's card form). */
     cardFeeTenths?: number;
   },
 ) {
@@ -64,7 +69,10 @@ export default function PayByCard(
       </section>
     );
   }
-  if (way.kind === "square" && invoiceId) {
+  // REQ-1282 — with a card fee the Square card is entered on the pay page, not Square's
+  // checkout page: the portal link below, with the fee note
+  const squareFee = way.kind === "square" && (cardFeeTenths ?? 0) > 0;
+  if (way.kind === "square" && invoiceId && !squareFee) {
     return (
       <section data-cy="pay-by-card-wrap" style="margin-top:24px">
         <SquareCheckout
@@ -77,7 +85,7 @@ export default function PayByCard(
       </section>
     );
   }
-  const fee = way.kind === "portal" && (cardFeeTenths ?? 0) > 0;
+  const fee = (way.kind === "portal" || squareFee) && (cardFeeTenths ?? 0) > 0;
   const amount = !fee && typeof amountCents === "number" && amountCents > 0
     ? fmtMoneyExact(amountCents)
     : undefined;

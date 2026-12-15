@@ -71,7 +71,10 @@ import { StripeGateway } from "@core/data/stripe-gateway/mod.ts"; // REQ-212
 import { SquareSettingsStore } from "@users/domain/data/square-settings-store/mod.ts"; // REQ-803
 import { ConnectSquare } from "@users/domain/coordinators/connect-square/mod.ts"; // REQ-803
 import { SquareSettingsController } from "@users/entrypoints/square-settings-controller/mod.ts"; // REQ-803
-import { DevSquareController } from "@users/entrypoints/dev-square-controller/mod.ts"; // REQ-803
+import {
+  DevSquareCardController, // REQ-1282
+  DevSquareController,
+} from "@users/entrypoints/dev-square-controller/mod.ts"; // REQ-803
 import { SquareGateway } from "@core/data/square-gateway/mod.ts"; // REQ-803
 import { AccountConversions } from "@users/domain/coordinators/account-conversions/mod.ts"; // REQ-1274
 // REQ-1274 — Meta's Conversions API adapter, also registered by CommunicationModule: Danet's injector
@@ -114,6 +117,7 @@ import { MetaCapi } from "@communication/domain/data/meta-capi/mod.ts";
     DevStripeController, // REQ-212
     SquareSettingsController, // REQ-803
     DevSquareController, // REQ-803 — fakes only
+    DevSquareCardController, // REQ-1282 — fakes only
     DevAccountAdminsController, // REQ-632 — fakes only
     OpsAccessController, // REQ-806
   ],

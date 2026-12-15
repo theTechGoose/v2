@@ -2463,8 +2463,8 @@ function CardPaymentsCard(
                 {tFor(lang, "settings.stripe.disconnect")}
               </button>
             </div>
-            {/* REQ-1228 — the card fee, on the business's own Stripe only */}
-            <CardFeeSection lang={lang} />
+            {/* REQ-1228 — the card fee on the business's own Stripe */}
+            <CardFeeSection lang={lang} provider="stripe" />
           </div>
         )
         : squareOn
@@ -2563,33 +2563,56 @@ function CardPaymentsCard(
 /** CardFeeSection (REQ-1228) — "Add the 3% they got charged. charge it to the customer. with
  *  CC payments." A switch and a percent (0.1%–3% in tenths; 3% when first turned on), saved to
  *  /me/stripe/fee. The note says it plainly: credit cards only — never debit or prepaid — at
- *  most 3%, the business follows its state's surcharge rules, and it applies to Stripe only. */
-function CardFeeSection({ lang }: { lang: Lang }) {
+ *  most 3%, the business follows its state's surcharge rules.
+ *
+ *  REQ-1282 — the same section on the Square tab (`provider="square"`, saved to
+ *  /me/square/fee). Square's card form is opened with the business's application id: read
+ *  from its token, or — when Square will not say — asked for here. */
+function CardFeeSection(
+  { lang, provider }: { lang: Lang; provider: "stripe" | "square" },
+) {
   const [fee, setFee] = useState<CardFeeView | null>(null);
   const [percent, setPercent] = useState("3");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  // REQ-1282 — Square only: the application id, when the token would not say
+  const [appId, setAppId] = useState("");
+  const [askAppId, setAskAppId] = useState(false);
 
   useEffect(() => {
     let alive = true;
-    stripeClient.fee()
-      .then((f) => {
-        if (!alive) return;
-        setFee(f);
-        setPercent(percentLabel(f.percentTenths));
-      })
+    const loaded = (f: CardFeeView, needsAppId: boolean) => {
+      if (!alive) return;
+      setFee(f);
+      setPercent(percentLabel(f.percentTenths));
+      setAskAppId(needsAppId);
+    };
+    (provider === "square"
+      ? squareClient.fee().then((f) => loaded(f, f.enabled && !f.applicationId))
+      : stripeClient.fee().then((f) => loaded(f, false)))
       .catch(() => alive && setFee(null));
     return () => {
       alive = false;
     };
-  }, []);
+  }, [provider]);
 
   function errorFor(e: unknown): string {
     const code = e instanceof ApiError && e.body && typeof e.body === "object"
       ? (e.body as { error?: string }).error ?? ""
       : "";
-    return ["too_high", "too_low", "not_tenth", "invalid"].includes(code)
+    if (code === "application_id_needed" || code === "application_id_invalid") {
+      setAskAppId(true);
+    }
+    return [
+        "too_high",
+        "too_low",
+        "not_tenth",
+        "invalid",
+        "application_id_needed",
+        "application_id_invalid",
+        "not_connected",
+      ].includes(code)
       ? tFor(lang, `settings.cardFee.err.${code}`)
       : tFor(lang, "settings.cardFee.err.failed");
   }
@@ -2606,9 +2629,17 @@ function CardFeeSection({ lang }: { lang: Lang }) {
     setErr(null);
     setSaved(false);
     try {
-      const f = await stripeClient.setFee({ enabled, percent: typed });
+      const f = provider === "square"
+        ? await squareClient.setFee({
+          enabled,
+          percent: typed,
+          ...(appId.trim() ? { applicationId: appId.trim() } : {}),
+        })
+        : await stripeClient.setFee({ enabled, percent: typed });
       setFee(f);
       setPercent(percentLabel(f.percentTenths));
+      setAskAppId(false);
+      setAppId("");
       setSaved(true);
     } catch (e) {
       setErr(errorFor(e));
@@ -2625,6 +2656,7 @@ function CardFeeSection({ lang }: { lang: Lang }) {
   return (
     <div
       data-cy="card-fee"
+      data-provider={provider}
       style="margin-top:8px;border-top:1px solid var(--border,#d8dcd5);padding-top:12px;display:grid;gap:8px"
     >
       <label style="display:flex;align-items:center;gap:10px;cursor:pointer">
@@ -2683,6 +2715,48 @@ function CardFeeSection({ lang }: { lang: Lang }) {
           </div>
         )
         : null}
+      {
+        /* REQ-1282 — Square would not say which application the token belongs to: the
+          business pastes its Application ID, and the fee is turned on with it */
+      }
+      {provider === "square" && askAppId
+        ? (
+          <div
+            data-cy="card-fee-app-id-wrap"
+            style="display:grid;gap:6px;background:rgba(20,72,82,.05);border-radius:10px;padding:10px 12px"
+          >
+            <label style="display:block">
+              <span style={labelStyle}>
+                {tFor(lang, "settings.cardFee.appId")}
+              </span>
+              <input
+                type="text"
+                style={inputStyle}
+                value={appId}
+                data-cy="card-fee-app-id"
+                placeholder={tFor(lang, "settings.cardFee.appIdPh")}
+                autocomplete="off"
+                spellcheck={false}
+                onInput={(e) => setAppId((e.target as HTMLInputElement).value)}
+              />
+            </label>
+            <p style="margin:0;font-size:12px;line-height:1.5;color:var(--fg-muted,#6b7560)">
+              {tFor(lang, "settings.cardFee.appIdHint")}
+            </p>
+            <div>
+              <button
+                type="button"
+                style={btnSecondary}
+                disabled={busy || !appId.trim()}
+                data-cy="card-fee-app-id-save"
+                onClick={() => save(true, percent)}
+              >
+                {tFor(lang, "settings.cardFee.save")}
+              </button>
+            </div>
+          </div>
+        )
+        : null}
       {err
         ? (
           <p
@@ -2710,8 +2784,12 @@ function CardFeeSection({ lang }: { lang: Lang }) {
         data-cy="card-fee-note"
         style="margin:0;font-size:12px;line-height:1.5;color:var(--fg-muted,#6b7560)"
       >
-        {tFor(lang, "settings.cardFee.note")}{" "}
-        {tFor(lang, "settings.cardFee.stripeOnly")}
+        {tFor(lang, "settings.cardFee.note")} {tFor(
+          lang,
+          provider === "square"
+            ? "settings.cardFee.squareNote"
+            : "settings.cardFee.stripeOnly",
+        )}
       </p>
     </div>
   );
@@ -2911,6 +2989,8 @@ function SquarePaymentsCard(
                 {tFor(lang, "settings.square.disconnect")}
               </button>
             </div>
+            {/* REQ-1282 — the card fee on the business's own Square */}
+            <CardFeeSection lang={lang} provider="square" />
           </div>
         )
         : stripeOn

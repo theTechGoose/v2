@@ -144,6 +144,9 @@ async function seedRosa(sid: string) {
     dueDate: "2026-03-21",
   });
   await ok("POST", `/invoices/${voided.id}/void`, { reason: "Wrong job" }, sid);
+  // REQ-1214 AMENDMENT (REQ-1283): a reference number is recorded once per
+  // account, so each of these payments carries its own.
+  let paid = 0;
   const pay = (
     invoiceId: string,
     amount: number,
@@ -155,7 +158,7 @@ async function seedRosa(sid: string) {
       amount,
       method,
       receivedAt,
-      reference: "CHK-1",
+      reference: `CHK-${++paid}`,
     }, sid);
   await pay(old.id, 100_00, "2026-02-20"); // before March → in the opening balance
   await pay(old.id, 150_00, "2026-03-10", "zelle"); // a March credit on a February invoice

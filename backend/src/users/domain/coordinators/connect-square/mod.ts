@@ -9,14 +9,20 @@
  * One card provider at a time: while Stripe is connected Square is refused (409
  * `stripe_connected`), and ConnectStripe refuses Stripe while Square is (409
  * `square_connected`) — the business disconnects one to use the other.
+ *
+ * REQ-1282 — the card fee on Square: the setting, and the application id Square's card form is
+ * opened with — read from the token when Square is connected (`tokenStatus`, best effort) or
+ * the first time it is needed, or pasted by the business when the token will not say.
  */
 import { isDemoAccount } from "@core/data/demo-account/mod.ts"; // REQ-1180
 import { Injectable } from "#danet/core";
 import {
   maskSquareToken,
+  squareApplicationIdOk,
   type SquareEnvironment,
   squareTokenInfo,
 } from "#payments/square.ts";
+import type { CardFeeSetting } from "#payments/card-fee.ts"; // REQ-1282
 import {
   openSecret,
   sealSecret,
@@ -62,6 +68,8 @@ export interface SquareConnection {
   locationId: string;
   locationName: string;
   sellerName: string;
+  /** REQ-1282 — the application the token belongs to, when known */
+  applicationId?: string;
 }
 
 export class SquareConnectError extends Error {
@@ -185,6 +193,12 @@ export class ConnectSquare {
         `the location takes ${location.currency}; invoices are in USD`,
       );
     }
+    // REQ-1282 — which application the token belongs to (the card form is opened with it).
+    // Best effort: a token that will not say still connects; the fee setting asks for it.
+    const applicationId = await this.gateway.tokenStatus(
+      token,
+      found.environment,
+    ).then((t) => t.applicationId).catch(() => undefined);
     const now = new Date().toISOString();
     const before = await this.store.get(userId);
     await this.store.put({
@@ -197,6 +211,9 @@ export class ConnectSquare {
       locationName: location.name,
       sellerName: location.businessName || location.name,
       ...(location.merchantId ? { merchantId: location.merchantId } : {}),
+      ...(applicationId && squareApplicationIdOk(applicationId)
+        ? { applicationId: applicationId.trim() }
+        : {}),
       connectedAt: before?.locationId === location.id
         ? before.connectedAt
         : now,
@@ -227,6 +244,76 @@ export class ConnectSquare {
       locationId: s.locationId,
       locationName: s.locationName,
       sellerName: s.sellerName,
+      ...(s.applicationId ? { applicationId: s.applicationId } : {}),
     };
+  }
+
+  // ------------------------------------------------------------ REQ-1282: the card fee
+
+  async cardFee(userId: string): Promise<CardFeeSetting> {
+    return await this.store.getCardFee(userId);
+  }
+
+  async setCardFee(
+    userId: string,
+    setting: CardFeeSetting,
+  ): Promise<CardFeeSetting> {
+    return await this.store.putCardFee(userId, setting);
+  }
+
+  /** The application id on file; with `lookup`, a connection that has none asks Square once
+   *  more (and keeps the answer). Null when not connected or Square will not say. */
+  async applicationId(
+    userId: string,
+    opts: { lookup?: boolean } = {},
+  ): Promise<string | null> {
+    const s = await this.store.get(userId);
+    if (!s) return null;
+    if (s.applicationId) return s.applicationId;
+    if (!opts.lookup) return null;
+    const token = await openSecret(
+      s.tokenSealed,
+      await secretsKey(squareEnv.reader),
+    ).catch(() => null);
+    if (!token) return null;
+    const found = await this.gateway.tokenStatus(token, s.environment)
+      .then((t) => t.applicationId).catch(() => undefined);
+    if (!found || !squareApplicationIdOk(found)) return null;
+    await this.store.put({
+      ...s,
+      applicationId: found.trim(),
+      updatedAt: new Date().toISOString(),
+    });
+    return found.trim();
+  }
+
+  /** The business pasted its application id (the token would not say). False: not connected. */
+  async setApplicationId(userId: string, id: string): Promise<boolean> {
+    const s = await this.store.get(userId);
+    if (!s) return false;
+    await this.store.put({
+      ...s,
+      applicationId: id.trim(),
+      updatedAt: new Date().toISOString(),
+    });
+    return true;
+  }
+
+  /**
+   * The fee as the CUSTOMER meets it: on, and the card form can be opened (an application id
+   * is on file). Null otherwise — then Square's hosted checkout is used and no fee is added,
+   * so a customer is never left without a way to pay.
+   */
+  async effectiveCardFee(
+    userId: string,
+  ): Promise<{ percentTenths: number; applicationId: string } | null> {
+    const [fee, s] = await Promise.all([
+      this.store.getCardFee(userId),
+      this.store.get(userId),
+    ]);
+    if (!fee.enabled || !(fee.percentTenths > 0) || !s?.applicationId) {
+      return null;
+    }
+    return { percentTenths: fee.percentTenths, applicationId: s.applicationId };
   }
 }
