@@ -189,7 +189,10 @@ describe("REQ-1240 no board is drawn or kept", () => {
     expect(route).not.toMatch(/ClientsPage|ClientsBoard|ClientSheet/);
     expect(route).toMatch(/customersEntry\(/);
     // one read however long the roster is — never every page of it
-    expect(route).toMatch(/clientsClient\.first\(/);
+    // REQ-1240 REVISION (2026-12-15): the one read is made in process (lib/customers-ssr.ts) — as
+    // `clientsClient.first(` over HTTP it failed on production and the route drew the home
+    expect(route).toMatch(/firstCustomer\(/);
+    expect(route).not.toMatch(/clientsClient\.first\(/);
     expect(route).not.toMatch(/allCustomerCards/);
     expect(route).toMatch(/status: 302/);
     expect(route).toMatch(/<CustomersHome/);
