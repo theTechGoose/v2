@@ -1,6 +1,10 @@
 import { useState } from "preact/hooks";
 import MarkPaidDialog from "../components/MarkPaidDialog.tsx"; // REQ-930
 import { confirmPaymentInit } from "../lib/mark-paid.ts"; // REQ-930
+import {
+  duplicateFromResponse,
+  type DuplicatePayment,
+} from "../lib/duplicate-payment.ts"; // REQ-1283
 import type { Lang } from "../lib/i18n.ts";
 import {
   confirmPaymentPath,
@@ -37,19 +41,24 @@ export default function OwnerClaimReview(
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [markPaidOpen, setMarkPaidOpen] = useState(false);
+  // REQ-1283: Mark as paid was refused — the number is already on this payment
+  const [duplicate, setDuplicate] = useState<DuplicatePayment | null>(null);
 
   async function act(url: string, init?: RequestInit) {
     if (busy) return;
     setBusy(true);
     setFailed(false);
+    setDuplicate(null);
     try {
       const r = await fetch(
         url,
         init ?? { method: "POST", credentials: "include" },
       );
-      await r.body?.cancel();
+      // REQ-1283: a refusal for a number already recorded is the pop-up
+      const dup = await duplicateFromResponse(r);
       if (!r.ok) {
-        setFailed(true);
+        if (dup) setDuplicate(dup);
+        else setFailed(true);
         return;
       }
       globalThis.location.reload();
@@ -123,6 +132,8 @@ export default function OwnerClaimReview(
           initialReference={reference}
           busy={busy}
           failed={failed}
+          duplicate={duplicate}
+          onDuplicateClose={() => setDuplicate(null)}
           onCancel={() => setMarkPaidOpen(false)}
           onConfirm={(ref) =>
             act(confirmPaymentPath(invoiceId), confirmPaymentInit(ref))}

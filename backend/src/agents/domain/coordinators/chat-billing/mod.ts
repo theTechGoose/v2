@@ -390,6 +390,18 @@ export class ChatBilling {
       console.error("[chat-billing] recording the payment failed:", err);
       return { ok: false };
     });
+    // REQ-1283: the reference number is already on a payment — said, nothing recorded
+    const dup = "duplicate" in recorded ? recorded.duplicate : undefined;
+    if (dup) {
+      return await this.reply(
+        conv,
+        say("duplicateReference", {
+          reference: dup.reference,
+          amount: money(dup.amountCents),
+          number: dup.invoiceNumber ?? "",
+        }).replace(/\s+\)/g, ")").replace(/\s{2,}/g, " "),
+      );
+    }
     if (!recorded.ok) return await this.reply(conv, say("failed", { number }));
 
     const after = await this.invoices.getOwned(inv.id, userId)

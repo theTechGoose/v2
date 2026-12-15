@@ -152,6 +152,10 @@ import {
 } from "../lib/invoice-edit-fields.ts"; // REQ-1262
 import MarkPaidDialog from "../components/MarkPaidDialog.tsx"; // REQ-930
 import { confirmPaymentInit } from "../lib/mark-paid.ts"; // REQ-930
+import {
+  duplicateFromResponse,
+  type DuplicatePayment,
+} from "../lib/duplicate-payment.ts"; // REQ-1283
 import { paymentRecordedText } from "../lib/payment-received.ts";
 import { CustomerFields } from "../components/CustomerForm.tsx"; // REQ-625
 import {
@@ -4291,6 +4295,10 @@ function InvoiceCard(
   // REQ-930: the "Mark as paid" modal for a claimed invoice
   const [markPaidOpen, setMarkPaidOpen] = useState(false);
   const [markPaidFailed, setMarkPaidFailed] = useState(false);
+  // REQ-1283: Mark as paid was refused — the number is already on this payment
+  const [markPaidDuplicate, setMarkPaidDuplicate] = useState<
+    DuplicatePayment | null
+  >(null);
   // REQ-704 (cycle 5, m60): the reminder a nudge would send, shown on the
   // back face before "Send a nudge" — rendered by the backend, sent to nobody.
   const nudgeDay = manualReminderDay(
@@ -4460,18 +4468,21 @@ function InvoiceCard(
     e.stopPropagation();
     if (busy) return;
     setMarkPaidFailed(false);
+    setMarkPaidDuplicate(null);
     setMarkPaidOpen(true);
   }
   async function doMarkPaid(reference: string) {
     if (busy) return;
     setBusy(true);
     setMarkPaidFailed(false);
+    setMarkPaidDuplicate(null);
     try {
       const r = await fetch(
         `/api/invoices/${inv.id}/confirm-payment`,
         confirmPaymentInit(reference),
       );
-      await r.body?.cancel();
+      // REQ-1283: a refusal for a number already recorded is the pop-up
+      const dup = await duplicateFromResponse(r);
       // REQ-554 (demo cycle 4, m43): "Payment confirmed" re-reads in place
       // and says so — no whole-page reload.
       if (r.ok) {
@@ -4481,7 +4492,8 @@ function InvoiceCard(
           text: tFor(lang, "invoicesPage.flash.paymentConfirmed"),
         });
         await onRefresh();
-      } else setMarkPaidFailed(true);
+      } else if (dup) setMarkPaidDuplicate(dup);
+      else setMarkPaidFailed(true);
     } catch {
       setMarkPaidFailed(true);
     } finally {
@@ -5500,6 +5512,8 @@ function InvoiceCard(
           initialReference={inv.paymentIntent?.reference}
           busy={busy}
           failed={markPaidFailed}
+          duplicate={markPaidDuplicate}
+          onDuplicateClose={() => setMarkPaidDuplicate(null)}
           onCancel={() => setMarkPaidOpen(false)}
           onConfirm={doMarkPaid}
         />

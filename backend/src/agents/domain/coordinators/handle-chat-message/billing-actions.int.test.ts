@@ -1377,7 +1377,9 @@ for (
         });
         const bound = await fx.quotes.getOwned(quote.id, U);
         assert(bound.customerId, "the wizard bound the customer to the quote");
-        assertEquals(bound.customerSnapshot, undefined);
+        // REQ-777 AMENDMENT (REQ-1265): a draft moved to a customer now takes
+        // her snapshot (before REQ-1265 the wizard left the quote without one)
+        assertEquals(bound.customerSnapshot?.name, "Ana Diaz");
 
         const chat = scriptLlm(fx, () => ({ text: "Who is the invoice for?" }));
         const res = await fx.flow.run({
@@ -1403,3 +1405,71 @@ for (
     },
   );
 }
+
+// REQ-1283 — Raphael (2026-12-15): "if a reference number is entered twice for a payment it
+// rejects and shows a pop up that that payment already exists". In the chat the refusal is a sentence.
+Deno.test("REQ-1283: the chat's record_payment under a number already recorded records nothing, leaves the invoice as it was and says the payment already exists", async () => {
+  await withKv(async () => {
+    const fx = fresh();
+    await seedOnboarded();
+    const { conv, invoices: [deposit, balance] } = await signedJob(fx, {
+      customer: { name: "Carol Henderson", phoneNumber: "+15127770106" },
+      job: "Henderson Kitchen Gut",
+      totalCents: 3_800_000,
+      invoices: [
+        {
+          amount: 1_900_000,
+          status: "sent",
+          dueDate: "2026-11-19",
+          installmentIndex: 1,
+          installmentTotal: 2,
+        },
+        {
+          amount: 1_900_000,
+          status: "sent",
+          dueDate: "2026-12-14",
+          installmentIndex: 2,
+          installmentTotal: 2,
+        },
+      ],
+    });
+    let which: "deposit" | "balance" = "deposit";
+    scriptLlm(fx, () => ({
+      text: "",
+      action: {
+        type: "record_payment",
+        payload: { method: "check", which, reference: "1043" },
+      },
+    }));
+
+    await fx.flow.run({
+      userId: U,
+      conversationId: conv.id,
+      content: "Carol paid the deposit by check #1043",
+    });
+    assertEquals((await fx.invoices.getOwned(deposit.id, U)).status, "paid");
+    assertEquals(
+      (await fx.payments.listByInvoice(deposit.id, U)).map((p) => p.reference),
+      ["1043"],
+    );
+
+    which = "balance";
+    const res = await fx.flow.run({
+      userId: U,
+      conversationId: conv.id,
+      content: "She paid the balance too, by check #1043",
+    });
+    const said = textOf(res.newMessages);
+    const after = await fx.invoices.getOwned(balance.id, U);
+    assertEquals(
+      after.status,
+      "sent",
+      `the balance invoice is as it was — the chat said: ${said}`,
+    );
+    assertEquals(after.paymentIntent ?? null, null, "no claim was left on it");
+    assertEquals(await fx.payments.listByInvoice(balance.id, U), []);
+    assertStringIncludes(said, "1043");
+    assertStringIncludes(said, "already recorded");
+    assertStringIncludes(said, deposit.number!);
+  });
+});
