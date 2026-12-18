@@ -11,6 +11,7 @@ import {
 import { tFor } from "../lib/i18n.ts";
 import CodeInput from "../islands/CodeInput.tsx";
 import { demoCodeLength } from "../lib/demo-code.ts"; // REQ-1181
+import { heldAddressValue } from "../../shared/private-address/mod.ts"; // REQ-1291
 
 /**
  * /verify-internal?email=… (REQ-050) — the 6-digit step of the email login.
@@ -19,7 +20,10 @@ import { demoCodeLength } from "../lib/demo-code.ts"; // REQ-1181
  */
 export default define.page(async function VerifyInternal(ctx) {
   const url = new URL(ctx.req.url);
-  const email = url.searchParams.get("email");
+  // REQ-1291 — the page takes the e-mail out of its own address before any tag reads it and
+  // keeps it in a cookie only this page is sent: a load without it is answered from that
+  const email = url.searchParams.get("email") ||
+    heldAddressValue(ctx.req.headers.get("cookie"), "/verify-internal");
   if (!email) {
     return new Response(null, {
       status: 302,

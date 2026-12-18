@@ -98,12 +98,13 @@ Deno.test("REQ-050: an account with that email on file logs in with the emailed 
     await page.goto("/login-internal");
     await page.fill("[data-cy=internal-email]", EMAIL);
     await page.click("[data-cy=internal-submit]");
-    await page.waitForURL(/\/verify-internal\?/);
-    expect(
-      page.url().includes(`email=${encodeURIComponent(EMAIL)}`),
-      "the verify page carries the address",
-    );
+    await page.waitForURL((u: URL) => u.pathname === "/verify-internal");
+    // REQ-1291 — the page shows the address it was sent to; its own address no longer holds it
     await expect.see(EMAIL);
+    expect(
+      !(await page.evaluate(() => location.search)).includes("email="),
+      "the verify page's address does not carry the e-mail",
+    );
 
     const slots = page.locator("input[inputmode=numeric]");
     await slots.first().waitFor({ state: "visible" });
@@ -143,7 +144,7 @@ Deno.test("REQ-050: an email no account has yet just creates the account and sig
     await page.goto("/login-internal");
     await page.fill("[data-cy=internal-email]", RAFAC);
     await page.click("[data-cy=internal-submit]");
-    await page.waitForURL(/\/verify-internal\?/);
+    await page.waitForURL((u: URL) => u.pathname === "/verify-internal"); // REQ-1291: its address holds no e-mail
     const slots = page.locator("input[inputmode=numeric]");
     await slots.first().waitFor({ state: "visible" });
     for (let i = 0; i < 6; i++) await slots.nth(i).fill("0");
@@ -187,7 +188,7 @@ Deno.test("REQ-063: hans@documonster.com signs in by email and is a super-admin 
     await page.goto("/login-internal");
     await page.fill("[data-cy=internal-email]", HANS);
     await page.click("[data-cy=internal-submit]");
-    await page.waitForURL(/\/verify-internal\?/);
+    await page.waitForURL((u: URL) => u.pathname === "/verify-internal"); // REQ-1291: its address holds no e-mail
     const slots = page.locator("input[inputmode=numeric]");
     await slots.first().waitFor({ state: "visible" });
     for (let i = 0; i < 6; i++) await slots.nth(i).fill("0");

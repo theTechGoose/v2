@@ -18,6 +18,7 @@ import {
   matchKeysOf,
 } from "../../shared/meta-pixel/matching.ts"; // REQ-1290
 import { verifyEditHref } from "../lib/verify-edit-href.ts";
+import { heldAddressValue } from "../../shared/private-address/mod.ts"; // REQ-1291
 import { Icon } from "../components/ui/Icon.tsx";
 
 function formatPhoneDisplay(e164: string): string {
@@ -28,7 +29,11 @@ function formatPhoneDisplay(e164: string): string {
 
 export const handler = define.handlers({
   async GET(ctx) {
-    const phone = new URL(ctx.req.url).searchParams.get("phone");
+    // REQ-1291 — the page takes the phone out of its own address before any tag reads it and
+    // keeps it in a cookie only this page is sent: a load without it (a reload, the language
+    // toggle, Back) is answered from that
+    const phone = new URL(ctx.req.url).searchParams.get("phone") ||
+      heldAddressValue(ctx.req.headers.get("cookie"), "/verify");
     if (!phone) {
       return new Response(null, { status: 302, headers: { Location: "/" } });
     }
