@@ -23,6 +23,7 @@ import {
   ASSIST_QUESTIONS,
   assistOption,
   type AssistQuestionId,
+  assistTradeOtherOf,
 } from "../assist-lead/mod.ts";
 import { type LeadOrigin, leadOriginOf } from "../lead-origin/mod.ts";
 
@@ -43,6 +44,8 @@ export interface LeadDraftSave {
   step: number;
   role: string;
   trade: string;
+  /** REQ-1285 — what the person typed beside Other; absent with any other trade or nothing typed */
+  tradeOther?: string;
   timing: string;
   name: string;
   business: string;
@@ -96,11 +99,14 @@ export function leadDraftSaveOf(input: unknown): LeadDraftSave | undefined {
   const step = Number(b.step);
   const answer = (q: AssistQuestionId) => assistOption(q, b[q]) ?? "";
   const origin = leadOriginOf(b);
+  const trade = answer("trade");
+  const tradeOther = assistTradeOtherOf(trade, b.tradeOther);
   return {
     id,
     step: Number.isInteger(step) && step >= 1 && step <= DRAFT_STEPS ? step : 1,
     role: answer("role"),
-    trade: answer("trade"),
+    trade,
+    ...(tradeOther ? { tradeOther } : {}),
     timing: answer("timing"),
     name: text(b.name, DRAFT_TEXT_MAX),
     business: text(b.business, DRAFT_TEXT_MAX),

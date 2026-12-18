@@ -505,3 +505,61 @@ Deno.test("REQ-1211 / REQ-1212 the shell loads the four trackers on /try-monster
   assertMatch(body, /GTM-[A-Z0-9]+|gtm-fake\.js/);
   assertMatch(body, /crazyegg|crazy-egg/i);
 });
+
+// REQ-1284 — the meeting notes of 2026-12-16: "Update the business domain in the Meta profile: to
+// documonster.com only." Meta verifies the domain off a tag in the served <head>.
+Deno.test("REQ-1284 the shell's served head carries Meta's domain verification tag for documonster.com — on the campaign page and on /landing4 alike", async () => {
+  for (const path of [PATH, "/landing4"]) {
+    const page = await get(path);
+    assertEquals(page.status, 200);
+    const head = page.body.slice(
+      page.body.indexOf("<head>"),
+      page.body.indexOf("</head>"),
+    );
+    assertEquals(
+      meta(head, "facebook-domain-verification"),
+      "b0z9w1l2zk40imn39bb0otjk8z9lfe",
+      path,
+    );
+  }
+});
+
+// REQ-1285 — the meeting notes of 2026-12-16: "Fix the missing input box: for the other option on
+// the website's qualifying questions so visitors can type in a description of their business."
+Deno.test("REQ-1285 the campaign page's trade question is served with Other's box — hidden until Other is the answer, labelled and worded in the page's language, cut to 80 characters; /landing4 has no such box", async () => {
+  const box = (html: string) =>
+    html.match(
+      /<div class="l4-q__other"[^>]*>[\s\S]*?<\/div>/,
+    )?.[0] ?? "";
+  const es = box((await get(PATH)).body);
+  assertMatch(
+    es,
+    /^<div class="l4-q__other" hidden[^>]*data-cy="l4-lead-trade-other-box"/,
+  );
+  assertMatch(
+    es,
+    /<label class="l2-lbl" for="lead-trade-other">Describe tu negocio<\/label>/,
+  );
+  assertMatch(es, /<input[^>]*id="lead-trade-other"[^>]*>/);
+  const input = es.match(/<input[^>]*>/)?.[0] ?? "";
+  assertMatch(input, /type="text"/);
+  assertMatch(input, /maxlength="80"/i);
+  assertMatch(input, /placeholder="Ej\.: impuestos y notaría"/);
+  // it is in the trade question, after its buttons — and no radio of the form is checked for it
+  const body = (await get(PATH)).body;
+  const trade = body.slice(
+    body.indexOf('data-q="trade"'),
+    body.indexOf('data-q="timing"'),
+  );
+  assert(
+    trade.includes('value="other"') &&
+      trade.indexOf('value="other"') < trade.indexOf("l4-q__other"),
+  );
+  const en = box((await get(`${PATH}?lang=en`)).body);
+  assertMatch(en, /for="lead-trade-other">Describe your business<\/label>/);
+  assertMatch(en, /placeholder="E\.g\. taxes and notary"/);
+  // the ad-tested page is the page it was
+  const l4 = (await get("/landing4")).body;
+  assert(l4.includes('data-q="trade"'));
+  assert(!l4.includes("l4-q__other") && !l4.includes("lead-trade-other"));
+});

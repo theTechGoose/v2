@@ -48,7 +48,8 @@ export function leadDraftTeamEmail(d: LeadDraft): { subject: string; htmlBody: s
       row("Phone", reach.phone ? `${d.phone} (${reach.phone})` : d.phone ? `${d.phone} (not a full number)` : ""),
       row("Email", reach.email ?? (d.email ? `${d.email} (not a full address)` : "")),
       row(ASSIST_LABELS_EN.role.q, answered("role", d.role)),
-      row(ASSIST_LABELS_EN.trade.q, answered("trade", d.trade)),
+      // REQ-1285 — beside Other, what the person said the business is
+      row(ASSIST_LABELS_EN.trade.q, answered("trade", d.trade) + (d.tradeOther ? ` — ${d.tradeOther}` : "")),
       row(ASSIST_LABELS_EN.timing.q, answered("timing", d.timing)),
       row("Language", d.lang === "es" ? "Spanish" : "English"),
       row("Started", easternTime(d.firstAt)),

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { formatPhoneInput } from "../../shared/quote-flow/format-helpers.ts";
 import {
+  ASSIST_TRADE_OTHER_MAX,
   assistAnswersOf,
   assistOption,
   type AssistQuestionId,
+  assistTradeOtherOf,
 } from "../../shared/assist-lead/mod.ts";
 import {
   DRAFT_ID_RE,
@@ -48,6 +50,14 @@ import type { Lang } from "../lib/lang.ts";
  * server has answered ok — with the event id the server's own Conversions API copy carries
  * (REQ-1211), so Meta counts the two as one. Without `track` (/landing4, as it was tested) nothing
  * but the pixel's Lead is sent, as before.
+ *
+ * REQ-1285 — the meeting notes of 2026-12-16: "Fix the missing input box: for the other option on
+ * the website's qualifying questions so visitors can type in a description of their business."
+ * With `tradeOther` (the campaign's page), tapping Other on the trade question opens a box under
+ * the buttons and waits there — the one option that does not move on by itself: the person types
+ * what the business is, then Continue. The box may stay empty (it never holds a lead back); what
+ * is in it rides with the draft and with the request. Without `tradeOther` (/landing4, an
+ * ad-tested page) Other moves on like every other option, as it was.
  *
  * Every step stays in the form (the ones not on view are `hidden`), so going back and forth keeps
  * every entry. The answers are plain radios read off the form when they are needed, never state:
@@ -125,7 +135,14 @@ function toE164(raw: string): string {
 }
 
 export default function Landing4Lead(
-  { lang, labels, questions, smsTermsPath, track: tracked }: {
+  {
+    lang,
+    labels,
+    questions,
+    smsTermsPath,
+    track: tracked,
+    tradeOther: otherBox,
+  }: {
     lang: Lang;
     labels: Landing4LeadLabels;
     /** the three questions, worded in the page's language, in the brief's order */
@@ -134,6 +151,8 @@ export default function Landing4Lead(
     smsTermsPath: string;
     /** REQ-1209 — the campaign page's events: what every one says it came from */
     track?: { variant: string };
+    /** REQ-1285 — the box Other opens on the trade question, worded; without it there is none */
+    tradeOther?: { label: string; placeholder: string };
   },
 ) {
   /** the contact details come after the last question */
@@ -144,6 +163,12 @@ export default function Landing4Lead(
   const [business, setBusiness] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
+  /** REQ-1285 — Other is the trade question's answer (its box is on view), and what the box holds */
+  const [otherOn, setOtherOn] = useState(false);
+  const [otherText, setOtherText] = useState("");
+  const otherRef = useRef<HTMLInputElement>(null);
+  /** the box was just opened by a tap: it takes the focus once it is on view */
+  const otherFocus = useRef(false);
   /** the consent box: ticked when the page opens (REQ-097); the request waits while it is unticked */
   const [consent, setConsent] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -192,8 +217,16 @@ export default function Landing4Lead(
     track("form_error", { error_type: kind, ...(field ? { field } : {}) });
   }
   /** what the fields hold now — a save made by a timer or as the tab hides reads the latest */
-  const held = useRef({ step, name, business, phone, email, consent });
-  held.current = { step, name, business, phone, email, consent };
+  const held = useRef({
+    step,
+    name,
+    business,
+    phone,
+    email,
+    consent,
+    otherText,
+  });
+  held.current = { step, name, business, phone, email, consent, otherText };
 
   /** the draft as the form stands, or nothing when nothing was answered or typed */
   function draftNow(): LeadDraftInput | null {
@@ -203,11 +236,16 @@ export default function Landing4Lead(
     const answer = (id: AssistQuestionId) =>
       assistOption(id, data.get(`lead-${id}`)) ?? "";
     const h = held.current;
+    // REQ-1285 — the person's words beside Other, while Other is the answer
+    const said = otherBox
+      ? assistTradeOtherOf(answer("trade"), h.otherText)
+      : "";
     const draft: LeadDraftInput = {
       id: draftId.current,
       step: h.step + 1,
       role: answer("role"),
       trade: answer("trade"),
+      ...(said ? { tradeOther: said } : {}),
       timing: answer("timing"),
       name: h.name.trim(),
       business: h.business.trim(),
@@ -246,6 +284,11 @@ export default function Landing4Lead(
   // the tab's draft id, and the save a tab sends as it is hidden or closed
   useEffect(() => {
     draftId.current = tabDraftId();
+    // REQ-1285 — Other tapped before the island hydrated: its box is on view from here on
+    if (otherBox && formRef.current) {
+      const trade = new FormData(formRef.current).get("lead-trade");
+      if (trade === "other") setOtherOn(true);
+    }
     const leaving = () => {
       if (document.visibilityState === "hidden") saveDraft(true);
     };
@@ -262,6 +305,10 @@ export default function Landing4Lead(
   useEffect(() => {
     if (draftId.current) draftSoon();
   }, [step, name, business, phone, email, consent]);
+  // REQ-1285 — and so is every change of what the box beside Other holds
+  useEffect(() => {
+    if (draftId.current) draftSoon();
+  }, [otherText]);
 
   useEffect(() => {
     if (moved.current) stepRef.current?.focus();
@@ -269,6 +316,11 @@ export default function Landing4Lead(
   useEffect(() => {
     if (done) doneRef.current?.focus();
   }, [done]);
+  // REQ-1285 — the box a tap just opened takes the focus: the next thing the person does is type
+  useEffect(() => {
+    if (otherOn && otherFocus.current) otherRef.current?.focus();
+    otherFocus.current = false;
+  }, [otherOn]);
   useEffect(() => () => clearTimeout(timer.current), []);
 
   /** the answer to a question as the form holds it, or nothing */
@@ -306,6 +358,19 @@ export default function Landing4Lead(
     setErr(null);
     draftSoon(); // REQ-1188 — an answer is a change of the draft (the radios are not state)
     started(); // REQ-1209 — and, the first time, the form's start
+    // REQ-1285 — Other on the trade question opens its box and waits there for Continue; any
+    // other trade closes the box and moves on as ever (the radio is already checked when its
+    // click is heard, so the answer is read off the form like every other)
+    if (otherBox && questions[i]?.id === "trade") {
+      const other = answerOf(i) === "other";
+      setOtherOn(other);
+      if (other) {
+        clearTimeout(timer.current);
+        otherFocus.current = !byKey.current;
+        if (otherOn && otherFocus.current) otherRef.current?.focus();
+        return;
+      }
+    }
     if (byKey.current) return;
     clearTimeout(timer.current);
     timer.current = setTimeout(() => go(i + 1), MOVE_ON_MS);
@@ -335,6 +400,10 @@ export default function Landing4Lead(
       go(questions.findIndex((q) => q.id === read.field));
       return refuse(labels.errAnswers, read.field);
     }
+    // REQ-1285 — what the person typed beside Other, when Other is the answer and anything is there
+    const said = otherBox
+      ? assistTradeOtherOf(read.answers.trade, otherText)
+      : "";
     // REQ-1188 — what the form holds as it is sent, so the draft is whole when it is marked sent
     saveDraft();
     setBusy(true);
@@ -348,6 +417,7 @@ export default function Landing4Lead(
         day: "",
         time: "",
         ...read.answers,
+        ...(said ? { tradeOther: said } : {}),
         lang,
         consent: true,
         // REQ-1188 — the draft this request was while it was typed
@@ -491,6 +561,35 @@ export default function Landing4Lead(
               </label>
             ))}
           </div>
+          {/* REQ-1285 — Other's box: what the business is, in the person's words */}
+          {otherBox && q.id === "trade"
+            ? (
+              <div
+                class="l4-q__other"
+                hidden={!otherOn}
+                data-cy="l4-lead-trade-other-box"
+              >
+                <label class="l2-lbl" for="lead-trade-other">
+                  {otherBox.label}
+                </label>
+                <input
+                  id="lead-trade-other"
+                  class="l2-field l2-field--sm"
+                  type="text"
+                  autoComplete="off"
+                  maxLength={ASSIST_TRADE_OTHER_MAX}
+                  placeholder={otherBox.placeholder}
+                  data-cy="l4-lead-trade-other"
+                  ref={otherRef}
+                  value={otherText}
+                  onInput={(e) => {
+                    started();
+                    setOtherText((e.target as HTMLInputElement).value);
+                  }}
+                />
+              </div>
+            )
+            : null}
         </fieldset>
       ))}
 

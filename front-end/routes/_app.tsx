@@ -23,6 +23,10 @@ import GoogleTagManager, {
   GoogleTagManagerNoscript,
 } from "../components/GoogleTagManager.tsx";
 import CrazyEgg from "../components/CrazyEgg.tsx";
+import {
+  META_DOMAIN_VERIFICATION,
+  META_DOMAIN_VERIFICATION_NAME,
+} from "../../shared/meta-pixel/domain-verification.ts";
 import { readSessionCookie } from "../lib/api.ts";
 import { type Lang, tFor } from "../lib/i18n.ts";
 import { bootLangScript, resolveSsrLang } from "../lib/ssr-lang.ts";
@@ -179,6 +183,14 @@ export default define.page(function App(ctx) {
           content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
         />
         <meta name="theme-color" content="#144852" />
+        {
+          /* REQ-1284: Meta's domain verification tag for documonster.com — in the served <head>
+            of every page (Meta reads the home page's), never added by a script. */
+        }
+        <meta
+          name={META_DOMAIN_VERIFICATION_NAME}
+          content={META_DOMAIN_VERIFICATION}
+        />
         <link rel="manifest" href="/manifest.webmanifest" />
         <link rel="icon" type="image/png" href="/favicon.png" />
         <link rel="apple-touch-icon" href="/logo.png" />

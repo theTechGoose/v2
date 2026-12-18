@@ -86,6 +86,8 @@ export interface DemoRequestInput {
   business?: string;
   role?: AssistRole;
   trade?: AssistTrade;
+  /** REQ-1285 — what the person typed beside Other on the trade question, when anything */
+  tradeOther?: string;
   timing?: AssistTiming;
   lang: Lang;
   /** the TCPA consent box — the page only posts once it is ticked */

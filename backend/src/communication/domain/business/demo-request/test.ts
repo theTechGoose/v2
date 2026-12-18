@@ -364,3 +364,29 @@ Deno.test("REQ-1172 demoSummary + demoConfirmationSms — the person is thanked 
     assertEquals(/hoy|today|lo antes posible|as soon as possible|minut/i.test(sms), false, "no turnaround is promised");
   }
 });
+
+// REQ-1285 — the meeting notes of 2026-12-16: "Fix the missing input box: for the other option on
+// the website's qualifying questions so visitors can type in a description of their business."
+Deno.test("REQ-1285 parseDemoRequest + demoTeamEmail — what a person typed beside Other rides with the request, read leniently, and the team reads it beside Other; no other trade carries it and nothing typed there ever refuses a request", () => {
+  const typed = parseDemoRequest({ ...assist, trade: "other", tradeOther: "  Impuestos y   notaría " }, NOW);
+  assertEquals(typed.qualify?.trade, "other");
+  assertEquals(typed.tradeOther, "Impuestos y notaría");
+  assertMatch(demoTeamEmail(typed).htmlBody, /What the business does:<\/strong> Other — Impuestos y notaría<\/p>/);
+  // it is a person's own words: escaped like every other field
+  const tag = demoTeamEmail(parseDemoRequest({ ...assist, trade: "other", tradeOther: "<b>Tax</b> & notary" }, NOW)).htmlBody;
+  assertMatch(tag, /What the business does:<\/strong> Other — &lt;b&gt;Tax&lt;\/b&gt; &amp; notary<\/p>/);
+  // nothing typed: Other, as before
+  const bare = parseDemoRequest({ ...assist, trade: "other" }, NOW);
+  assertEquals("tradeOther" in bare, false);
+  assertMatch(demoTeamEmail(bare).htmlBody, /What the business does:<\/strong> Other<\/p>/);
+  assertEquals("tradeOther" in parseDemoRequest({ ...assist, trade: "other", tradeOther: "   " }, NOW), false);
+  // a trade of its own: the box was not on view, so what a stale page posts is dropped
+  const roofer = parseDemoRequest({ ...assist, trade: "roofing", tradeOther: "Impuestos" }, NOW);
+  assertEquals("tradeOther" in roofer, false);
+  assertMatch(demoTeamEmail(roofer).htmlBody, /What the business does:<\/strong> Roofing<\/p>/);
+  // never a reason to refuse: too long is cut, what is not text is dropped
+  assertEquals(parseDemoRequest({ ...assist, trade: "other", tradeOther: "a".repeat(300) }, NOW).tradeOther, "a".repeat(80));
+  assertEquals("tradeOther" in parseDemoRequest({ ...assist, trade: "other", tradeOther: 7 }, NOW), false);
+  // a demo and a call never carry it
+  assertEquals("tradeOther" in parseDemoRequest({ mode: "call", phone: "(512) 555-0100", consent: true, tradeOther: "x" }, NOW), false);
+});

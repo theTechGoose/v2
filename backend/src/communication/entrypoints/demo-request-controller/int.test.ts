@@ -670,3 +670,34 @@ Deno.test("REQ-1211 demo-request int — a request that was taken sends the serv
     assertEquals(res.eventId, leadEvent("+15125550131").eventId);
   }
 });
+
+// REQ-1285 — the meeting notes of 2026-12-16: "Fix the missing input box: for the other option on
+// the website's qualifying questions so visitors can type in a description of their business."
+Deno.test("REQ-1285 demo-request int — a request from a business of another service says what it is: the team's email reads Other and the person's own words, the request is a lead like any other; without the words it reads Other, as before", async () => {
+  const assist = (over: Record<string, unknown>) => ({
+    mode: "assist",
+    name: "Rosa Méndez",
+    business: "Méndez Tax Services",
+    phone: "(512) 555-0185",
+    email: "rosa@mendeztax.example",
+    day: "",
+    time: "",
+    lang: "es",
+    consent: true,
+    role: "owner",
+    trade: "other",
+    timing: "week",
+    page: "/try-monster-assist",
+    ...over,
+  });
+  const typed = build();
+  const res = await typed.controller.submit(context().ctx, assist({ tradeOther: "  Impuestos y   notaría " })) as unknown as Reply;
+  assertEquals([res.ok, res.mode, res.emailed, res.texted, res.lead], [true, "assist", true, true, true]);
+  assertEquals(typed.inbox.sent.length, 1);
+  assertMatch(typed.inbox.sent[0].htmlBody ?? "", /What the business does:<\/strong> Other — Impuestos y notaría<\/p>/);
+  assertEquals(typed.inbox.sent[0].subject, "[assist] Rosa Méndez · Méndez Tax Services — form fit: yes");
+  assertEquals(typed.leads.phones, ["+15125550185"]);
+  const bare = build();
+  await bare.controller.submit(context().ctx, assist({}));
+  assertMatch(bare.inbox.sent[0].htmlBody ?? "", /What the business does:<\/strong> Other<\/p>/);
+});
