@@ -117,10 +117,12 @@ Deno.test("REQ-1287: a browser gets one persistent id — kept for 90 days from 
       first.id,
       "Google Analytics is given it in its config call",
     );
+    // REVISION 2 (REQ-1290): the pixel starts with nothing about the visitor — it is given the
+    // id with the person's details when a form is accepted (e2e/pixel-match)
     expect.eq(
       JSON.stringify(first.init),
-      JSON.stringify({ external_id: first.id }),
-      "the Meta Pixel starts with it as external_id",
+      "null",
+      "the Meta Pixel starts with no person data",
     );
 
     // another page, then a reload: the same browser, the same id
@@ -130,8 +132,8 @@ Deno.test("REQ-1287: a browser gets one persistent id — kept for 90 days from 
     expect.eq(second.id, first.id, "another page: the same id");
     expect.eq(
       JSON.stringify(second.init),
-      JSON.stringify({ external_id: first.id }),
-      "…and the pixel there starts with it too",
+      "null",
+      "…and the pixel there starts the same way",
     );
     await page.goto("/contact");
     await page.waitForLoadState("domcontentloaded");
@@ -178,7 +180,7 @@ Deno.test("REQ-1287: a browser gets one persistent id — kept for 90 days from 
     expect.eq(renewed.cookie, renewed.id, "the cookie follows the new id");
     expect.eq(
       JSON.stringify(renewed.init),
-      JSON.stringify({ external_id: renewed.id }),
-      "the pixel starts with the new id",
+      "null",
+      "the pixel starts with no person data there too",
     );
   }));

@@ -47,8 +47,34 @@
       /* a call that cannot be written is still on the page's record */
     }
   }
+  /* REQ-1290 — Meta's rule for a second start of the same pixel, as its library applies it: a
+   * start that brings a person's data is taken only when no start before it carried any;
+   * otherwise the library says "Duplicate Pixel ID" and drops it. The stand-in keeps the rule
+   * and records a refused start as "initRefused", so a story sees what Meta would have done. */
+  var started = {};
+  function hasData(o) {
+    if (!o || typeof o !== "object") return false;
+    for (var k in o) {
+      if (Object.prototype.hasOwnProperty.call(o, k)) return true;
+    }
+    return false;
+  }
+  function rule(call) {
+    if (call[0] !== "init") return call;
+    var id = String(call[1]);
+    if (!Object.prototype.hasOwnProperty.call(started, id)) {
+      started[id] = hasData(call[2]);
+      return call;
+    }
+    if (call[2] == null || started[id]) {
+      call[0] = "initRefused";
+      return call;
+    }
+    started[id] = hasData(call[2]);
+    return call;
+  }
   function record() {
-    var call = Array.prototype.slice.call(arguments);
+    var call = rule(Array.prototype.slice.call(arguments));
     calls.push(call);
     keep(call);
     paint();
@@ -57,7 +83,7 @@
   if (q) {
     var pending = q.queue || [];
     for (var i = 0; i < pending.length; i++) {
-      var first = Array.prototype.slice.call(pending[i]);
+      var first = rule(Array.prototype.slice.call(pending[i]));
       calls.push(first);
       keep(first);
     }

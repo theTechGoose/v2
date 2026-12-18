@@ -240,3 +240,56 @@ Deno.test("REQ-1274 claimRegistration — only a page the person is LOOKING at i
     },
   );
 });
+
+/**
+ * REQ-1290 — Raphael, 2026-12-18: "why would we do this and not send the real phone number when
+ * we get it?" … "okay do that." The registration's browser event names its person the way the
+ * server's copy does (backend AccountConversions): the account's phone, e-mail and name as
+ * SHA-256 hashes — and a seeded placeholder name is not a name.
+ */
+async function sha(text: string): Promise<string> {
+  const buf = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(text),
+  );
+  return Array.from(new Uint8Array(buf)).map((b) =>
+    b.toString(16).padStart(2, "0")
+  ).join("");
+}
+
+Deno.test("REQ-1290 claimRegistration — the registration carries who the account is, as hashes: the phone, the e-mail, the first and last name; a placeholder name is left out; an account with none of them is the event as before", async () => {
+  await withBackend(
+    () => json({ eventId: "reg:u_1" }),
+    async () => {
+      const ev = await claimRegistration(page(), {
+        ...fresh,
+        phoneNumber: "+15125550143",
+        email: " Marta@RuizRemodeling.example ",
+        name: "Marta Elena Ruiz",
+      });
+      assertEquals(ev, {
+        name: "CompleteRegistration",
+        eventId: "reg:u_1",
+        params: { status: true },
+        who: {
+          em: await sha("marta@ruizremodeling.example"),
+          ph: await sha("15125550143"),
+          fn: await sha("marta"),
+          ln: await sha("ruiz"),
+        },
+      });
+      const seeded = await claimRegistration(page(), {
+        ...fresh,
+        phoneNumber: "+15125550143",
+        name: "New user",
+      });
+      assertEquals(seeded?.who, { ph: await sha("15125550143") });
+      const bare = await claimRegistration(page(), fresh);
+      assertEquals(bare, {
+        name: "CompleteRegistration",
+        eventId: "reg:u_1",
+        params: { status: true },
+      });
+    },
+  );
+});

@@ -13,6 +13,10 @@ import PublicLangToggle from "../islands/PublicLangToggle.tsx";
 import CodeInput from "../islands/CodeInput.tsx";
 import { MetaPixelEvent } from "../components/MetaPixel.tsx";
 import { leadEvent } from "../../shared/meta-pixel/pixel.ts";
+import {
+  type MatchKeys,
+  matchKeysOf,
+} from "../../shared/meta-pixel/matching.ts"; // REQ-1290
 import { verifyEditHref } from "../lib/verify-edit-href.ts";
 import { Icon } from "../components/ui/Icon.tsx";
 
@@ -44,13 +48,19 @@ export const handler = define.handlers({
     // and the CodeInput island all agree — never half-English / half-Spanish.
     const { lang, picked } = resolvePageLang(ctx.req);
     ctx.state.lang = lang;
-    return page({ lang, phone }, { headers: pickedLangHeaders(picked) });
+    // REQ-1290 — the Lead this page fires names its person: the phone the code went to, hashed
+    const who = await matchKeysOf({ phone });
+    return page({ lang, phone, who }, { headers: pickedLangHeaders(picked) });
   },
 });
 
 export default define.page<typeof handler>(function Verify(ctx) {
   const url = new URL(ctx.req.url);
-  const { lang, phone } = ctx.data as { lang: Lang; phone: string };
+  const { lang, phone, who } = ctx.data as {
+    lang: Lang;
+    phone: string;
+    who: MatchKeys;
+  };
   const s = STRINGS[lang];
   const display = formatPhoneDisplay(phone);
 
@@ -79,7 +89,7 @@ export default define.page<typeof handler>(function Verify(ctx) {
             ads, once per phone on this browser. */
         }
         {url.searchParams.get("px") === "lead"
-          ? <MetaPixelEvent event={leadEvent(phone)} />
+          ? <MetaPixelEvent event={{ ...leadEvent(phone), who }} />
           : null}
       </Head>
       <div class="verify-shell">

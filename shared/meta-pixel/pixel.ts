@@ -28,6 +28,7 @@
  * (quietly — no automatic collection) and never again; the company's pages (/contact, /about,
  * /our-clients) carry it too.
  */
+import { MATCH_KEYS, type MatchKeys } from "./matching.ts";
 import { isLandingPage, trimPath } from "../landing-pages/mod.ts";
 
 import { planById } from "../quote-flow/pricing-plans.ts";
@@ -191,10 +192,23 @@ export function pixelBootScript(
     // collection of button clicks and page metadata is off — only what the page names is sent.
     // Meta's base code: "fbq('set', 'autoConfig', false, 'FB_PIXEL_ID')" above the init call.
     (opts.quiet ? `fbq('set','autoConfig',false,'${cfg.id}');` : "") +
-    // REQ-1287: the browser's own persistent id (shared/meta-pixel/visitor-id.ts, set by the
-    // script first in the head) is the pixel's external_id — the same one the server's copy of a
-    // conversion sends. A page without one starts the pixel with no extra data, as before.
-    `fbq('init','${cfg.id}',window.__pmVid?{external_id:window.__pmVid}:{});fbq('track','PageView');` +
+    // REQ-1290: the pixel starts with NO person data. Meta's library takes a person's details
+    // on a later init only when the first carried none (else "Duplicate Pixel ID", and the data
+    // is dropped) — so the first start says nothing about anyone, and `__pmPxWho` is the one
+    // later start: a form that was accepted hands it the SHA-256 hashes of what was typed
+    // (shared/meta-pixel/matching.ts) before its Lead. REQ-1287 REVISION 2: the browser's own
+    // persistent id (shared/meta-pixel/visitor-id.ts) is the pixel's external_id from that
+    // moment — the same one the server's copy of the conversion sends — not from the page's
+    // load. Hashes only (64 hex), once per page, and nothing at all when there is none.
+    // A conversion the page itself renders (`pixelEventScript`) may have run before this snippet:
+    // its person waits on `__pmPxW` as its event waits on `__pmPxQ`, and is handed over first.
+    `fbq('init','${cfg.id}');fbq('track','PageView');` +
+    "window.__pmPxWho=function(u){var o={},n=0,k=['em','ph','fn','ln'],i;" +
+    "if(window.__pmPxWho.d||!u)return false;" +
+    "for(i=0;i<k.length;i++){if(typeof u[k[i]]==='string'&&/^[a-f0-9]{64}$/.test(u[k[i]])){o[k[i]]=u[k[i]];n++}}" +
+    "if(!n)return false;if(window.__pmVid)o.external_id=window.__pmVid;" +
+    `window.__pmPxWho.d=1;fbq('init','${cfg.id}',o);return true};` +
+    "if(window.__pmPxW){window.__pmPxWho(window.__pmPxW);window.__pmPxW=null}" +
     "if(window.__pmPxQ){window.__pmPxQ.forEach(function(e){fbq('track',e[0],e[1],{eventID:e[2]})});window.__pmPxQ=null}}";
 }
 
@@ -240,6 +254,19 @@ export interface PixelEvent {
   /** stable per moment: the same id on a reload (the browser guard) and on a server-side copy (Meta dedups) */
   eventId: string;
   params?: PixelParams;
+  /** REQ-1290 — who the event is about, as SHA-256 hashes only (shared/meta-pixel/matching.ts):
+   *  a page that renders the event hands them to the pixel before it (`pixelEventScript`) */
+  who?: MatchKeys;
+}
+
+/** REQ-1290 — a person's keys as the text an inline script may carry: hashes only, else "" */
+function whoText(who: MatchKeys | undefined): string {
+  const out: Record<string, string> = {};
+  for (const k of MATCH_KEYS) {
+    const v = who?.[k];
+    if (typeof v === "string" && /^[a-f0-9]{64}$/.test(v)) out[k] = v;
+  }
+  return Object.keys(out).length ? JSON.stringify(out) : "";
 }
 
 /** FNV-1a, 32 bits, as eight hex digits — a key for a phone that is not the phone */
@@ -369,10 +396,16 @@ export function pixelEventScript(ev: PixelEvent): string {
   const key = JSON.stringify(`pm:px:${ev.eventId}`);
   const params = JSON.stringify(ev.params ?? {});
   const id = JSON.stringify(ev.eventId);
+  // REQ-1290 — who the event is about (hashes only) goes to the pixel first: straight to the
+  // snippet's hand-over, or left on `__pmPxW` for a snippet that has not run yet
+  const who = whoText(ev.who);
   return `(function(){if(${IN_REPLICA_FRAME})return;` +
     "try{if(localStorage.getItem(" + key +
     "))return;localStorage.setItem(" + key +
     ',"1")}catch(e){}' +
+    (who
+      ? `if(window.__pmPxWho){window.__pmPxWho(${who})}else{window.__pmPxW=${who}}`
+      : "") +
     `if(window.fbq){fbq("track",${
       JSON.stringify(ev.name)
     },${params},{eventID:${id}})}` +

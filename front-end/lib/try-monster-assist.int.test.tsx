@@ -497,10 +497,11 @@ Deno.test("REQ-1211 the API proxy tells the backend the browser's address — it
 Deno.test("REQ-1211 / REQ-1212 the shell loads the four trackers on /try-monster-assist: the Meta Pixel, Google Analytics, Tag Manager and Crazy Egg", async () => {
   const { body } = await get(PATH);
   // off the real deploy these are the app's own fakes (REQ-318); which loader is the unit tests' matter
-  // REQ-1287 — init carries the browser's persistent id when the page has one
+  // REQ-1290 — the pixel starts with no person data (the id and the person's hashes are handed
+  // over when a form is accepted); REQ-1287's id is still set before it
   assertMatch(
     body,
-    /fbq\('init','\d{15,16}',window\.__pmVid\?\{external_id:window\.__pmVid\}:\{\}\)/,
+    /fbq\('init','\d{15,16}'\);fbq\('track','PageView'\);/,
   );
   assertMatch(body, /fbq\('track','PageView'\)/);
   // REQ-1223: Meta's history tracking is off before init — an in-page #demo link is no second PageView

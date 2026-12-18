@@ -18,6 +18,7 @@ import type {
 } from "../../shared/assist-lead/mod.ts";
 import type { LeadDraftSave } from "../../shared/lead-draft/mod.ts";
 import { firePixelEvent } from "../../shared/meta-pixel/pixel.ts"; // REQ-1274
+import { tellPixelWho } from "../../shared/meta-pixel/matching.ts"; // REQ-1290
 import {
   contactFormEvent,
   demoRequestEvents,
@@ -135,10 +136,20 @@ function pixelWindow(): Parameters<typeof firePixelEvent>[1] {
  * here for a demo and a call (their forms never sent one); the Monster Assist form sends its own,
  * as one with Google's (shared/campaign-events). Never on a refused request; never throws.
  */
-function reportDemoRequest(input: DemoRequestInput, res: DemoRequestResult) {
+async function reportDemoRequest(
+  input: DemoRequestInput,
+  res: DemoRequestResult,
+) {
   try {
     const w = pixelWindow();
-    if (!w || !res?.ok || !res.eventId) return;
+    if (!w || !res?.ok) return;
+    // REQ-1290 — who this is, to the pixel, as hashes of what was typed: before any event of
+    // theirs (these, and the Lead the Monster Assist form sends once this has answered)
+    await tellPixelWho(
+      w as unknown as Parameters<typeof tellPixelWho>[0],
+      { name: input.name, email: input.email, phone: input.phone },
+    );
+    if (!res.eventId) return;
     if (input.mode !== "assist") {
       firePixelEvent({ name: "Lead", eventId: res.eventId }, w);
     }
@@ -149,10 +160,15 @@ function reportDemoRequest(input: DemoRequestInput, res: DemoRequestResult) {
 }
 
 /** REQ-1274 — the contact form the server took is the ads' Contact, keyed by a hash of the address */
-function reportContact(input: ContactInput, res: ContactResult) {
+async function reportContact(input: ContactInput, res: ContactResult) {
   try {
     const w = pixelWindow();
     if (!w || !res?.ok) return;
+    // REQ-1290 — who wrote, to the pixel, as hashes of what was typed — before their Contact
+    await tellPixelWho(
+      w as unknown as Parameters<typeof tellPixelWho>[0],
+      { name: input.name, email: input.email, phone: input.phone },
+    );
     const event = contactFormEvent({ email: input.email, phone: input.phone });
     if (event) firePixelEvent(event, w);
   } catch { /* tracking never breaks a form */ }
@@ -192,8 +208,8 @@ export const landingClient = {
       "/demo-request",
       withLeadOrigin(input),
       opts,
-    ).then((res) => {
-      reportDemoRequest(input, res);
+    ).then(async (res) => {
+      await reportDemoRequest(input, res);
       return res;
     });
   },
@@ -204,8 +220,8 @@ export const landingClient = {
     opts: ApiOptions = {},
   ): Promise<ContactResult> {
     return api.post<ContactResult>("/contact", withLeadOrigin(input), opts)
-      .then((res) => {
-        reportContact(input, res);
+      .then(async (res) => {
+        await reportContact(input, res);
         return res;
       });
   },

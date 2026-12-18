@@ -22,6 +22,8 @@ import { getSessionId } from "./auth.ts";
 import { ssrBackendPostAuthed } from "./backend-fetch.ts";
 import { isInternalCookie } from "../../shared/meta-pixel/internal-traffic.ts"; // REQ-1286
 import { visitorIdOf } from "../../shared/meta-pixel/visitor-id.ts"; // REQ-1287
+import { matchKeysOf } from "../../shared/meta-pixel/matching.ts"; // REQ-1290
+import { isPlaceholderName } from "../../shared/quote-flow/outbound-identity.ts";
 import {
   type PixelEvent,
   registrationDue,
@@ -49,6 +51,10 @@ export async function claimRegistration(
     /** the backend's ISO time (the front-end's own type still calls it a number) */
     createdAt?: unknown;
     registrationReportedAt?: string | null;
+    /** REQ-1290 — who the account is: hashed for the pixel, as the server's copy hashes them */
+    phoneNumber?: string | null;
+    email?: string | null;
+    name?: string | null;
   },
   clientIp = "",
   /** asked only for an account that may be due: is setup behind it? (the dashboard's gate already said so) */
@@ -95,7 +101,15 @@ export async function claimRegistration(
     const claimed = res.ok ? res.data?.eventId : null;
     // the event is built here, for the account the gate read: the backend's id must be that one
     const event = registrationEvent(user.id);
-    return claimed === event.eventId ? event : null;
+    if (claimed !== event.eventId) return null;
+    // REQ-1290 — the browser's event names the account's person the way the server's copy does
+    // (backend AccountConversions): phone, e-mail, name — hashed; a seeded placeholder is no name
+    const who = await matchKeysOf({
+      phone: user.phoneNumber,
+      email: user.email,
+      name: isPlaceholderName(user.name) ? undefined : user.name,
+    }).catch(() => ({}));
+    return Object.keys(who).length ? { ...event, who } : event;
   } catch {
     return null;
   }

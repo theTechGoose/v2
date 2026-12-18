@@ -16,6 +16,7 @@
 
 import type { PixelEventName } from "#meta-pixel/pixel.ts";
 import { VISITOR_ID_RE } from "#meta-pixel/visitor-id.ts"; // REQ-1287
+import { matchValuesOf } from "#meta-pixel/matching.ts"; // REQ-1290
 
 /** a custom_data value as Meta takes it: `value` a number, `content_ids` an array (REQ-1274) */
 export type CapiCustomValue = string | number | boolean | string[];
@@ -114,13 +115,13 @@ function keptValue(v: unknown): CapiCustomValue | undefined {
 
 /** REQ-1274 — any standard event, as Meta's Conversions API takes it */
 export async function capiEvent(input: CapiEventInput): Promise<CapiEvent> {
-  const names = (input.name ?? "").trim().toLowerCase().split(/\s+/).filter(
-    Boolean,
-  );
-  const em = await hashed((input.email ?? "").trim().toLowerCase());
-  const ph = await hashed((input.phone ?? "").replace(/\D/g, ""));
-  const fn = await hashed(names[0] ?? "");
-  const ln = await hashed(names.length > 1 ? names[names.length - 1] : "");
+  // REQ-1290 — the person, written by the one rule the browser's pixel is handed them by
+  // (shared/meta-pixel/matching.ts), so the two copies of a conversion carry the same hashes
+  const who = matchValuesOf(input);
+  const em = await hashed(who.em ?? "");
+  const ph = await hashed(who.ph ?? "");
+  const fn = await hashed(who.fn ?? "");
+  const ln = await hashed(who.ln ?? "");
   const ip = publicIp(input.clientIp);
   const user_data: CapiEvent["user_data"] = {
     ...(em ? { em } : {}),
