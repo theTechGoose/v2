@@ -205,7 +205,10 @@ describe("REQ-080 a Meta Pixel on the ad funnel, behind META_PIXEL_ID", () => {
     );
     const verify = read("front-end/routes/verify.tsx");
     expect(verify).toMatch(/searchParams\.get\("px"\) === "lead"/);
-    expect(verify).toMatch(/<MetaPixelEvent event=\{leadEvent\(phone\)\} \/>/);
+    // REQ-1290 — the same Lead, with the hash of the phone it is about beside it
+    expect(verify).toMatch(
+      /<MetaPixelEvent event=\{\{ \.\.\.leadEvent\(phone\), who \}\} \/>/,
+    );
     const welcome = read("front-end/routes/welcome.tsx");
     // REQ-1274: the registration moved to the account's first dashboard landing (the gate asks
     // the backend — jest/unit/meta-standard-events.test.ts); the wizard counts none

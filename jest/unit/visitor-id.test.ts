@@ -206,17 +206,18 @@ describe("REQ-1287 one persistent id per browser, with a lapse", () => {
     }
   });
 
-  it("REQ-1287 the Meta Pixel is told the id as external_id when the page has one, and starts exactly as before when it has none", () => {
+  it("REQ-1287 REVISION 2 (REQ-1290) the Meta Pixel is told the id as external_id together with the person's details, when a form is accepted — its first start carries nothing, because Meta's library lets a later start add a person only to a start that carried none", () => {
     const boot = pixelBootScript({
       mode: "fake",
       id: FAKE_PIXEL_ID,
       loader: "/meta-pixel-fake.js",
     });
     expect(boot).toContain(
-      `fbq('init','${FAKE_PIXEL_ID}',window.__pmVid?{external_id:window.__pmVid}:{});fbq('track','PageView');`,
+      `fbq('init','${FAKE_PIXEL_ID}');fbq('track','PageView');`,
     );
-    // run it: what fbq was called with
-    const calls = (vid?: string) => {
+    expect(boot).not.toContain("fbq('init','" + FAKE_PIXEL_ID + "',window");
+    // run it: what fbq was called with, at the start and at the hand-over
+    const run = (vid?: string) => {
       const seen: unknown[][] = [];
       const w: Record<string, unknown> = { name: "", __pmVid: vid };
       w.parent = w;
@@ -224,10 +225,16 @@ describe("REQ-1287 one persistent id per browser, with a lapse", () => {
       (fbq as unknown as Record<string, unknown>).queue = [];
       w.fbq = fbq;
       new Function("window", "document", "fbq", boot)(w, {}, fbq);
+      (w.__pmPxWho as (u: unknown) => unknown)({ ph: B });
       return seen;
     };
-    expect(calls(A)[0]).toEqual(["init", FAKE_PIXEL_ID, { external_id: A }]);
-    expect(calls()[0]).toEqual(["init", FAKE_PIXEL_ID, {}]);
+    expect(run(A)[0]).toEqual(["init", FAKE_PIXEL_ID]);
+    expect(run(A)[2]).toEqual([
+      "init",
+      FAKE_PIXEL_ID,
+      { ph: B, external_id: A },
+    ]);
+    expect(run()[2]).toEqual(["init", FAKE_PIXEL_ID, { ph: B }]);
   });
 
   it("REQ-1287 the shell runs the id's script before every tag, and the server's copies carry the id: the two forms, the registration landing, Meta's event", () => {

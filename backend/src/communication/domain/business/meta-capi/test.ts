@@ -6,7 +6,9 @@
  * Meta is sent, what identifies the person (hashed), and where it goes.
  */
 import { assertEquals, assertMatch } from "#std/assert";
+import { matchKeysOf } from "#meta-pixel/matching.ts";
 import {
+  capiEvent,
   browserContextOf,
   capiEventsUrl,
   capiLeadEvent,
@@ -153,4 +155,25 @@ Deno.test("REQ-1287 meta-capi — the browser's persistent id rides the event as
   assertEquals(browserContextOf({ sourceUrl: "https://documonster.com/dashboard", externalId: id }, "https://documonster.com/dashboard").externalId, id);
   assertEquals("externalId" in browserContextOf({ externalId: "nope" }, "https://documonster.com/dashboard"), false);
   assertEquals("externalId" in browserContextOf({ externalId: 7 }, "https://documonster.com/dashboard"), false);
+});
+
+// REQ-1290 — Raphael, 2026-12-18: "why would we do this and not send the real phone number when
+// we get it?" … "okay do that." The browser's pixel is handed the hashes of what was typed; they
+// must be the very hashes the server's copy of the same Lead carries, so the two say one person.
+Deno.test("REQ-1290 meta-capi: the server's copy and the browser's hand-over write a person by one rule — the same four hashes", async () => {
+  const who = { name: "  Marta Elena Ruiz ", email: " Marta@RuizRemodeling.example ", phone: "+1 (512) 555-0143" };
+  const ev = await capiEvent({
+    eventName: "Lead",
+    eventId: "lead:test",
+    eventTimeMs: 1_797_600_000_000,
+    sourceUrl: "https://documonster.com/try-monster-assist",
+    ...who,
+  });
+  const keys = await matchKeysOf(who);
+  assertEquals(ev.user_data.em, [keys.em]);
+  assertEquals(ev.user_data.ph, [keys.ph]);
+  assertEquals(ev.user_data.fn, [keys.fn]);
+  assertEquals(ev.user_data.ln, [keys.ln]);
+  assertEquals(keys.ph, await sha256Hex("15125550143"));
+  assertEquals(keys.em, await sha256Hex("marta@ruizremodeling.example"));
 });

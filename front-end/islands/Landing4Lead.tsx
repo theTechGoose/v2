@@ -435,6 +435,8 @@ export default function Landing4Lead(
         // the ad funnel's conversion: one Lead per phone, the id a code request from it would carry
         // — REQ-1211: the id the server answered is the one its Conversions API copy was sent with
         const lead = leadEvent(e164);
+        // REQ-1290 — the client told the pixel who this is (hashes of what was typed) before it
+        // answered: the Lead below is about a person the pixel already knows
         if (tracked) {
           // REQ-1209 — the primary conversion, to GA4, Tag Manager and the pixel, once per id
           track("lead", {}, res.eventId || lead.eventId);

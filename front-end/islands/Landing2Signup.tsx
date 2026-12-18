@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { formatPhoneInput } from "../../shared/quote-flow/format-helpers.ts";
 import { firePixelEvent, leadEvent } from "../../shared/meta-pixel/pixel.ts";
+import { tellPixelWho } from "../../shared/meta-pixel/matching.ts";
 import { landingClient } from "../clients/landing.ts";
 import { verifyClient } from "../clients/verify.ts";
 import { ApiError } from "../lib/api.ts";
@@ -202,6 +203,11 @@ export default function Landing2Signup(
       try {
         localStorage.setItem("pm:last-phone", e164);
       } catch { /* private mode */ }
+      // REQ-1290 — the phone, to the pixel, as its hash — before the Lead it is about
+      await tellPixelWho(
+        globalThis as unknown as Parameters<typeof tellPixelWho>[0],
+        { phone: e164 },
+      );
       // REQ-080 — the Lead: the code went out from a landing page
       firePixelEvent(
         leadEvent(e164),
