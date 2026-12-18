@@ -123,7 +123,8 @@ describe("REQ-080 a Meta Pixel on the ad funnel, behind META_PIXEL_ID", () => {
     });
     expect(s).toContain("https://connect.facebook.net/en_US/fbevents.js");
     expect(s).toMatch(/n\.queue=\[\]/);
-    expect(s).toMatch(/fbq\('init', ?'123456789012345'\)/);
+    // REQ-1287 — init also carries the browser's persistent id, when the page has one
+    expect(s).toMatch(/fbq\('init', ?'123456789012345'[,)]/);
     expect(s).toMatch(/fbq\('track', ?'PageView'\)/);
     const f = pixelBootScript({
       mode: "fake",

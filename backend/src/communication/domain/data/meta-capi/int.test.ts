@@ -125,3 +125,38 @@ Deno.test("REQ-1211 meta-capi int — Meta's refusal, a dead network and a slow 
   ).fetcher;
   assertEquals((await none.lead(LEAD)).ok, false);
 });
+
+// REQ-1286 — the meeting notes of 2026-12-16: "Remove the tracking pixel … to avoid capturing
+// internal demo noise in the analytics data." A conversion from a browser the team uses is not an
+// ad's: the server's copy is never sent — and never kept by the fake either.
+Deno.test("REQ-1286 meta-capi int — an event marked internal is never sent: no request on the real deploy, nothing kept off it, and the answer says why; the same event unmarked goes", async () => {
+  const real = new MetaCapi();
+  const { calls, fetcher } = capturing(() => new Response(JSON.stringify({ events_received: 1 }), { status: 200 }));
+  real.realOverride = true;
+  real.tokenOverride = TOKEN;
+  real.fetchOverride = fetcher;
+  assertEquals(await real.lead({ ...LEAD, internal: true }), { ok: false, mode: "off", reason: "internal" });
+  assertEquals(await real.track({ name: "Contact", eventId: "contact:1" }, { sourceUrl: LEAD.sourceUrl, internal: true }), { ok: false, mode: "off", reason: "internal" });
+  assertEquals(calls.length, 0);
+  assertEquals((await real.lead({ ...LEAD, internal: false })).ok, true);
+  assertEquals(calls.length, 1);
+  const fake = new MetaCapi();
+  fake.realOverride = false;
+  assertEquals(await fake.lead({ ...LEAD, internal: true }), { ok: false, mode: "off", reason: "internal" });
+  assertEquals(fake.sent.length, 0);
+  assertEquals((await fake.lead(LEAD)).mode, "fake");
+  assertEquals(fake.sent.length, 1);
+});
+
+// REQ-1287 — the browser's persistent id reaches Meta in the request's body
+Deno.test("REQ-1287 meta-capi int — the browser's persistent id is in the event Meta receives, as external_id", async () => {
+  const id = "ab".repeat(32);
+  const capi = new MetaCapi();
+  const { calls, fetcher } = capturing(() => new Response(JSON.stringify({ events_received: 1 }), { status: 200 }));
+  capi.realOverride = true;
+  capi.tokenOverride = TOKEN;
+  capi.fetchOverride = fetcher;
+  await capi.lead({ ...LEAD, externalId: id });
+  const body = JSON.parse(String(calls[0].init.body)) as { data: { user_data: { external_id?: string[] } }[] };
+  assertEquals(body.data[0].user_data.external_id, [id]);
+});

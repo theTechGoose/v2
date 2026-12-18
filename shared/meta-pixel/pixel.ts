@@ -133,6 +133,29 @@ export const IN_REPLICA_FRAME = `window.name===${
 }&&window.parent!==window`;
 
 /**
+ * REQ-1289 — the DocuMonster / Nobel meeting notes of 2026-12-16, Raphael's own action: "Reduce
+ * the total blocking time: on the Try Monster Assist landing page from 700 milliseconds to improve
+ * page speed performance." Measured on production, 2026-12-18 (Lighthouse's mobile conditions,
+ * five cold loads per variant): 140 ms of blocking — Meta's pixel library 110 ms, Google's tags
+ * 24 ms, the site's own code 3 ms; with the three trackers blocked, 0 ms. Meta's code cannot be
+ * made shorter from here; WHEN it loads can be chosen. `META_PIXEL_LOAD=interaction` in the
+ * deploy's environment loads it at the visitor's first touch, key or scroll, or eight seconds
+ * after the page has loaded, instead of during the load. What changes for the ads' numbers: a
+ * visit that leaves within those seconds without touching the page is not a PageView (a Lead is
+ * unaffected — it is sent after a form was filled, and the server sends its own copy). Unset —
+ * the default — the snippet is exactly what it was.
+ */
+export type PixelLoad = "now" | "interaction";
+/** how long after the page's load a visitor who touched nothing still gets the library */
+export const PIXEL_LOAD_WAIT_MS = 8000;
+
+export function pixelLoadOf(env: { META_PIXEL_LOAD?: string }): PixelLoad {
+  return env.META_PIXEL_LOAD?.trim().toLowerCase() === "interaction"
+    ? "interaction"
+    : "now";
+}
+
+/**
  * Meta's own snippet, the loader's url swapped in, its history tracking turned
  * off (REQ-1223), then init + PageView, then
  * the flush of any conversion script that ran BEFORE this one (a page's
@@ -141,13 +164,25 @@ export const IN_REPLICA_FRAME = `window.name===${
  */
 export function pixelBootScript(
   cfg: PixelConfig,
-  opts: { quiet?: boolean } = {},
+  opts: { quiet?: boolean; load?: PixelLoad } = {},
 ): string {
+  // Meta's snippet makes `fbq` (a queue until the library arrives) and asks for the library.
+  // REQ-1289: with the switch on, the asking waits — for the visitor's first touch, key or
+  // scroll, or PIXEL_LOAD_WAIT_MS after the page has loaded — and happens once. The queue is
+  // Meta's own, so every call the page makes meanwhile is kept and sent when the library runs.
+  const request = "t=b.createElement(e);t.async=!0;" +
+    "t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)";
+  const ask = opts.load === "interaction"
+    ? `var g=function(){if(g.d)return;g.d=1;${request}},` +
+      `w=function(){setTimeout(g,${PIXEL_LOAD_WAIT_MS})};` +
+      "['pointerdown','touchstart','keydown','scroll'].forEach(function(k){" +
+      "f.addEventListener(k,g,{capture:true,passive:true,once:true})});" +
+      "b.readyState==='complete'?w():f.addEventListener('load',w)"
+    : request;
   return `if(!(${IN_REPLICA_FRAME})){` +
     "!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?" +
     "n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;" +
-    "n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;" +
-    "t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window," +
+    `n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];${ask}}(window,` +
     `document,'script','${cfg.loader}');` +
     // REQ-1223: Meta's script counts a history change as a page — and an in-page #demo link is
     // one to it. No page of the site moves without a full load, so one visit is one PageView.
@@ -156,7 +191,10 @@ export function pixelBootScript(
     // collection of button clicks and page metadata is off — only what the page names is sent.
     // Meta's base code: "fbq('set', 'autoConfig', false, 'FB_PIXEL_ID')" above the init call.
     (opts.quiet ? `fbq('set','autoConfig',false,'${cfg.id}');` : "") +
-    `fbq('init','${cfg.id}');fbq('track','PageView');` +
+    // REQ-1287: the browser's own persistent id (shared/meta-pixel/visitor-id.ts, set by the
+    // script first in the head) is the pixel's external_id — the same one the server's copy of a
+    // conversion sends. A page without one starts the pixel with no extra data, as before.
+    `fbq('init','${cfg.id}',window.__pmVid?{external_id:window.__pmVid}:{});fbq('track','PageView');` +
     "if(window.__pmPxQ){window.__pmPxQ.forEach(function(e){fbq('track',e[0],e[1],{eventID:e[2]})});window.__pmPxQ=null}}";
 }
 

@@ -70,7 +70,8 @@ describe("REQ-124 the Google tag (gtag.js) on every page", () => {
     expect(app).toMatch(
       /import GoogleTag from "\.\.\/components\/GoogleTag\.tsx"/,
     );
-    expect(app).toMatch(/<GoogleTag \/>/);
+    // REQ-1286 — still no path gate; the shell only tells it when the visit is the team's own
+    expect(app).toMatch(/<GoogleTag internal=\{internal\} \/>/);
     const comp = read("front-end/components/GoogleTag.tsx");
     expect(comp).toMatch(/googleTagLoaderSrc\(/);
     expect(comp).toMatch(/googleTagBootScript\(/);

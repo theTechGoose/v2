@@ -7,6 +7,8 @@ import { RateLimiter } from "@core/data/rate-limit/mod.ts";
 import { LeadDrafts } from "@communication/domain/coordinators/lead-drafts/mod.ts";
 import { teamInbox } from "@communication/domain/business/team-inbox/mod.ts";
 import { MetaCapi } from "@communication/domain/data/meta-capi/mod.ts";
+import { isInternalCookie } from "#meta-pixel/internal-traffic.ts"; // REQ-1286
+import { visitorIdOf } from "#meta-pixel/visitor-id.ts"; // REQ-1287
 import {
   clientIpOf,
   cookieValue,
@@ -112,7 +114,9 @@ export class DemoRequestController {
     const now = Date.now();
     // the request's headers, when there is a request to read (a direct call in a test has none)
     const header = (name: string): string | undefined =>
-      (ctx as unknown as { req?: { header?: (n: string) => string | undefined } }).req
+      (ctx as unknown as {
+        req?: { header?: (n: string) => string | undefined };
+      }).req
         ?.header?.(name) ?? undefined;
     const page = req.origin?.page ?? "/";
     const referer = header("referer") ?? "";
@@ -121,7 +125,9 @@ export class DemoRequestController {
       eventTimeMs: now,
       // the page the form was on, with the tags it was opened with — when the browser says so and
       // it is this site's; else the page the form named
-      sourceUrl: referer.startsWith(`${SITE_ORIGIN}/`) ? referer : absoluteUrl(page),
+      sourceUrl: referer.startsWith(`${SITE_ORIGIN}/`)
+        ? referer
+        : absoluteUrl(page),
       phone: req.phone,
       email: req.email,
       name: req.name,
@@ -133,6 +139,10 @@ export class DemoRequestController {
         fbclid: utm?.fbclid,
         nowMs: now,
       }),
+      // REQ-1287 — the browser's persistent id, the one its pixel sends
+      externalId: visitorIdOf(header("cookie")),
+      // REQ-1286 — a browser the team uses: the lead is a lead, the conversion is not reported
+      internal: isInternalCookie(header("cookie")),
       custom: {
         lead_mode: req.mode,
         ...(req.origin?.page ? { page: req.origin.page } : {}),
@@ -150,7 +160,9 @@ export class DemoRequestController {
         await this.capi.track(ev, who);
       } catch (e) {
         console.warn(
-          `[demo-request] ${ev.name} not reported: ${e instanceof Error ? e.message : String(e)}`,
+          `[demo-request] ${ev.name} not reported: ${
+            e instanceof Error ? e.message : String(e)
+          }`,
         );
       }
     }

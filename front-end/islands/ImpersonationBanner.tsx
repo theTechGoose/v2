@@ -31,6 +31,7 @@
  * (DEMO_PRESENTING_EVENT), the bar comes back: an impersonation is never left unsaid.
  */
 import { useEffect, useRef, useState } from "preact/hooks";
+import { markInternalBrowser } from "../../shared/meta-pixel/internal-traffic.ts"; // REQ-1286
 import { adminClient, type WhoAmI } from "../clients/admin.ts";
 import { DEMO_PRESENTING_EVENT, demoModeClient } from "../clients/demo-mode.ts";
 import { clearBannerRoom, setBannerRoom } from "../lib/banner-room.ts";
@@ -68,6 +69,9 @@ export default function ImpersonationBanner() {
     let alive = true;
     adminClient.whoami()
       .then(async (w) => {
+        // REQ-1286 — a staff member, or one acting as an account: this browser is the team's
+        // (no Meta Pixel, no Crazy Egg, traffic_type internal — from the next page load on)
+        if (w.impersonating || w.superAdmin) markInternalBrowser(globalThis);
         // REQ-855 — an impersonation is asked whether it is a demo this staff presents BEFORE the
         // bar can be drawn (no red flash beside the pill); the demo side away: a plain bar
         const a = w.impersonating

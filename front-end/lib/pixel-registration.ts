@@ -20,6 +20,8 @@
  */
 import { getSessionId } from "./auth.ts";
 import { ssrBackendPostAuthed } from "./backend-fetch.ts";
+import { isInternalCookie } from "../../shared/meta-pixel/internal-traffic.ts"; // REQ-1286
+import { visitorIdOf } from "../../shared/meta-pixel/visitor-id.ts"; // REQ-1287
 import {
   type PixelEvent,
   registrationDue,
@@ -61,6 +63,9 @@ export async function claimRegistration(
   if (dest && dest !== "document") return null;
   const sessionId = getSessionId(req);
   if (!sessionId) return null;
+  // REQ-1286 — a browser the team uses (a test account, an account made on a call): not counted
+  // here; the account's own person still counts on their first landing in their own browser
+  if (isInternalCookie(req.headers.get("cookie"))) return null;
   const made = typeof user.createdAt === "number"
     ? new Date(user.createdAt).toISOString()
     : typeof user.createdAt === "string"
@@ -83,6 +88,7 @@ export async function claimRegistration(
         clientIp: clientIp || undefined,
         fbp: cookieOf(cookie, "_fbp"),
         fbc: cookieOf(cookie, "_fbc"),
+        externalId: visitorIdOf(cookie), // REQ-1287 — the browser's persistent id
       },
       sessionId,
     );

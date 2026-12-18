@@ -15,6 +15,7 @@
  */
 
 import type { PixelEventName } from "#meta-pixel/pixel.ts";
+import { VISITOR_ID_RE } from "#meta-pixel/visitor-id.ts"; // REQ-1287
 
 /** a custom_data value as Meta takes it: `value` a number, `content_ids` an array (REQ-1274) */
 export type CapiCustomValue = string | number | boolean | string[];
@@ -37,6 +38,8 @@ export interface CapiEvent {
     client_user_agent?: string;
     fbp?: string;
     fbc?: string;
+    /** REQ-1287 — the browser's own persistent id, as the page's pixel sends it */
+    external_id?: string[];
   };
   custom_data?: Record<string, CapiCustomValue>;
 }
@@ -55,6 +58,11 @@ export interface CapiWho {
   userAgent?: string;
   fbp?: string;
   fbc?: string;
+  /** REQ-1287 — the browser's persistent id (shared/meta-pixel/visitor-id.ts): 64 hex characters,
+   *  sent as it is — the page's pixel sends the same string — and dropped when it is not one */
+  externalId?: string;
+  /** REQ-1286 — the request came from a browser the team uses: the event is never sent */
+  internal?: boolean;
   /** what the moment was: its kind, its page, its campaign, Meta's own keys (value, currency …) */
   custom?: Record<string, CapiCustomValue>;
 }
@@ -80,7 +88,10 @@ export async function sha256Hex(value: string): Promise<string> {
     "SHA-256",
     new TextEncoder().encode(value),
   );
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0"))
+  return Array.from(
+    new Uint8Array(digest),
+    (b) => b.toString(16).padStart(2, "0"),
+  )
     .join("");
 }
 
@@ -93,7 +104,9 @@ function keptValue(v: unknown): CapiCustomValue | undefined {
   if (typeof v === "number") return Number.isFinite(v) ? v : undefined;
   if (typeof v === "boolean") return v;
   if (Array.isArray(v)) {
-    const list = v.filter((x): x is string => typeof x === "string" && x !== "");
+    const list = v.filter((x): x is string =>
+      typeof x === "string" && x !== ""
+    );
     return list.length > 0 ? list : undefined;
   }
   return undefined;
@@ -101,7 +114,9 @@ function keptValue(v: unknown): CapiCustomValue | undefined {
 
 /** REQ-1274 — any standard event, as Meta's Conversions API takes it */
 export async function capiEvent(input: CapiEventInput): Promise<CapiEvent> {
-  const names = (input.name ?? "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const names = (input.name ?? "").trim().toLowerCase().split(/\s+/).filter(
+    Boolean,
+  );
   const em = await hashed((input.email ?? "").trim().toLowerCase());
   const ph = await hashed((input.phone ?? "").replace(/\D/g, ""));
   const fn = await hashed(names[0] ?? "");
@@ -113,9 +128,14 @@ export async function capiEvent(input: CapiEventInput): Promise<CapiEvent> {
     ...(fn ? { fn } : {}),
     ...(ln ? { ln } : {}),
     ...(ip ? { client_ip_address: ip } : {}),
-    ...(input.userAgent?.trim() ? { client_user_agent: input.userAgent.trim() } : {}),
+    ...(input.userAgent?.trim()
+      ? { client_user_agent: input.userAgent.trim() }
+      : {}),
     ...(input.fbp?.trim() ? { fbp: input.fbp.trim() } : {}),
     ...(input.fbc?.trim() ? { fbc: input.fbc.trim() } : {}),
+    ...(VISITOR_ID_RE.test(input.externalId ?? "")
+      ? { external_id: [input.externalId as string] }
+      : {}),
   };
   const custom: Record<string, CapiCustomValue> = {};
   for (const [k, v] of Object.entries(input.custom ?? {})) {
@@ -145,6 +165,8 @@ export interface BrowserContext {
   clientIp?: string;
   fbp?: string;
   fbc?: string;
+  /** REQ-1287 — the browser's persistent id, when the page forwarded one */
+  externalId?: string;
 }
 
 const MAX_USER_AGENT = 512;
@@ -154,7 +176,10 @@ const MAX_USER_AGENT = 512;
  * an absolute http(s) page (else `fallbackUrl`), a public address, the pixel's own cookie shapes
  * and a bounded user agent are kept; anything else is dropped, never sent.
  */
-export function browserContextOf(body: unknown, fallbackUrl: string): BrowserContext {
+export function browserContextOf(
+  body: unknown,
+  fallbackUrl: string,
+): BrowserContext {
   const b = body && typeof body === "object" && !Array.isArray(body)
     ? body as Record<string, unknown>
     : {};
@@ -173,12 +198,16 @@ export function browserContextOf(body: unknown, fallbackUrl: string): BrowserCon
   const clientIp = publicIp(str(b.clientIp));
   const fbp = fbpOf(str(b.fbp));
   const fbc = fbpOf(str(b.fbc)); // the click id's cookie has the same shape; a bare fbclid is not one
+  const externalId = VISITOR_ID_RE.test(str(b.externalId))
+    ? str(b.externalId)
+    : ""; // REQ-1287
   return {
     sourceUrl,
     ...(userAgent ? { userAgent } : {}),
     ...(clientIp ? { clientIp } : {}),
     ...(fbp ? { fbp } : {}),
     ...(fbc ? { fbc } : {}),
+    ...(externalId ? { externalId } : {}),
   };
 }
 
@@ -271,7 +300,10 @@ const GRAPH = "https://graph.facebook.com";
  * nothing here goes stale when Meta retires one; a version is pinned only when one is named
  * (META_GRAPH_VERSION, "v21.0"). "" when the data set id is not one.
  */
-export function capiEventsUrl(datasetId: string, version?: string | null): string {
+export function capiEventsUrl(
+  datasetId: string,
+  version?: string | null,
+): string {
   if (!/^\d{10,20}$/.test(datasetId)) return "";
   const v = version?.trim() ?? "";
   return /^v\d{1,3}\.\d{1,2}$/.test(v)

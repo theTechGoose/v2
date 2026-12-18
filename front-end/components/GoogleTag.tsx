@@ -18,7 +18,8 @@ const CONFIG = typeof Deno !== "undefined"
   })
   : null;
 
-export default function GoogleTag() {
+/** REQ-1286 — `internal`: this page load is the team's own (the shell decides) */
+export default function GoogleTag({ internal }: { internal?: boolean } = {}) {
   if (!CONFIG) return null;
   return (
     <>
@@ -31,7 +32,9 @@ export default function GoogleTag() {
         data-google-tag-boot=""
         // Server-built snippet (the id is a constant, never from a request).
         // deno-lint-ignore react-no-danger
-        dangerouslySetInnerHTML={{ __html: googleTagBootScript(CONFIG.id) }}
+        dangerouslySetInnerHTML={{
+          __html: googleTagBootScript(CONFIG.id, { internal }),
+        }}
       />
     </>
   );

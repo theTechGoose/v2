@@ -48,10 +48,20 @@ export function googleTagLoaderSrc(cfg: GoogleTagConfig): string {
   return `${cfg.loader}?id=${encodeURIComponent(cfg.id)}`;
 }
 
-/** Google's inline snippet, verbatim: dataLayer, gtag(), js, config */
-export function googleTagBootScript(id: string): string {
+/**
+ * Google's inline snippet, verbatim: dataLayer, gtag(), js, config. REQ-1286 — for a browser the
+ * team uses (shared/meta-pixel/internal-traffic.ts) the config says `traffic_type: internal`, the
+ * value Analytics' own internal-traffic filter reads ("Filter out internal traffic": the
+ * parameter can be added by hand to the Google tag's config); a visitor's snippet is untouched.
+ */
+export function googleTagBootScript(
+  id: string,
+  opts: { internal?: boolean } = {},
+): string {
   return "window.dataLayer = window.dataLayer || [];\n" +
     "function gtag(){dataLayer.push(arguments);}\n" +
     "gtag('js', new Date());\n" +
-    `gtag('config', '${id}');`;
+    (opts.internal
+      ? `gtag('config', '${id}', {'traffic_type': 'internal'});`
+      : `gtag('config', '${id}');`);
 }

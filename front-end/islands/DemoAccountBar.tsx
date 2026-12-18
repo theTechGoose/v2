@@ -17,6 +17,7 @@
  * `data-demo-skip`: demo MODE's mirror (REQ-153, staff guiding a customer's screen) never records it.
  */
 import { useEffect, useRef, useState } from "preact/hooks";
+import { markInternalBrowser } from "../../shared/meta-pixel/internal-traffic.ts"; // REQ-1286
 import { demoAccountClient } from "../clients/demo-account.ts";
 import { adminClient } from "../clients/admin.ts";
 import { clearBannerRoom, setBannerRoom } from "../lib/banner-room.ts";
@@ -39,6 +40,8 @@ export default function DemoAccountBar() {
     demoAccountClient.status()
       .then(async (s) => {
         if (!s.demo) return;
+        // REQ-1286 — the shared demo account is the team's: this browser is marked internal
+        markInternalBrowser(globalThis);
         // a super admin acting as the demo account: the impersonation banner is the one bar
         const who = await adminClient.whoami().catch(() => null);
         if (alive && !who?.impersonating) setShown(true);

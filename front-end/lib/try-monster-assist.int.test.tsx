@@ -497,7 +497,11 @@ Deno.test("REQ-1211 the API proxy tells the backend the browser's address — it
 Deno.test("REQ-1211 / REQ-1212 the shell loads the four trackers on /try-monster-assist: the Meta Pixel, Google Analytics, Tag Manager and Crazy Egg", async () => {
   const { body } = await get(PATH);
   // off the real deploy these are the app's own fakes (REQ-318); which loader is the unit tests' matter
-  assertMatch(body, /fbq\('init','\d{15,16}'\)/);
+  // REQ-1287 — init carries the browser's persistent id when the page has one
+  assertMatch(
+    body,
+    /fbq\('init','\d{15,16}',window\.__pmVid\?\{external_id:window\.__pmVid\}:\{\}\)/,
+  );
   assertMatch(body, /fbq\('track','PageView'\)/);
   // REQ-1223: Meta's history tracking is off before init — an in-page #demo link is no second PageView
   assertMatch(body, /fbq\.disablePushState=true;fbq\('init'/);
@@ -562,4 +566,114 @@ Deno.test("REQ-1285 the campaign page's trade question is served with Other's bo
   const l4 = (await get("/landing4")).body;
   assert(l4.includes('data-q="trade"'));
   assert(!l4.includes("l4-q__other") && !l4.includes("lead-trade-other"));
+});
+
+// REQ-1286 — the meeting notes of 2026-12-16: "The tracking pixel captures internal backend
+// dashboard activity, skewing analytics data with administrative noise. GA4 and GTM configurations
+// lack granular differentiation between specific landing pages and backend admin traffic."
+Deno.test("REQ-1286 a visitor's page is served as before plus its part of the site; a browser the team uses is served no Meta Pixel and no Crazy Egg, and Google's tags are told the visit is internal — by its mark or by the address, which can also take the mark off", async () => {
+  const ctxOf = (html: string) =>
+    html.match(
+      /<script data-page-context="([a-z]+)"[^>]*>([\s\S]*?)<\/script>/,
+    );
+  // a visitor
+  const visitor = (await get(PATH)).body;
+  const v = ctxOf(visitor);
+  assertEquals(v?.[1], "landing");
+  assert(v![2].includes('d.push({"page_area":"landing"});'));
+  assert(v![2].includes('("set",{"content_group":"landing"});'));
+  assert(!visitor.includes("traffic_type"));
+  assert(!visitor.includes("pm_internal="));
+  assertMatch(visitor, /fbq\('track','PageView'\)/);
+  assertMatch(visitor, /data-crazy-egg=/);
+  assertMatch(visitor, /gtag\('config', 'G-[A-Z0-9]+'\);/);
+  // the context is on the dataLayer before Tag Manager's snippet and Google's tag
+  const at = (html: string, s: string) => html.indexOf(s);
+  assert(at(visitor, "data-page-context") > 0);
+  assert(at(visitor, "data-page-context") < at(visitor, "data-gtm="));
+  assert(at(visitor, "data-page-context") < at(visitor, "data-google-tag="));
+
+  // a marked browser, and one whose address says so
+  for (
+    const team of [
+      (await get(PATH, { cookie: "pm_lang=es; pm_internal=1" })).body,
+      (await get(`${PATH}?internal=1`)).body,
+    ]
+  ) {
+    assert(!team.includes("fbq("), "no Meta Pixel");
+    assert(!team.includes("data-meta-pixel"), "no pixel script of any kind");
+    assert(!team.includes("data-crazy-egg"), "no Crazy Egg");
+    const t = ctxOf(team);
+    assert(
+      t![2].includes(
+        'd.push({"page_area":"landing","traffic_type":"internal"});',
+      ),
+    );
+    assert(
+      t![2].includes(
+        '("set",{"content_group":"landing","traffic_type":"internal"});',
+      ),
+    );
+    // the mark is written (again): it lasts as long as the browser comes back
+    assert(
+      t![2].includes(
+        'document.cookie="pm_internal=1;path=/;max-age=34560000;samesite=lax"',
+      ),
+    );
+    assertMatch(
+      team,
+      /gtag\('config', 'G-[A-Z0-9]+', \{'traffic_type': 'internal'\}\);/,
+    );
+    // Google's two tags still load: the visit is reported, as internal
+    assertMatch(team, /data-gtm=/);
+    assertMatch(team, /data-google-tag=/);
+    // and the page itself is the page
+    assert(text(team).includes("Ayuda con tus cotizaciones,"));
+  }
+
+  // the address takes the mark off: this very load is a visitor's again
+  const off =
+    (await get(`${PATH}?internal=0`, { cookie: "pm_internal=1" })).body;
+  assertMatch(off, /fbq\('track','PageView'\)/);
+  assert(!off.includes("traffic_type"));
+  assert(
+    ctxOf(off)![2].includes(
+      'document.cookie="pm_internal=;path=/;max-age=0;samesite=lax"',
+    ),
+  );
+
+  // another part of the site says its own name
+  assertEquals(ctxOf((await get("/contact")).body)?.[1], "site");
+  assertEquals(ctxOf((await get("/landing4")).body)?.[1], "landing");
+});
+
+// REQ-1287 — the meeting notes of 2026-12-16: "Implement a persistent ID using the Facebook
+// tracking pixel: stored in local storage with an expiration policy and hash session data to track
+// cross-page user journeys and conversions in GA4."
+Deno.test("REQ-1287 every page is served the persistent id's script before any tag — the store, the 90 days, the cookie, the dataLayer and gtag's set — and the pixel's init reads the id", async () => {
+  for (const path of [PATH, "/contact", "/landing4"]) {
+    const { body } = await get(path);
+    const ctx =
+      body.match(/<script data-page-context="[a-z]+"[^>]*>([\s\S]*?)<\/script>/)
+        ?.[1] ?? "";
+    assert(ctx.includes('var K="pm:vid",T=7776000000,'), path);
+    assert(
+      ctx.includes(
+        'document.cookie="pm_vid="+v+";path=/;max-age=7776000;samesite=lax"',
+      ),
+      path,
+    );
+    assert(ctx.includes("window.__pmVid=v;"), path);
+    assert(ctx.includes("d.push({visitor_id:v});"), path);
+    assert(ctx.includes('("set",{visitor_id:v});'), path);
+    assert(body.indexOf("window.__pmVid=v;") < body.indexOf("data-gtm="), path);
+  }
+  const page = (await get(PATH)).body;
+  assert(page.indexOf("window.__pmVid=v;") < page.indexOf("fbq('init'"));
+  // a browser the team uses keeps its id too (Google's tags still report it, as internal)
+  assert(
+    (await get(PATH, { cookie: "pm_internal=1" })).body.includes(
+      "window.__pmVid=v;",
+    ),
+  );
 });
