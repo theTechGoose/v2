@@ -94,7 +94,12 @@ describe("UX-33: OTP cooldown on the landing signup form", () => {
         // Desired option A — hand the user to the code screen; /verify's own
         // lede ("Te enviamos un código a …", verify.tsx:89-92) reassures
         // them the code is already in their SMS.
-        expect(loc.search, "/verify carries the phone").to.match(/phone=/);
+        // REQ-1291 — the page still knows the number (it shows it); its own address no longer
+        // holds it, so no tag on the page is ever told it
+        expect(loc.search, "/verify's address holds no phone").not.to.match(
+          /phone=/,
+        );
+        cy.contains(/\(\d{3}\) \d{3}-\d{4}/);
       } else {
         // Desired option B — stay on the form but tell the truth: the code
         // was ALREADY sent; show the countdown from retryAfterSeconds.

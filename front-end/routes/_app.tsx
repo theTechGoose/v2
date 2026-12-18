@@ -35,6 +35,7 @@ import {
   pageContextScript,
 } from "../../shared/meta-pixel/internal-traffic.ts"; // REQ-1286
 import { visitorIdScript } from "../../shared/meta-pixel/visitor-id.ts"; // REQ-1287
+import { privateAddressScript } from "../../shared/private-address/mod.ts"; // REQ-1291
 import { readSessionCookie } from "../lib/api.ts";
 import { type Lang, tFor } from "../lib/i18n.ts";
 import { bootLangScript, resolveSsrLang } from "../lib/ssr-lang.ts";
@@ -184,6 +185,8 @@ export default define.page(function App(ctx) {
     staff: ctx.state.user?.superAdmin === true,
   });
   const contextScript =
+    // REQ-1291 — a person's phone or e-mail leaves the page's address before anything reads it
+    privateAddressScript() +
     // REQ-1286 — which part of the site this page is (and that the visit is internal)
     pageContextScript({ area: pageAreaOf(url.pathname), internal }) +
     // REQ-1287 — the browser's persistent id, before any tag reads it
