@@ -22,7 +22,7 @@ interface Seen {
   stored: { id?: string; exp?: number } | null;
   cookie: string;
   layer: string[];
-  set: string[];
+  config: string[];
   init: unknown;
   now: number;
 }
@@ -51,11 +51,14 @@ function seen(page: Page): Promise<Seen> {
       layer: layer.filter((e) =>
         !!e && typeof e === "object" && !isArgs(e) && "visitor_id" in e
       ).map((e) => String((e as { visitor_id: unknown }).visitor_id)),
-      set: layer.filter(isArgs).map((e) => Array.from(e as ArrayLike<unknown>))
+      // REVISION: Google Analytics is told in its config call (a `set` reached no hit)
+      config: layer.filter(isArgs).map((e) =>
+        Array.from(e as ArrayLike<unknown>)
+      )
         .filter((a) =>
-          a[0] === "set" && !!a[1] && typeof a[1] === "object" &&
-          "visitor_id" in (a[1] as object)
-        ).map((a) => String((a[1] as { visitor_id: unknown }).visitor_id)),
+          a[0] === "config" && !!a[2] && typeof a[2] === "object" &&
+          "visitor_id" in (a[2] as object)
+        ).map((a) => String((a[2] as { visitor_id: unknown }).visitor_id)),
       init: init ? init[2] ?? null : undefined,
       now: Date.now(),
     };
@@ -110,9 +113,9 @@ Deno.test("REQ-1287: a browser gets one persistent id — kept for 90 days from 
       "Tag Manager's dataLayer has it",
     );
     expect.eq(
-      first.set.join(","),
+      first.config.join(","),
       first.id,
-      "Google Analytics is given it on every event",
+      "Google Analytics is given it in its config call",
     );
     expect.eq(
       JSON.stringify(first.init),

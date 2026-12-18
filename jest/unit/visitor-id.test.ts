@@ -114,7 +114,7 @@ describe("REQ-1287 one persistent id per browser, with a lapse", () => {
     }
   });
 
-  it("REQ-1287 a first visit makes an id: 64 hex characters, in localStorage with the day it lapses (90 days on), in the cookie for the same 90 days, on window, on the dataLayer and in a set command for Google Analytics", () => {
+  it("REQ-1287 a first visit makes an id: 64 hex characters, in localStorage with the day it lapses (90 days on), in the cookie for the same 90 days, on window (where Google's config call and the pixel's init read it) and on the dataLayer — REVISION: no gtag `set`, which reached no hit on production", () => {
     const v = visit();
     const id = v.win.__pmVid as string;
     expect(id).toMatch(/^[a-f0-9]{64}$/);
@@ -126,11 +126,7 @@ describe("REQ-1287 one persistent id per browser, with a lapse", () => {
       `pm_vid=${id};path=/;max-age=7776000;samesite=lax;secure`,
     ]);
     const layer = v.win.dataLayer as unknown[];
-    expect(layer[0]).toEqual({ visitor_id: id });
-    expect(Array.from(layer[1] as ArrayLike<unknown>)).toEqual([
-      "set",
-      { visitor_id: id },
-    ]);
+    expect(layer).toEqual([{ visitor_id: id }]);
     // no https, no secure flag (a dev box)
     expect(visit({ protocol: "http:" }).cookies[0]).not.toMatch(/secure/);
   });

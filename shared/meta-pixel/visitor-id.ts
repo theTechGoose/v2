@@ -15,9 +15,11 @@
  *    first-party cookie (`pm_vid`) so the server reads the same id off a form's request.
  *  - WHEN it lapses: 90 days after the browser's LAST visit (the life of the pixel's own
  *    cookies); every page load moves the day on. Past it, the id is dropped and a new one made.
- *  - WHO is told: Tag Manager (`visitor_id` on the dataLayer), Google Analytics (`visitor_id` on
- *    every event, by gtag's `set`), the Meta Pixel (`external_id`, shared/meta-pixel/pixel.ts)
- *    and the server's copy of a conversion (`user_data.external_id`).
+ *  - WHO is told: Tag Manager (`visitor_id` on the dataLayer), Google Analytics (`visitor_id` in
+ *    its config call, read off `window.__pmVid` — shared/google-tag/tag.ts; REVISION,
+ *    2026-12-18: a gtag `set` reached no hit on production), the Meta Pixel (`external_id`,
+ *    shared/meta-pixel/pixel.ts) and the server's copy of a conversion
+ *    (`user_data.external_id`).
  *
  * Pure: no window, no environment. The script is fixed text, ES5, first in every page's head.
  */
@@ -68,6 +70,5 @@ export function visitorIdScript(): string {
     "window.__pmVid=v;" +
     "var d=window.dataLayer=window.dataLayer||[];" +
     "d.push({visitor_id:v});" +
-    '(function(){d.push(arguments)})("set",{visitor_id:v});' +
     "}catch(e){}})();";
 }

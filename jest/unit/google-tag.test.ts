@@ -31,9 +31,48 @@ describe("REQ-124 the Google tag (gtag.js) on every page", () => {
     expect(boot).toContain("function gtag(){dataLayer.push(arguments);}");
     expect(boot).toContain("gtag('js', new Date());");
     expect(boot).toContain("gtag('config', 'G-RN3H6L5263');");
-    expect(boot.indexOf("gtag('js'")).toBeLessThan(boot.indexOf("gtag('config'"));
+    expect(boot.indexOf("gtag('js'")).toBeLessThan(
+      boot.indexOf("gtag('config'"),
+    );
     // nothing else runs in the snippet
     expect(boot).not.toMatch(/fetch\(|XMLHttpRequest|document\./);
+  });
+
+  it("REQ-1286 REQ-1287 REVISION the config call carries the page's part of the site (content_group) and the browser's id (visitor_id): the one place Analytics reads them from — a `set` pushed on the dataLayer reached no hit on production (probe, 2026-12-18)", () => {
+    const boot = googleTagBootScript(GA_MEASUREMENT_ID, { area: "landing" });
+    expect(boot).toContain(
+      "gtag('config', 'G-RN3H6L5263', {'content_group': 'landing', 'visitor_id': window.__pmVid});",
+    );
+    expect(boot).not.toContain("traffic_type");
+    const team = googleTagBootScript(GA_MEASUREMENT_ID, {
+      area: "app",
+      internal: true,
+    });
+    expect(team).toContain(
+      "gtag('config', 'G-RN3H6L5263', {'content_group': 'app', 'visitor_id': window.__pmVid, 'traffic_type': 'internal'});",
+    );
+    // run it: the config command on the dataLayer holds the values, the id read off the window
+    const run = (script: string, vid?: string) => {
+      const win: Record<string, unknown> = { __pmVid: vid };
+      new Function("window", `with(window){${script}}`)(win);
+      const layer = win.dataLayer as ArrayLike<unknown>[];
+      return Array.from(layer[1]);
+    };
+    expect(run(boot, "a".repeat(64))).toEqual([
+      "config",
+      "G-RN3H6L5263",
+      { content_group: "landing", visitor_id: "a".repeat(64) },
+    ]);
+    // a browser with no id (no random source): the config still runs, the id is simply absent
+    expect(run(boot)).toEqual([
+      "config",
+      "G-RN3H6L5263",
+      { content_group: "landing", visitor_id: undefined },
+    ]);
+    // an area that is not one plain word never reaches the snippet
+    expect(
+      googleTagBootScript(GA_MEASUREMENT_ID, { area: "x'});alert(1);//" }),
+    ).toContain("gtag('config', 'G-RN3H6L5263');");
   });
 
   it("REQ-124 Google's loader on the real deploy; the app's own fake on the gate and a dev box; the id rides the loader url either way", () => {
@@ -56,7 +95,9 @@ describe("REQ-124 the Google tag (gtag.js) on every page", () => {
       loader: FAKE_GTAG_LOADER,
     });
     expect(googleTagConfig({ DENO_DEPLOY: "  " }).mode).toBe("fake");
-    expect(googleTagLoaderSrc(fake)).toBe("/google-tag-fake.js?id=G-RN3H6L5263");
+    expect(googleTagLoaderSrc(fake)).toBe(
+      "/google-tag-fake.js?id=G-RN3H6L5263",
+    );
     // the fake exists, marks the document, and never talks to Google
     const fakeFile = "front-end/static/google-tag-fake.js";
     expect(fs.existsSync(path.join(ROOT, fakeFile))).toBe(true);
@@ -71,7 +112,9 @@ describe("REQ-124 the Google tag (gtag.js) on every page", () => {
       /import GoogleTag from "\.\.\/components\/GoogleTag\.tsx"/,
     );
     // REQ-1286 — still no path gate; the shell only tells it when the visit is the team's own
-    expect(app).toMatch(/<GoogleTag internal=\{internal\} \/>/);
+    expect(app).toMatch(
+      /<GoogleTag internal=\{internal\} area=\{pageAreaOf\(url\.pathname\)\} \/>/,
+    );
     const comp = read("front-end/components/GoogleTag.tsx");
     expect(comp).toMatch(/googleTagLoaderSrc\(/);
     expect(comp).toMatch(/googleTagBootScript\(/);

@@ -581,12 +581,17 @@ Deno.test("REQ-1286 a visitor's page is served as before plus its part of the si
   const v = ctxOf(visitor);
   assertEquals(v?.[1], "landing");
   assert(v![2].includes('d.push({"page_area":"landing"});'));
-  assert(v![2].includes('("set",{"content_group":"landing"});'));
+  // REVISION: Analytics takes the area and the id from its config call, not from a `set`
+  assert(!v![2].includes('"set"'));
+  assert(
+    visitor.includes(
+      "gtag('config', 'G-RN3H6L5263', {'content_group': 'landing', 'visitor_id': window.__pmVid});",
+    ),
+  );
   assert(!visitor.includes("traffic_type"));
   assert(!visitor.includes("pm_internal="));
   assertMatch(visitor, /fbq\('track','PageView'\)/);
   assertMatch(visitor, /data-crazy-egg=/);
-  assertMatch(visitor, /gtag\('config', 'G-[A-Z0-9]+'\);/);
   // the context is on the dataLayer before Tag Manager's snippet and Google's tag
   const at = (html: string, s: string) => html.indexOf(s);
   assert(at(visitor, "data-page-context") > 0);
@@ -610,8 +615,8 @@ Deno.test("REQ-1286 a visitor's page is served as before plus its part of the si
       ),
     );
     assert(
-      t![2].includes(
-        '("set",{"content_group":"landing","traffic_type":"internal"});',
+      team.includes(
+        "gtag('config', 'G-RN3H6L5263', {'content_group': 'landing', 'visitor_id': window.__pmVid, 'traffic_type': 'internal'});",
       ),
     );
     // the mark is written (again): it lasts as long as the browser comes back
@@ -622,7 +627,7 @@ Deno.test("REQ-1286 a visitor's page is served as before plus its part of the si
     );
     assertMatch(
       team,
-      /gtag\('config', 'G-[A-Z0-9]+', \{'traffic_type': 'internal'\}\);/,
+      /gtag\('config', 'G-[A-Z0-9]+', \{[^}]*'traffic_type': 'internal'\}\);/,
     );
     // Google's two tags still load: the visit is reported, as internal
     assertMatch(team, /data-gtm=/);
@@ -665,7 +670,14 @@ Deno.test("REQ-1287 every page is served the persistent id's script before any t
     );
     assert(ctx.includes("window.__pmVid=v;"), path);
     assert(ctx.includes("d.push({visitor_id:v});"), path);
-    assert(ctx.includes('("set",{visitor_id:v});'), path);
+    // REVISION: the id reaches Analytics in its config call, which runs after this script
+    assert(!ctx.includes('"set"'), path);
+    assert(body.includes("'visitor_id': window.__pmVid"), path);
+    assert(
+      body.indexOf("window.__pmVid=v;") <
+        body.indexOf("'visitor_id': window.__pmVid"),
+      path,
+    );
     assert(body.indexOf("window.__pmVid=v;") < body.indexOf("data-gtm="), path);
   }
   const page = (await get(PATH)).body;
