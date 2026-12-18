@@ -121,9 +121,9 @@ export function pageAreaOf(pathname: string): PageArea {
 
 /**
  * The page's context, on the dataLayer BEFORE Tag Manager's snippet and Google's tag run: plain
- * values for Tag Manager's variables (`page_area`, and `traffic_type` for an internal visit), and
- * the same for Google Analytics as gtag's own `set` command — its content group, and
- * `traffic_type: internal`, on every event of the page.
+ * values for Tag Manager's variables (`page_area`, and `traffic_type` for an internal visit).
+ * Google Analytics is told in its own config call (shared/google-tag/tag.ts) — REVISION,
+ * 2026-12-18: the gtag `set` this script first pushed reached no hit on production.
  */
 export function pageContextScript(
   c: { area: PageArea; internal: boolean },
@@ -131,7 +131,6 @@ export function pageContextScript(
   const inside = c.internal ? ',"traffic_type":"internal"' : "";
   return "(function(){var d=window.dataLayer=window.dataLayer||[];" +
     `d.push({"page_area":"${c.area}"${inside}});` +
-    `(function(){d.push(arguments)})("set",{"content_group":"${c.area}"${inside}});` +
     "})();";
 }
 

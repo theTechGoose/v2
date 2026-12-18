@@ -246,7 +246,7 @@ export default define.page(function App(ctx) {
             Google's loader on the real deploy, the app's own fake on the gate
             and a dev box. */
         }
-        <GoogleTag internal={internal} />
+        <GoogleTag internal={internal} area={pageAreaOf(url.pathname)} />
         {
           /* REQ-080: the Meta Pixel, on the ad funnel's pages only (the two
             landings, the code page, the welcome wizard, the plan pages,

@@ -49,19 +49,34 @@ export function googleTagLoaderSrc(cfg: GoogleTagConfig): string {
 }
 
 /**
- * Google's inline snippet, verbatim: dataLayer, gtag(), js, config. REQ-1286 — for a browser the
- * team uses (shared/meta-pixel/internal-traffic.ts) the config says `traffic_type: internal`, the
- * value Analytics' own internal-traffic filter reads ("Filter out internal traffic": the
- * parameter can be added by hand to the Google tag's config); a visitor's snippet is untouched.
+ * Google's inline snippet: dataLayer, gtag(), js, config — verbatim when nothing is said about
+ * the page. What the shell says goes in the CONFIG call's own parameters, the one place
+ * Analytics reads them from (REQ-1286 / REQ-1287 REVISION, 2026-12-18: the same values pushed
+ * on the dataLayer as a gtag `set` — before `js` or after it — reached no hit on production;
+ * as config parameters they are on the page_view: `ep.content_group`, `ep.visitor_id`):
+ *
+ *  - `area` — the page's part of the site, as Analytics' content group (REQ-1286), and with it
+ *    the browser's persistent id off the window (REQ-1287, shared/meta-pixel/visitor-id.ts —
+ *    its script runs first in the head; a browser that has none sends none);
+ *  - `internal` — a browser the team uses (shared/meta-pixel/internal-traffic.ts):
+ *    `traffic_type: internal`, the value Analytics' own internal-traffic filter reads ("Filter
+ *    out internal traffic": the parameter can be added by hand to the Google tag's config).
  */
 export function googleTagBootScript(
   id: string,
-  opts: { internal?: boolean } = {},
+  opts: { internal?: boolean; area?: string } = {},
 ): string {
+  const params: string[] = [];
+  // one plain word, or nothing: the area is the shell's own, never text from a request
+  if (opts.area && /^[a-z]+$/.test(opts.area)) {
+    params.push(`'content_group': '${opts.area}'`);
+    params.push("'visitor_id': window.__pmVid");
+  }
+  if (opts.internal) params.push("'traffic_type': 'internal'");
   return "window.dataLayer = window.dataLayer || [];\n" +
     "function gtag(){dataLayer.push(arguments);}\n" +
     "gtag('js', new Date());\n" +
-    (opts.internal
-      ? `gtag('config', '${id}', {'traffic_type': 'internal'});`
+    (params.length
+      ? `gtag('config', '${id}', {${params.join(", ")}});`
       : `gtag('config', '${id}');`);
 }

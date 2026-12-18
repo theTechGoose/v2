@@ -131,6 +131,15 @@ Deno.test("REQ-1286: a visitor's landing page has the pixel, Crazy Egg and its p
     );
     expect(visitor.egg, "a visitor's landing page has Crazy Egg");
     expect.eq(visitor.area, "landing", "the page says it is a landing page");
+    // REVISION: Analytics reads the area from its config call (a `set` reached no hit)
+    expect.eq(
+      String(
+        (visitor.gaConfig as { content_group?: unknown } | null)
+          ?.content_group ?? "",
+      ),
+      "landing",
+      "Google's config call names the page's part of the site",
+    );
     expect.eq(visitor.traffic.join(","), "", "a visitor is not internal");
     expect(!visitor.marked, "a visitor's browser is not marked");
 
@@ -144,8 +153,8 @@ Deno.test("REQ-1286: a visitor's landing page has the pixel, Crazy Egg and its p
     expect(!team.egg, "no Crazy Egg on an internal visit");
     expect.eq(
       team.traffic.join(","),
-      "layer:internal,set:internal,config:internal",
-      "Tag Manager's dataLayer, gtag's set and Google's config all say internal",
+      "layer:internal,config:internal",
+      "Tag Manager's dataLayer and Google's config both say internal",
     );
     expect.eq(team.area, "landing", "it is still a landing page");
     expect(team.marked, "the browser is marked");

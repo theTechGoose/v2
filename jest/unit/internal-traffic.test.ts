@@ -158,31 +158,23 @@ describe("REQ-1286 the team's own browsers are not ad traffic", () => {
     expect(area("/qr")).toBe("app");
   });
 
-  it("REQ-1286 the page's context reaches Tag Manager as plain dataLayer values and Google Analytics as a set command — before either tag loads; internal is said only for an internal visit", () => {
+  it("REQ-1286 REVISION the page's context reaches Tag Manager as plain dataLayer values, before any tag loads; internal is said only for an internal visit — and no gtag `set` is pushed (Analytics takes the area from its config call: a `set` reached no hit on production)", () => {
     const plain = run(pageContextScript({ area: "landing", internal: false }));
     const layer = plain.win.dataLayer as unknown[];
-    expect(layer[0]).toEqual({ page_area: "landing" });
-    // gtag's own form: the arguments object of a call
-    expect(Array.from(layer[1] as ArrayLike<unknown>)).toEqual([
-      "set",
-      { content_group: "landing" },
-    ]);
-    expect(Object.prototype.toString.call(layer[1])).toBe("[object Arguments]");
-    expect(layer).toHaveLength(2);
+    expect(layer).toEqual([{ page_area: "landing" }]);
 
     const team = run(pageContextScript({ area: "app", internal: true }));
     const tl = team.win.dataLayer as unknown[];
-    expect(tl[0]).toEqual({ page_area: "app", traffic_type: "internal" });
-    expect(Array.from(tl[1] as ArrayLike<unknown>)).toEqual([
-      "set",
-      { content_group: "app", traffic_type: "internal" },
-    ]);
+    expect(tl).toEqual([{ page_area: "app", traffic_type: "internal" }]);
+    expect(pageContextScript({ area: "app", internal: true })).not.toContain(
+      '"set"',
+    );
     // a dataLayer that is already there is kept
     const kept = run(pageContextScript({ area: "site", internal: false }), {
       dataLayer: [{ event: "earlier" }],
     });
     expect((kept.win.dataLayer as unknown[])[0]).toEqual({ event: "earlier" });
-    expect(kept.win.dataLayer as unknown[]).toHaveLength(3);
+    expect(kept.win.dataLayer as unknown[]).toHaveLength(2);
   });
 
   it("REQ-1286 the mark is a first-party cookie for the whole site, kept as long as a browser keeps one, secure on https; taking it off expires it", () => {
@@ -217,7 +209,9 @@ describe("REQ-1286 the team's own browsers are not ad traffic", () => {
     expect(app).toMatch(/staff: ctx\.state\.user\?\.superAdmin === true/);
     expect(app).toMatch(/internal\s*\?\s*null\s*:\s*\(?\s*<MetaPixel /);
     expect(app).toMatch(/internal\s*\?\s*null\s*:\s*<CrazyEgg /);
-    expect(app).toMatch(/<GoogleTag internal=\{internal\} \/>/);
+    expect(app).toMatch(
+      /<GoogleTag internal=\{internal\} area=\{pageAreaOf\(url\.pathname\)\} \/>/,
+    );
     // the context is on the dataLayer before Tag Manager's snippet and before Google's tag
     const ctxAt = app.indexOf("data-page-context");
     expect(ctxAt).toBeGreaterThan(0);

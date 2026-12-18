@@ -18,8 +18,14 @@ const CONFIG = typeof Deno !== "undefined"
   })
   : null;
 
-/** REQ-1286 — `internal`: this page load is the team's own (the shell decides) */
-export default function GoogleTag({ internal }: { internal?: boolean } = {}) {
+/**
+ * REQ-1286 — `internal`: this page load is the team's own (the shell decides); `area`: the
+ * page's part of the site, Analytics' content group — with it the config call also carries the
+ * browser's id (REQ-1287).
+ */
+export default function GoogleTag(
+  { internal, area }: { internal?: boolean; area?: string } = {},
+) {
   if (!CONFIG) return null;
   return (
     <>
@@ -33,7 +39,7 @@ export default function GoogleTag({ internal }: { internal?: boolean } = {}) {
         // Server-built snippet (the id is a constant, never from a request).
         // deno-lint-ignore react-no-danger
         dangerouslySetInnerHTML={{
-          __html: googleTagBootScript(CONFIG.id, { internal }),
+          __html: googleTagBootScript(CONFIG.id, { internal, area }),
         }}
       />
     </>
