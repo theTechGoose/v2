@@ -428,3 +428,14 @@ html:has(.tma) {
     height: 34px;
   }
 }
+/* REQ-1285 — Other's box on the trade question: under the buttons, the form's own field */
+.tma .l4-q__other {
+  margin-top: 10px;
+}
+.tma .l4-q__other[hidden] {
+  display: none;
+}
+.tma .l4-q__other .l2-lbl {
+  display: block;
+  margin-bottom: 4px;
+}

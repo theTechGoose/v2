@@ -684,10 +684,11 @@ describe("REQ-1223 one visit is one PageView: an in-page link is not a second pa
     for (const cfg of [{ id: PROD_PIXEL_ID, loader: REAL_PIXEL_LOADER }, { id: FAKE_PIXEL_ID, loader: FAKE_PIXEL_LOADER }]) {
       const boot: string = pixelBootScript(cfg);
       const off = boot.indexOf("fbq.disablePushState=true");
-      const init = boot.indexOf(`fbq('init','${cfg.id}')`);
+      // (REQ-1287 — the init call goes on with the browser's persistent id)
+      const init = boot.indexOf(`fbq('init','${cfg.id}'`);
       const made = boot.indexOf(`'${cfg.loader}');`);
       // set on the page's fbq once the snippet has made it, and before init reads it
-      expect([off > made && made > 0, off < init]).toEqual([true, true]);
+      expect([off > made && made > 0, init > 0 && off < init]).toEqual([true, true]);
       // still exactly one PageView of the snippet's own
       expect(boot.split("fbq('track','PageView')").length - 1).toBe(1);
     }

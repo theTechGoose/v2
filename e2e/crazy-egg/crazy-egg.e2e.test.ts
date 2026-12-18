@@ -142,10 +142,12 @@ Deno.test("REQ-125 / REQ-1189: /landing2 carries Crazy Egg's tracking script in 
         true,
         `${path}: Google Tag Manager's snippet is in the head`,
       );
+      // REQ-1274 put the company's own pages (/contact among them) on the pixel: every page of
+      // this list carries it (the expectation here still said "not on /contact" from before)
       expect.eq(
         await page.locator("head script[data-meta-pixel-boot]").count() > 0,
-        path !== "/contact",
-        `${path}: the Meta Pixel is on the ad funnel's pages (not on /contact)`,
+        true,
+        `${path}: the Meta Pixel is on the ad funnel's pages and the company's own`,
       );
     }
     for (const path of OTHERS) {

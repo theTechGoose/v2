@@ -13,8 +13,14 @@ import { plainToInstance } from "#class-transformer";
 import { EmailService } from "@communication/domain/data/email-service/mod.ts";
 import { RateLimiter } from "@core/data/rate-limit/mod.ts";
 import { teamInbox } from "@communication/domain/business/team-inbox/mod.ts";
-import { type LeadOrigin, leadOriginLabel, leadOriginOf } from "#lead-origin/mod.ts";
+import {
+  type LeadOrigin,
+  leadOriginLabel,
+  leadOriginOf,
+} from "#lead-origin/mod.ts";
 import { MetaCapi } from "@communication/domain/data/meta-capi/mod.ts"; // REQ-1274
+import { isInternalCookie } from "#meta-pixel/internal-traffic.ts"; // REQ-1286
+import { visitorIdOf } from "#meta-pixel/visitor-id.ts"; // REQ-1287
 import {
   clientIpOf,
   cookieValue,
@@ -27,7 +33,6 @@ import { customerPhoneE164 } from "#quote-flow/customer-contact.ts";
 
 const MAX_PER_WINDOW = 5;
 const WINDOW_MS = 60 * 60 * 1000;
-
 
 class ContactDto {
   @IsString() @MinLength(1) @MaxLength(120)
@@ -131,23 +136,37 @@ async function reportContact(
     const now = Date.now();
     // the request's headers, when there is a request to read (a direct call in a test has none)
     const header = (name: string): string | undefined =>
-      (ctx as unknown as { req?: { header?: (n: string) => string | undefined } }).req
+      (ctx as unknown as {
+        req?: { header?: (n: string) => string | undefined };
+      }).req
         ?.header?.(name) ?? undefined;
     const referer = header("referer") ?? "";
     await capi.track(event, {
       eventTimeMs: now,
-      sourceUrl: referer.startsWith(`${SITE_ORIGIN}/`) ? referer : absoluteUrl(origin?.page ?? "/contact"),
+      sourceUrl: referer.startsWith(`${SITE_ORIGIN}/`)
+        ? referer
+        : absoluteUrl(origin?.page ?? "/contact"),
       phone: customerPhoneE164(dto.phone ?? "") ?? undefined, // Meta hashes the number with its country code
       email: dto.email,
       name: dto.name,
       clientIp: clientIpOf(header),
       userAgent: header("user-agent"),
       fbp: fbpOf(cookieValue(header("cookie"), "_fbp")),
-      fbc: fbcOf({ cookie: cookieValue(header("cookie"), "_fbc"), fbclid: origin?.utm?.fbclid, nowMs: now }),
+      fbc: fbcOf({
+        cookie: cookieValue(header("cookie"), "_fbc"),
+        fbclid: origin?.utm?.fbclid,
+        nowMs: now,
+      }),
+      externalId: visitorIdOf(header("cookie")), // REQ-1287
+      internal: isInternalCookie(header("cookie")), // REQ-1286
       custom: origin?.page ? { page: origin.page } : {},
     });
   } catch (e) {
-    console.warn(`[contact] Contact not reported: ${e instanceof Error ? e.message : String(e)}`);
+    console.warn(
+      `[contact] Contact not reported: ${
+        e instanceof Error ? e.message : String(e)
+      }`,
+    );
   }
 }
 

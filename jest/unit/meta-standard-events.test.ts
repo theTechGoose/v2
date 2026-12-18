@@ -283,7 +283,10 @@ describe("REQ-1274 CompleteRegistration is the account's first landing on the da
     );
     expect(at).toBeGreaterThan(-1);
     // Meta: "above the init call"
-    expect(at).toBeLessThan(quiet.indexOf(`fbq('init','${FAKE_PIXEL_ID}')`));
+    // (REQ-1287 — the init call goes on with the browser's persistent id)
+    const initAt = quiet.indexOf(`fbq('init','${FAKE_PIXEL_ID}'`);
+    expect(initAt).toBeGreaterThan(-1);
+    expect(at).toBeLessThan(initAt);
     expect(pixelBootScript(cfg)).not.toContain("autoConfig");
     expect(pixelBootScript(cfg, {})).toBe(pixelBootScript(cfg));
   });
@@ -760,7 +763,7 @@ describe("REQ-1274 the pages are wired to it", () => {
     );
     const pixel = read("front-end/components/MetaPixel.tsx");
     expect(pixel).toMatch(/pixelAutoEventsScript\(autoEventsConfig\(path\)\)/);
-    expect(pixel).toMatch(/pixelBootScript\(CONFIG, \{ quiet: !funnel \}\)/);
+    expect(pixel).toMatch(/pixelBootScript\(CONFIG, \{ quiet: !funnel, load: LOAD \}\)/);
     const claim = read("front-end/lib/pixel-registration.ts");
     expect(claim).toMatch(/"\/me\/registration"/);
     expect(claim).toMatch(/registrationDue\(/);

@@ -20,6 +20,7 @@ import {
   pixelConfig,
   type PixelEvent,
   pixelEventScript,
+  pixelLoadOf,
   pixelNoscriptSrc,
 } from "../../shared/meta-pixel/pixel.ts";
 import {
@@ -34,6 +35,12 @@ const CONFIG = typeof Deno !== "undefined"
     DENO_DEPLOYMENT_ID: Deno.env.get("DENO_DEPLOYMENT_ID"),
   })
   : null;
+
+/** REQ-1289 — when Meta's library loads: as the snippet runs, or (the deploy's switch) at the
+ *  visitor's first touch, key or scroll */
+const LOAD = typeof Deno !== "undefined"
+  ? pixelLoadOf({ META_PIXEL_LOAD: Deno.env.get("META_PIXEL_LOAD") })
+  : "now";
 
 /**
  * REQ-1274 — `events`: what a page OUTSIDE the funnel says this one load is (the dashboard's
@@ -56,7 +63,7 @@ export default function MetaPixel(
         // Server-built snippet (the loader url and the id come from env, never from a request).
         // deno-lint-ignore react-no-danger
         dangerouslySetInnerHTML={{
-          __html: pixelBootScript(CONFIG, { quiet: !funnel }),
+          __html: pixelBootScript(CONFIG, { quiet: !funnel, load: LOAD }),
         }}
       />
       {funnel

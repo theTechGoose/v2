@@ -41,6 +41,8 @@ export interface GtmConfig {
 export interface GtmEnv {
   /** the container id (GTM-XXXXXXX in the thread was a placeholder) */
   GTM_ID?: string;
+  /** REQ-1288 — a second container's id, for engagement metrics; unset, there is none */
+  GTM_ENGAGEMENT_ID?: string;
   /** REQ-318's switch (env/prod) … */
   DENO_DEPLOY?: string;
   /** … and the platform's own mark on a Deno Deploy isolate (REQ-001) */
@@ -62,6 +64,27 @@ export function gtmConfig(env: GtmEnv): GtmConfig | null {
     return { mode: "fake", id: id || FAKE_GTM_ID, loader: FAKE_GTM_LOADER };
   }
   return { mode: "real", id: id || PROD_GTM_ID, loader: REAL_GTM_LOADER };
+}
+
+/**
+ * REQ-1288 — the DocuMonster / Nobel meeting notes of 2026-12-16, Raphael's own action: "Set up a
+ * separate GTM: to track user engagement metrics independently from the primary landing page
+ * conversion tracking." A second container beside the first, on the same dataLayer (Google's own
+ * way to run two on a page: both snippets, one data layer): named by `GTM_ENGAGEMENT_ID` in the
+ * deploy's environment — a container id is public on every served page, but this one does not
+ * exist until somebody creates it in Tag Manager, so it is named there and not pinned here.
+ * Nothing without the name, nothing for what is not a container id (it goes into an inline
+ * script), and never the first container a second time.
+ */
+export function gtmEngagementConfig(env: GtmEnv): GtmConfig | null {
+  const id = env.GTM_ENGAGEMENT_ID?.trim() ?? "";
+  if (!isGtmId(id)) return null;
+  if (id === PROD_GTM_ID || id === gtmConfig(env)?.id) return null;
+  const realDeploy = Boolean(env.DENO_DEPLOY?.trim()) ||
+    Boolean(env.DENO_DEPLOYMENT_ID?.trim());
+  return realDeploy
+    ? { mode: "real", id, loader: REAL_GTM_LOADER }
+    : { mode: "fake", id, loader: FAKE_GTM_LOADER };
 }
 
 /** Google's container snippet, verbatim — only the loader's url and the id are the config's */

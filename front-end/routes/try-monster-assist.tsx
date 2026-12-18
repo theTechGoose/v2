@@ -434,6 +434,11 @@ export default define.page(function TryMonsterAssist(ctx) {
                 questions={questions}
                 smsTermsPath={SMS_TERMS_PATH}
                 track={{ variant: VARIANT }}
+                // REQ-1285 — Other on the trade question opens a box to say what the business is
+                tradeOther={{
+                  label: tma("tradeOther.label"),
+                  placeholder: tma("tradeOther.ph"),
+                }}
               />
             </div>
             <div class="l4-hero__more">

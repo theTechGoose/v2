@@ -670,3 +670,93 @@ Deno.test("REQ-1211 demo-request int — a request that was taken sends the serv
     assertEquals(res.eventId, leadEvent("+15125550131").eventId);
   }
 });
+
+// REQ-1285 — the meeting notes of 2026-12-16: "Fix the missing input box: for the other option on
+// the website's qualifying questions so visitors can type in a description of their business."
+Deno.test("REQ-1285 demo-request int — a request from a business of another service says what it is: the team's email reads Other and the person's own words, the request is a lead like any other; without the words it reads Other, as before", async () => {
+  const assist = (over: Record<string, unknown>) => ({
+    mode: "assist",
+    name: "Rosa Méndez",
+    business: "Méndez Tax Services",
+    phone: "(512) 555-0185",
+    email: "rosa@mendeztax.example",
+    day: "",
+    time: "",
+    lang: "es",
+    consent: true,
+    role: "owner",
+    trade: "other",
+    timing: "week",
+    page: "/try-monster-assist",
+    ...over,
+  });
+  const typed = build();
+  const res = await typed.controller.submit(context().ctx, assist({ tradeOther: "  Impuestos y   notaría " })) as unknown as Reply;
+  assertEquals([res.ok, res.mode, res.emailed, res.texted, res.lead], [true, "assist", true, true, true]);
+  assertEquals(typed.inbox.sent.length, 1);
+  assertMatch(typed.inbox.sent[0].htmlBody ?? "", /What the business does:<\/strong> Other — Impuestos y notaría<\/p>/);
+  assertEquals(typed.inbox.sent[0].subject, "[assist] Rosa Méndez · Méndez Tax Services — form fit: yes");
+  assertEquals(typed.leads.phones, ["+15125550185"]);
+  const bare = build();
+  await bare.controller.submit(context().ctx, assist({}));
+  assertMatch(bare.inbox.sent[0].htmlBody ?? "", /What the business does:<\/strong> Other<\/p>/);
+});
+
+// REQ-1286 — the meeting notes of 2026-12-16: "Remove the tracking pixel … to avoid capturing
+// internal demo noise in the analytics data."   REQ-1287 — "Implement a persistent ID …".
+Deno.test("REQ-1286 REQ-1287 demo-request int — a request from a browser the team uses is a lead like any other (the email, the text, the CRM) whose conversion is marked internal, so Meta is never told; a visitor's request carries the browser's persistent id to the server's copy", async () => {
+  const VID = "c4".repeat(32);
+  const run = async (cookie: string) => {
+    const inbox = new CapturingInbox();
+    const phone = new CapturingPhone();
+    const leads = new CapturingLeads();
+    const capi = new CapturingCapi();
+    const tracked: { name: string; who: Record<string, unknown> }[] = [];
+    (capi as unknown as { track: (e: { name: string }, w: Record<string, unknown>) => Promise<CapiResult> }).track = (e, w) => {
+      tracked.push({ name: e.name, who: w });
+      return Promise.resolve({ ok: true, mode: "fake" });
+    };
+    const controller = new DemoRequestController(
+      inbox as unknown as EmailService,
+      phone as unknown as SmsService,
+      leads as unknown as CrmLeadCapture,
+      openGate,
+      noDrafts(),
+      capi as unknown as MetaCapi,
+    );
+    const headers: Record<string, string> = { "user-agent": "Mozilla/5.0", cookie };
+    const ctx = { json: (v: unknown) => v, req: { header: (k: string) => headers[k.toLowerCase()] } } as unknown as ExecutionContext;
+    const res = await controller.submit(ctx, {
+      mode: "assist",
+      name: "Rosa Méndez",
+      business: "Limpieza Total LLC",
+      phone: "(512) 555-0186",
+      email: "rosa@limpiezatotal.example",
+      day: "",
+      time: "",
+      lang: "es",
+      consent: true,
+      role: "owner",
+      trade: "cleaning",
+      timing: "week",
+      page: "/try-monster-assist",
+    }) as unknown as Reply;
+    return { res, inbox, phone, leads, capi, tracked };
+  };
+  // the team's own browser: everything a lead does, and the conversion marked internal
+  const team = await run(`pm_lang=es; pm_internal=1; pm_vid=${VID}`);
+  assertEquals([team.res.ok, team.res.emailed, team.res.texted, team.res.lead], [true, true, true, true]);
+  assertEquals([team.inbox.sent.length, team.phone.sent.length, team.leads.phones], [1, 1, ["+15125550186"]]);
+  assertEquals(team.capi.leads.length, 1);
+  assertEquals((team.capi.leads[0] as unknown as { internal?: boolean }).internal, true);
+  assertEquals(team.tracked.map((t) => t.who.internal), team.tracked.map(() => true));
+  // a visitor: not internal, and the browser's id rides the Lead and the event beside it
+  const visitor = await run(`pm_lang=es; pm_vid=${VID}`);
+  const lead = visitor.capi.leads[0] as unknown as { internal?: boolean; externalId?: string };
+  assertEquals([lead.internal, lead.externalId], [false, VID]);
+  assertEquals(visitor.tracked.length > 0, true);
+  assertEquals(visitor.tracked.map((t) => t.who.externalId), visitor.tracked.map(() => VID));
+  // a cookie that is not an id is not passed on
+  const junk = await run("pm_vid=<script>");
+  assertEquals((junk.capi.leads[0] as unknown as { externalId?: string }).externalId, undefined);
+});

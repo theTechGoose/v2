@@ -120,7 +120,8 @@ describe("REQ-1189 every landing page carries the trackers — one made later in
   it("REQ-1189 Google Tag Manager and the Google tag are in the app shell's head for every page, and the shell reads a landing page as Spanish-first from the same rule", () => {
     const app = read("front-end/routes/_app.tsx");
     expect(app).toMatch(/<GoogleTagManager \/>/);
-    expect(app).toMatch(/<GoogleTag \/>/);
+    // REQ-1286 — the Google tag is told when the visit is the team's own (it still loads)
+    expect(app).toMatch(/<GoogleTag internal=\{internal\} \/>/);
     // REQ-1274 — the shell also hands the pixel what a page says this one load is (`events`)
     expect(app).toMatch(/<MetaPixel\s+path=\{url\.pathname\}\s+events=\{ctx\.state\.pixelEvents\}\s*\/>/);
     expect(app).toMatch(/const spanishFirst = isLandingPage\(url\.pathname\)/);

@@ -175,3 +175,19 @@ Deno.test("REQ-1188 leadDraftTeamEmail — the team reads who, how to reach them
   assertMatch(thin.htmlBody, /Phone:<\/strong> —/);
   assertEquals(easternTime("not a date"), "not a date");
 });
+
+// REQ-1285 — the meeting notes of 2026-12-16: the box beside Other, "so visitors can type in a
+// description of their business". An unsent form tells the team what was typed there too.
+Deno.test("REQ-1285 leadDraftSaveOf + leadDraftTeamEmail — what was typed beside Other is kept with the draft, beside Other only, and the team's email about an unsent form says it", () => {
+  const s = save({ step: 4, role: "owner", trade: "other", tradeOther: "  Impuestos y   notaría ", name: "Ana", phone: "(512) 555-0142" });
+  assertEquals([s.trade, s.tradeOther], ["other", "Impuestos y notaría"]);
+  assertEquals("tradeOther" in save({ step: 2, trade: "plumbing", tradeOther: "Impuestos" }), false);
+  assertEquals("tradeOther" in save({ step: 2, trade: "other" }), false);
+  const kept = mergeLeadDraft(null, s, T0);
+  assertEquals(kept.tradeOther, "Impuestos y notaría");
+  assertMatch(leadDraftTeamEmail(kept).htmlBody, /What the business does:<\/strong> Other — Impuestos y notaría<\/p>/);
+  // the person went back and picked a trade: the next save has none, and neither has the draft
+  const changed = mergeLeadDraft(kept, save({ step: 2, trade: "roofing" }), T0);
+  assertEquals("tradeOther" in changed, false);
+  assertMatch(leadDraftTeamEmail(changed).htmlBody, /What the business does:<\/strong> Roofing<\/p>/);
+});

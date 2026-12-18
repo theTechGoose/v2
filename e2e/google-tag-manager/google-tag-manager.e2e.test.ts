@@ -45,14 +45,16 @@ Deno.test("REQ-183: every page carries Google Tag Manager — the container snip
         mode === (REAL ? "real" : "fake"),
         `${path}: ${REAL ? "Google's" : "the fake"} loader — ${mode}`,
       );
-      // the served HTML: the snippet right after the charset meta, before every other tag
+      // the served HTML: the snippet right after the charset meta, before every other tag —
+      // but for the one script that fills the dataLayer it reads (REQ-1286 / REQ-1287: the
+      // page's part of the site, an internal visit, the browser's id), which Google's own
+      // instructions put above the container snippet
       const res = await http(path);
       const html = await res.text();
       expect(
-        /<head>\s*<meta charset="utf-8"\s*\/?>\s*<script[^>]*\bdata-gtm=/.test(
-          html,
-        ),
-        `${path}: the container snippet is the head's first tag after the charset meta — ${
+        /<head>\s*<meta charset="utf-8"\s*\/?>\s*<script[^>]*\bdata-page-context=[^>]*>(?:(?!<\/script>)[\s\S])*<\/script>\s*<script[^>]*\bdata-gtm=/
+          .test(html),
+        `${path}: the container snippet is the head's first tag after the charset meta and the page's dataLayer context — ${
           html.slice(html.indexOf("<head>"), html.indexOf("<head>") + 160)
         }`,
       );
@@ -62,6 +64,7 @@ Deno.test("REQ-183: every page carries Google Tag Manager — the container snip
         const scripts = Array.from(document.head.querySelectorAll("script"))
           .map((s) => ({
             gtm: s.hasAttribute("data-gtm"),
+            context: s.hasAttribute("data-page-context"),
             src: s.getAttribute("src") ?? "",
           }));
         const bodyFirst = document.body.firstElementChild;
@@ -79,19 +82,29 @@ Deno.test("REQ-183: every page carries Google Tag Manager — the container snip
       });
       // in the DOM every loader (this one, gtag's, the pixel's) has inserted
       // itself before the first script, so order among the src scripts is
-      // theirs; the snippet is the head's first INLINE script
-      const firstInline = shape.scripts.find((s) => !s.src);
+      // theirs; the snippet is the head's first INLINE script after the page's
+      // dataLayer context (REQ-1286 / REQ-1287), which is the very first
+      const inline = shape.scripts.filter((s) => !s.src);
       expect(
-        firstInline?.gtm === true,
-        `${path}: the snippet is the head's first inline script — ${
+        inline[0]?.context === true && inline[1]?.gtm === true,
+        `${path}: the page's context, then the snippet, are the head's first inline scripts — ${
           JSON.stringify(shape.scripts)
         }`,
       );
+      // the dataLayer: the page's context values (no event among them), then gtm.start — the
+      // first EVENT the container sees is its own start
       const entries = shape.entries ?? [];
+      const events = entries.filter((e: string) => e.includes('"event":'));
       expect(
-        entries.length > 0 && entries[0].includes('"gtm.start"') &&
-          entries[0].includes('"event":"gtm.js"'),
-        `${path}: dataLayer carries gtm.start first — ${
+        events.length > 0 && events[0].includes('"gtm.start"') &&
+          events[0].includes('"event":"gtm.js"'),
+        `${path}: the dataLayer's first event is gtm.start — ${
+          JSON.stringify(entries).slice(0, 300)
+        }`,
+      );
+      expect(
+        entries.length > 0 && entries[0].includes('"page_area"'),
+        `${path}: the page's context is on the dataLayer before the container starts — ${
           JSON.stringify(entries).slice(0, 200)
         }`,
       );

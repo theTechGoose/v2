@@ -13,7 +13,9 @@ import { pixelDatasetId, type PixelEvent } from "#meta-pixel/pixel.ts";
 export type { CapiEventInput, CapiLeadInput };
 
 /** REQ-1274 — who and where a shared PixelEvent happened; its time defaults to now */
-export type CapiTrackInput = Omit<CapiWho, "eventTimeMs"> & { eventTimeMs?: number };
+export type CapiTrackInput = Omit<CapiWho, "eventTimeMs"> & {
+  eventTimeMs?: number;
+};
 
 export interface CapiResult {
   ok: boolean;
@@ -84,11 +86,19 @@ export class MetaCapi {
 
   /** REQ-1274 — any standard event, with exactly the Lead's behaviour; never throws */
   async send(input: CapiEventInput): Promise<CapiResult> {
+    // REQ-1286 — a conversion from a browser the team uses is not an ad's: never sent, never kept
+    if (input.internal === true) {
+      return { ok: false, mode: "off", reason: "internal" };
+    }
     let event: CapiEvent;
     try {
       event = await capiEvent(input);
     } catch (err) {
-      return { ok: false, mode: "off", reason: `build_failed: ${(err as Error).name}` };
+      return {
+        ok: false,
+        mode: "off",
+        reason: `build_failed: ${(err as Error).name}`,
+      };
     }
     const real = this.realOverride ?? onRealDeploy();
     if (!real) {
@@ -96,13 +106,16 @@ export class MetaCapi {
       if (this.sent.length > 200) this.sent.shift();
       return { ok: true, mode: "fake" };
     }
-    const token = (this.tokenOverride ?? Deno.env.get("META_CAPI_TOKEN") ?? "").trim();
+    const token = (this.tokenOverride ?? Deno.env.get("META_CAPI_TOKEN") ?? "")
+      .trim();
     if (!token) return { ok: false, mode: "off", reason: "no_token" };
     const dataset = this.datasetOverride ??
       pixelDatasetId({ META_PIXEL_ID: Deno.env.get("META_PIXEL_ID") });
     const base = capiEventsUrl(dataset, Deno.env.get("META_GRAPH_VERSION"));
     if (!base) return { ok: false, mode: "off", reason: "no_dataset" };
-    const testCode = (this.testCodeOverride ?? Deno.env.get("META_CAPI_TEST_CODE") ?? "").trim();
+    const testCode =
+      (this.testCodeOverride ?? Deno.env.get("META_CAPI_TEST_CODE") ?? "")
+        .trim();
     const scrub = (s: string) => s.split(token).join("[token]").slice(0, 300);
     try {
       const res = await (this.fetchOverride ?? fetch)(
@@ -120,23 +133,31 @@ export class MetaCapi {
       const text = await res.text();
       if (!res.ok) {
         const reason = `meta_${res.status}: ${scrub(text)}`;
-        console.warn(`[meta-capi] ${event.event_name} ${event.event_id} refused — ${reason}`);
+        console.warn(
+          `[meta-capi] ${event.event_name} ${event.event_id} refused — ${reason}`,
+        );
         return { ok: false, mode: "real", reason };
       }
       let received = 0;
       try {
-        received = Number((JSON.parse(text) as { events_received?: unknown }).events_received) || 0;
+        received = Number(
+          (JSON.parse(text) as { events_received?: unknown }).events_received,
+        ) || 0;
       } catch {
         // not JSON: nothing was confirmed
       }
       if (received < 1) {
-        console.warn(`[meta-capi] ${event.event_name} ${event.event_id} — Meta received none`);
+        console.warn(
+          `[meta-capi] ${event.event_name} ${event.event_id} — Meta received none`,
+        );
         return { ok: false, mode: "real", reason: "meta_received_none" };
       }
       return { ok: true, mode: "real" };
     } catch (err) {
       const reason = `network: ${scrub(String((err as Error).message ?? err))}`;
-      console.warn(`[meta-capi] ${event.event_name} ${event.event_id} not sent — ${reason}`);
+      console.warn(
+        `[meta-capi] ${event.event_name} ${event.event_id} not sent — ${reason}`,
+      );
       return { ok: false, mode: "real", reason };
     }
   }

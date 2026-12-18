@@ -134,6 +134,26 @@ export function assistOption(
     : undefined;
 }
 
+/**
+ * REQ-1285 — the DocuMonster / Nobel meeting notes of 2026-12-16: "Fix the missing input box: for
+ * the other option on the website's qualifying questions so visitors can type in a description of
+ * their business." The trade question ends in Other, and a person who taps it says what the
+ * business is in a box under the buttons. Their own words, so read leniently (as a draft is,
+ * REQ-1188): only beside Other, trimmed, every run of spaces, line breaks and control characters
+ * one space, cut to this length — and never a reason to refuse a request: nothing typed is "".
+ */
+export const ASSIST_TRADE_OTHER_MAX = 80;
+
+export function assistTradeOtherOf(trade: unknown, value: unknown): string {
+  if (trade !== "other" || typeof value !== "string") return "";
+  return value
+    // deno-lint-ignore no-control-regex
+    .replace(/[\u0000-\u001f\u007f\u2028\u2029\s]+/g, " ")
+    .trim()
+    .slice(0, ASSIST_TRADE_OTHER_MAX)
+    .trim();
+}
+
 /** the three answers out of a form's post; the first question without one of its options is named */
 export function assistAnswersOf(
   input: Record<string, unknown>,

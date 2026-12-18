@@ -23,6 +23,18 @@ import GoogleTagManager, {
   GoogleTagManagerNoscript,
 } from "../components/GoogleTagManager.tsx";
 import CrazyEgg from "../components/CrazyEgg.tsx";
+import {
+  META_DOMAIN_VERIFICATION,
+  META_DOMAIN_VERIFICATION_NAME,
+} from "../../shared/meta-pixel/domain-verification.ts";
+import {
+  internalCookieScript,
+  internalSwitchOf,
+  isInternalVisit,
+  pageAreaOf,
+  pageContextScript,
+} from "../../shared/meta-pixel/internal-traffic.ts"; // REQ-1286
+import { visitorIdScript } from "../../shared/meta-pixel/visitor-id.ts"; // REQ-1287
 import { readSessionCookie } from "../lib/api.ts";
 import { type Lang, tFor } from "../lib/i18n.ts";
 import { bootLangScript, resolveSsrLang } from "../lib/ssr-lang.ts";
@@ -163,10 +175,40 @@ export default define.page(function App(ctx) {
       textSizeAppliesTo(url.pathname)
     ? textSizeOf(ctx.state.user)
     : "normal";
+  // REQ-1286 — is this page load the team's own? A staff member's session, the address's switch
+  // (?internal=1 / ?internal=0), or a browser already marked. Decided once, here: an internal
+  // visit gets no Meta Pixel and no Crazy Egg, and says so to Google Analytics and Tag Manager.
+  const internal = isInternalVisit({
+    cookie: ctx.req.headers.get("cookie"),
+    search: url.search,
+    staff: ctx.state.user?.superAdmin === true,
+  });
+  const contextScript =
+    // REQ-1286 — which part of the site this page is (and that the visit is internal)
+    pageContextScript({ area: pageAreaOf(url.pathname), internal }) +
+    // REQ-1287 — the browser's persistent id, before any tag reads it
+    visitorIdScript() +
+    // REQ-1286 — the mark itself: kept fresh on an internal visit, taken off when asked
+    (internal
+      ? internalCookieScript("on")
+      : internalSwitchOf(url.search) === "off"
+      ? internalCookieScript("off")
+      : "");
   return (
     <html lang={lang}>
       <head>
         <meta charset="utf-8" />
+        {
+          /* REQ-1286 / REQ-1287: the page's context — its part of the site, an internal visit,
+            the browser's persistent id — on the dataLayer before Tag Manager's snippet and
+            Google's tag run, so every tag and trigger of the page can read it. */
+        }
+        <script
+          data-page-context={pageAreaOf(url.pathname)}
+          // Server-built from fixed words (the page's area is one of six names; no request text).
+          // deno-lint-ignore react-no-danger
+          dangerouslySetInnerHTML={{ __html: contextScript }}
+        />
         {
           /* REQ-183: Google Tag Manager's container snippet, "as high as
             possible inside <head>, on every page" — Google's loader on the
@@ -179,6 +221,14 @@ export default define.page(function App(ctx) {
           content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
         />
         <meta name="theme-color" content="#144852" />
+        {
+          /* REQ-1284: Meta's domain verification tag for documonster.com — in the served <head>
+            of every page (Meta reads the home page's), never added by a script. */
+        }
+        <meta
+          name={META_DOMAIN_VERIFICATION_NAME}
+          content={META_DOMAIN_VERIFICATION}
+        />
         <link rel="manifest" href="/manifest.webmanifest" />
         <link rel="icon" type="image/png" href="/favicon.png" />
         <link rel="apple-touch-icon" href="/logo.png" />
@@ -196,7 +246,7 @@ export default define.page(function App(ctx) {
             Google's loader on the real deploy, the app's own fake on the gate
             and a dev box. */
         }
-        <GoogleTag />
+        <GoogleTag internal={internal} />
         {
           /* REQ-080: the Meta Pixel, on the ad funnel's pages only (the two
             landings, the code page, the welcome wizard, the plan pages,
@@ -206,13 +256,15 @@ export default define.page(function App(ctx) {
             one load a route says is an ads event outside the funnel — the
             dashboard's registration landing (ctx.state.pixelEvents). */
         }
-        <MetaPixel path={url.pathname} events={ctx.state.pixelEvents} />
+        {internal
+          ? null
+          : <MetaPixel path={url.pathname} events={ctx.state.pixelEvents} />}
         {
           /* REQ-125: Crazy Egg's tracking script — theirs on the real deploy, the
             app's own fake on the gate and a dev box. REQ-1189: on every landing
             page and the public pages (shared/crazy-egg isCrazyEggPage). */
         }
-        <CrazyEgg path={url.pathname} />
+        {internal ? null : <CrazyEgg path={url.pathname} />}
         {bootScript
           ? (
             <script

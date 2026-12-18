@@ -21,7 +21,7 @@
 import { normalizePhone } from "@users/domain/business/normalize-phone/mod.ts";
 import { attributionLabel, type LeadOrigin, leadOriginLabel, leadOriginOf } from "#lead-origin/mod.ts";
 import { SUPPORT_PHONE_DISPLAY } from "#legal/contact.ts";
-import { ASSIST_LABELS_EN, ASSIST_QUESTIONS, type AssistAnswers, assistAnswersOf, assistLeadFit } from "#assist-lead/mod.ts";
+import { ASSIST_LABELS_EN, ASSIST_QUESTIONS, type AssistAnswers, assistAnswersOf, assistLeadFit, assistTradeOtherOf } from "#assist-lead/mod.ts";
 import {
   DEMO_DAY_WINDOW,
   DEMO_TIMES,
@@ -57,6 +57,9 @@ export interface DemoRequest {
   business?: string;
   /** REQ-1172 — the three qualifying answers; an assist request only */
   qualify?: AssistAnswers;
+  /** REQ-1285 — what the person typed beside Other on the trade question ("Impuestos y notaría");
+   *  absent with any other trade or with nothing typed */
+  tradeOther?: string;
   /** REQ-211 — the landing page the booking was made on and the ad that brought the person, when the page sent them */
   origin?: LeadOrigin;
   /** the consent box the person ticked — the one field never optional (TCPA / 10DLC) */
@@ -130,6 +133,7 @@ export function parseDemoRequest(
   // REQ-1172 — the business's name and one answer to each of the three questions, each by name
   let business: string | undefined;
   let qualify: AssistAnswers | undefined;
+  let tradeOther = "";
   if (mode === "assist") {
     business = str(b.business);
     if (!business) throw new DemoRequestInvalid("business", "empty");
@@ -141,6 +145,8 @@ export function parseDemoRequest(
       throw new DemoRequestInvalid(read.field, "not one of the question's options");
     }
     qualify = read.answers;
+    // REQ-1285 — the person's own words beside Other: kept when there are any, never refused
+    tradeOther = assistTradeOtherOf(qualify.trade, b.tradeOther);
   }
 
   const day = str(b.day);
@@ -189,6 +195,7 @@ export function parseDemoRequest(
     consent: true,
     ...(business ? { business } : {}),
     ...(qualify ? { qualify } : {}),
+    ...(tradeOther ? { tradeOther } : {}),
     ...(origin ? { origin } : {}),
   };
 }
@@ -264,7 +271,10 @@ export function demoTeamEmail(
         row("Business", req.business ?? ""),
         row("Phone", req.phone),
         row("Email", req.email),
-        ...ASSIST_QUESTIONS.map((q) => row(ASSIST_LABELS_EN[q.id].q, ASSIST_LABELS_EN[q.id].options[answers[q.id]])),
+        // REQ-1285 — beside Other, what the person said the business is
+        ...ASSIST_QUESTIONS.map((q) =>
+          row(ASSIST_LABELS_EN[q.id].q, ASSIST_LABELS_EN[q.id].options[answers[q.id]] + (q.id === "trade" && req.tradeOther ? ` — ${req.tradeOther}` : ""))
+        ),
         row("Form fit", fit ? "yes — follow-up confirms it" : `no — ${misses.join("; ")}`),
         row("Consent", "yes — the box on the page, ticked by the person"),
         row("Language", req.lang === "es" ? "Spanish" : "English"),

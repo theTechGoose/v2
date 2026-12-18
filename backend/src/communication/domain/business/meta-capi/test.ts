@@ -7,6 +7,7 @@
  */
 import { assertEquals, assertMatch } from "#std/assert";
 import {
+  browserContextOf,
   capiEventsUrl,
   capiLeadEvent,
   clientIpOf,
@@ -135,4 +136,21 @@ Deno.test("REQ-1211 meta-capi — where it goes: the data set's events edge of t
     "https://graph.facebook.com/1464713341904619/events",
   );
   assertMatch(String(capiEventsUrl("12/../3")), /^$/);
+});
+
+// REQ-1287 — the meeting notes of 2026-12-16: "Implement a persistent ID … to track cross-page user
+// journeys and conversions". The server's copy carries the id the page's pixel sends.
+Deno.test("REQ-1287 meta-capi — the browser's persistent id rides the event as external_id, as it is (64 hex characters, what the page's pixel sends); anything else is left out, never sent", async () => {
+  const id = "0f".repeat(32);
+  const base = { eventId: "lead:1", eventTimeMs: 1_797_000_000_000, sourceUrl: "https://documonster.com/try-monster-assist", phone: "+15125550199" };
+  const withId = await capiLeadEvent({ ...base, externalId: id });
+  assertEquals(withId.user_data.external_id, [id]);
+  for (const bad of [undefined, "", "abc", id.toUpperCase(), `${id}0`, "<script>"]) {
+    const ev = await capiLeadEvent({ ...base, externalId: bad });
+    assertEquals("external_id" in ev.user_data, false, String(bad));
+  }
+  // a page's forwarded browser context (the registration landing): kept only when it is an id
+  assertEquals(browserContextOf({ sourceUrl: "https://documonster.com/dashboard", externalId: id }, "https://documonster.com/dashboard").externalId, id);
+  assertEquals("externalId" in browserContextOf({ externalId: "nope" }, "https://documonster.com/dashboard"), false);
+  assertEquals("externalId" in browserContextOf({ externalId: 7 }, "https://documonster.com/dashboard"), false);
 });
